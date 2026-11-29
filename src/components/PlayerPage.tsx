@@ -53,6 +53,7 @@ import { markWatched, saveProgress, type PlayerWriter } from '../lib/playerWrite
 import { tabMayWrite } from '../auth/tabAccount';
 import { episodeCode, fileNeighbours, type FileEpisode } from '../lib/episodeFiles';
 import { audioChipLabel, audioDetail, audioLabels, audioRenditionFor, normalizeLang } from '../lib/languages';
+import { NO_AUDIO_PICK, answerPicksAudio, personPicked, playerPicked, type AudioPick } from '../lib/audioPick';
 import {
   NO_SUBTITLE,
   autoSubtitle,
@@ -770,6 +771,11 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   const [streamAudioIdx, setStreamAudioIdx] = useState(0);
   const streamAudioIdxRef = useRef(streamAudioIdx);
   useEffect(() => { streamAudioIdxRef.current = streamAudioIdx; }, [streamAudioIdx]);
+  // What the audio to start on was picked for, and whether the person has
+  // picked since (lib/audioPick.ts): /play/info answers again at every
+  // renewal of the sign-in, and only a title's first answer, or the first
+  // for other caps, picks - none once the person has.
+  const audioPickRef = useRef<AudioPick>(NO_AUDIO_PICK);
   // (legacy audioMenuOpen/setAudioMenuOpen removed — driven by `openMenu` above.)
 
   // ---- Playback speed ----
@@ -1493,8 +1499,9 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
 
   // What the player takes from /play/info - or, for an extra, from its
   // master (describeExtra): the stream's description and duration, the
-  // audio to start on, and the first entry of the switch history.
-  const applyInfo = (j: PlayInfo) => {
+  // audio to start on, and the first entry of the switch history. `caps` is
+  // what the answer was asked with.
+  const applyInfo = (j: PlayInfo, caps: string) => {
     setInfo(j);
     if (j.duration_ms) setApiDurationSec(j.duration_ms / 1000);
     // Pick the initial audio track. Three tiers:
@@ -1521,7 +1528,12 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
       const defaultAudio = tracks.find((t) => t.default);
       if (defaultAudio) picked = defaultAudio.index;
     }
-    if (picked !== null && picked !== 0) {
+    // Not on every answer: a later one for the same title and caps - a
+    // renewed sign-in asks again - brings the facts above, and leaves the
+    // audio as it is; so does any answer once the person has picked.
+    const picks = answerPicksAudio(audioPickRef.current, itemId, caps);
+    if (picks) audioPickRef.current = playerPicked(itemId, caps);
+    if (picks && picked !== null && picked !== 0) {
       setStreamAudioIdx(picked);
     }
     // Seed the switch history with the initial pipeline so the
@@ -1543,7 +1555,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   const describeExtra = (variants: readonly MasterVariant[], audio: readonly MasterAudio[]) => {
     if (!extra || extraDescribedRef.current) return;
     extraDescribedRef.current = true;
-    applyInfo(extraInfo({ variants, audio, durationMs: extra.ref.duration_ms }));
+    applyInfo(extraInfo({ variants, audio, durationMs: extra.ref.duration_ms }), capsParamRef.current);
   };
 
   // Fetch item title + subtitles list. Not for an extra: its page read the
@@ -1612,7 +1624,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     })
       .then((r) => (r.ok ? (r.json() as Promise<PlayInfo>) : null))
       .then((j) => {
-        if (j) applyInfo(j);
+        if (j) applyInfo(j, capsParam);
       })
       .catch(() => undefined)
       .finally(() => { if (!ctrl.signal.aborted) setInfoSettled(true); });
@@ -3702,6 +3714,9 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // Manual audio-track switch from the audio menu: the track's rendition,
   // in place - no rebuilt source, the position stays.
   const switchAudio = (idx: number) => {
+    // The person's from here on, the track that plays already too: no
+    // later answer of /play/info picks for this title (lib/audioPick.ts).
+    audioPickRef.current = personPicked(audioPickRef.current);
     if (idx === streamAudioIdx) {
       setOpenMenu(null);
       return;
