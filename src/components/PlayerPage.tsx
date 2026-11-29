@@ -48,7 +48,8 @@ import { renewStreamToken, useStreamToken } from '../hooks/useStreamToken';
 import { parseTrickplayVTT, findTrickplayCue, type TrickplayCue } from '../lib/trickplay';
 import { fileAutoReport } from '../lib/errorReporter';
 import { isNotFoundStatus } from '../lib/reportPolicy';
-import { toApp } from '../lib/basepath';
+import { BASE_NOSLASH, toApp } from '../lib/basepath';
+import { OPENED_PARAM, episodeAddress, openedFromApp, playerBack } from '../lib/playerBack';
 import { markWatched, saveProgress, type PlayerWriter } from '../lib/playerWrites';
 import { tabMayWrite } from '../auth/tabAccount';
 import { episodeCode, fileNeighbours, type FileEpisode } from '../lib/episodeFiles';
@@ -326,6 +327,11 @@ function newQoeState(): QoeState {
 // How long a title may take to show its first frame before the player
 // gives up and says so.
 const STARTUP_DEADLINE_MS = 20_000;
+
+// The path this document was loaded at. The app puts a page at another
+// address itself after a sign-in's return (auth/oidc.ts); a player mounted
+// that way was not opened from a page of the app (lib/playerBack.ts).
+const LOADED_AT = window.location.pathname;
 
 // The player's writes for the account go only under the account this tab
 // was loaded for (lib/tabAccount.ts, lib/playerWrites.ts).
@@ -840,6 +846,21 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   useEffect(() => {
     bingePreSkipPendingRef.current = new URLSearchParams(window.location.search).get('binge') === '1';
   }, []);
+
+  // Whether a page of the app opened the player (lib/playerBack.ts), read
+  // once as it mounts, before the resume effect takes the one-time flags
+  // off the address: back then goes one step back (goBack), and an episode
+  // the player goes on to is told (episodeAddress).
+  const [fromApp] = useState(() =>
+    openedFromApp({
+      referrer: document.referrer,
+      here: window.location.href,
+      base: BASE_NOSLASH,
+      loadedAt: LOADED_AT,
+      navigation: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type ?? null,
+      entries: window.history.length,
+    }),
+  );
 
   // User-tuned binge settings (read once at mount; the hook re-fires
   // on chino:settings-changed so the player picks up updates without
@@ -2548,7 +2569,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     if (!nextEpisodeId) return;
     // replace, not assign — keep ONE /player entry in history so the
     // Back button doesn't walk through the binge chain.
-    window.location.replace(toApp(`/player/${encodeURIComponent(nextEpisodeId)}?binge=1`));
+    window.location.replace(toApp(episodeAddress(nextEpisodeId, { binge: true, fromApp })));
   };
 
   // Binge pre-warm: as soon as we know which episode is next AND we're
@@ -2614,7 +2635,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
           window.clearInterval(t);
           // replace, not assign — keep ONE /player entry in history so
           // the Back button doesn't walk through the binge chain.
-          window.location.replace(toApp(`/player/${encodeURIComponent(nextEp.id)}?binge=1`));
+          window.location.replace(toApp(episodeAddress(nextEp.id, { binge: true, fromApp })));
           return 0;
         }
         return n - 1;
@@ -3195,7 +3216,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     const ctrl = new AbortController();
     const qp = new URLSearchParams(window.location.search);
     const startover = qp.get('startover') === '1' || qp.get('binge') === '1';
-    const hadOneShotFlag = qp.has('startover') || qp.has('binge') || qp.has('resume') || qp.has('autoresume');
+    const hadOneShotFlag = qp.has('startover') || qp.has('binge') || qp.has('resume') || qp.has('autoresume') || qp.has(OPENED_PARAM);
     // Explicit ?resume=<sec> handoff (used by the Zap pager's
     // expand-to-fullplayer button). Honour the caller's exact playhead
     // and skip the server-progress fetch entirely — the user just
@@ -3822,11 +3843,15 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     if (nv > 0 && v.muted) v.muted = false;
   };
 
-  // Leave the player for its natural parent: the series for an episode,
-  // the title's page, home as a last resort. Not history.back(): a binge
-  // session leaves a trail of /player/<id> entries. An extra goes back
-  // where the viewer came from - the title's page, the home screen's hero
-  // - or to the title's page when it opened in a tab of its own.
+  // Leave the player (lib/playerBack.ts). Opened from a page of the app,
+  // back goes one step back in the browser's history, to that page: a row
+  // of episodes leaves one entry, each replacing the one before, so the
+  // entry before the player's is the page it was opened from. Opened
+  // directly - a link, an address typed, a reload - it leaves for its
+  // natural parent: the series for an episode, the title's page, home as a
+  // last resort. An extra goes back where the viewer came from - the
+  // title's page, the home screen's hero - or to the title's page when it
+  // opened in a tab of its own.
   const goBack = () => {
     if (extra) {
       if (window.history.length > 1) window.history.back();
@@ -3838,10 +3863,15 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
       : itemId
         ? `/i/${encodeURIComponent(itemId)}`
         : '/';
+    const leave = playerBack(fromApp, dest);
+    if (leave.by === 'back') {
+      window.history.back();
+      return;
+    }
     // Replace so the player URL drops out of history. Otherwise the
     // browser's Back from the series page lands right back on the
     // episode the user just left.
-    window.location.replace(toApp(dest));
+    window.location.replace(toApp(leave.to));
   };
 
   const bugDialog = bugDialogOpen ? (
@@ -4253,10 +4283,9 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
       >
         <div className="flex items-center gap-3">
           <button
-            // Don't trust history.back() — a binge session leaves a
-            // trail of /player/<id> entries, so the user would skip back
-            // to the previous episode (or further back through the
-            // chain) instead of escaping the player (goBack).
+            // One step back where a page of the app opened the player,
+            // else to the title's page, the player's entry replaced
+            // (goBack).
             onClick={goBack}
             className={`p-2 ${PICTURE_BUTTON}`}
             title="Back"
@@ -4333,7 +4362,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
           ) : null}
           <div className="mt-3 flex items-center gap-2">
             <button
-              onClick={() => window.location.replace(toApp(`/player/${encodeURIComponent(nextEp.id)}?binge=1`))}
+              onClick={() => window.location.replace(toApp(episodeAddress(nextEp.id, { binge: true, fromApp })))}
               className="px-3 py-1.5 bg-chino-accent hover:brightness-110 text-chino-bg text-sm font-medium flex items-center gap-1"
             >
               <Play className="w-4 h-4 fill-current" />
@@ -4899,7 +4928,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
 
           {episodeNav.prev && (
             <button
-              onClick={() => window.location.replace(toApp(`/player/${encodeURIComponent(episodeNav.prev!.id)}`))}
+              onClick={() => window.location.replace(toApp(episodeAddress(episodeNav.prev!.id, { binge: false, fromApp })))}
               className={`p-2 ${PICTURE_BUTTON}`}
               title={`Previous episode: ${episodeNav.prev.code} — ${episodeNav.prev.title}`}
             >
@@ -4908,7 +4937,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
           )}
           {episodeNav.next && (
             <button
-              onClick={() => window.location.replace(toApp(`/player/${encodeURIComponent(episodeNav.next!.id)}?binge=1`))}
+              onClick={() => window.location.replace(toApp(episodeAddress(episodeNav.next!.id, { binge: true, fromApp })))}
               className={`p-2 ${PICTURE_BUTTON}`}
               title={`Next episode: ${episodeNav.next.code} — ${episodeNav.next.title}`}
             >
