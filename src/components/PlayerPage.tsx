@@ -42,6 +42,7 @@ import {
   type Taps,
 } from '../lib/doubleTap';
 import { FILL_SCREEN, pictureAreaOf } from '../lib/pictureFit';
+import { fullscreenWay, pressFullscreen, type FullscreenVideo } from '../lib/fullscreen';
 import { usePictureLayers } from '../hooks/usePictureLayers';
 import { renewStreamToken, useStreamToken } from '../hooks/useStreamToken';
 import { parseTrickplayVTT, findTrickplayCue, type TrickplayCue } from '../lib/trickplay';
@@ -3615,10 +3616,15 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openMenu, infoOpen, bugDialogOpen]);
 
+  // fullscreen, exit fullscreen and the F key (11.C55, lib/fullscreen.ts):
+  // the page's full screen where the browser has one; the video's own where
+  // only the video can go full screen - under the system's controls, where
+  // the browser draws the text subtitle (nativeCues) and a picture subtitle
+  // doesn't show; nothing where the browser has neither, and no button.
+  const fullscreenOffered =
+    fullscreenWay(Element.prototype, HTMLVideoElement.prototype as FullscreenVideo) !== 'none';
   const toggleFullscreen = () => {
-    if (!wrapRef.current) return;
-    if (document.fullscreenElement) document.exitFullscreen();
-    else wrapRef.current.requestFullscreen().catch(() => undefined);
+    pressFullscreen(wrapRef.current, videoRef.current as FullscreenVideo | null, document);
   };
 
   const fmt = (s: number) => {
@@ -4920,13 +4926,15 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
             </button>
           )}
 
-          <button
-            onClick={toggleFullscreen}
-            className={`p-2 ${PICTURE_BUTTON}`}
-            title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-          >
-            {fullscreen ? <Minimize className="w-5 h-5" /> : <Maximize className="w-5 h-5" />}
-          </button>
+          {fullscreenOffered && (
+            <button
+              onClick={toggleFullscreen}
+              className={`p-2 ${PICTURE_BUTTON}`}
+              title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            >
+              {fullscreen ? <Minimize className="w-5 h-5" /> : <Maximize className="w-5 h-5" />}
+            </button>
+          )}
         </div>
       </div>
 
