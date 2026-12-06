@@ -55,6 +55,7 @@ import { tabMayWrite } from '../auth/tabAccount';
 import { episodeCode, fileNeighbours, type FileEpisode } from '../lib/episodeFiles';
 import { audioChipLabel, audioDetail, audioLabels, audioRenditionFor, normalizeLang } from '../lib/languages';
 import { NO_AUDIO_PICK, answerPicksAudio, personPicked, playerPicked, type AudioPick } from '../lib/audioPick';
+import { NOT_SERVED, answerLine, servedLabel, type Served } from '../lib/switchHistory';
 import {
   NO_SIDECARS,
   NO_SUBTITLE,
@@ -673,6 +674,10 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   const recordSwitch = (label: string, reason: SwitchEntry['reason'], detail?: string) => {
     setSwitchHistory((h) => [...h, { ts: Date.now(), label, reason, detail }].slice(-16));
   };
+  // The way the last answer of /play/info said the title is served, and for
+  // which title (lib/switchHistory.ts): only a title's first answer, or one
+  // that says another way, adds a line.
+  const servedRef = useRef<Served>(NOT_SERVED);
 
   // The line under the spinner while the player does something the
   // spinner alone doesn't say - reconnecting, a switch the viewer picked
@@ -1565,13 +1570,14 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     }
     // Seed the switch history with the initial pipeline so the
     // Playback info dialog has a baseline entry even before any
-    // user-initiated or auto-recover switch happens.
-    const initialLabel =
-      j.mode === 'transcode' ? `Transcode (${j.video_codec.toUpperCase()} → H.264)` :
-      j.mode === 'remux'     ? `Remux (${j.container} → MP4)` :
-      j.mode === 'packaged'  ? `Packaged (${j.video_codec.toUpperCase()})` :
-                                `Direct (${j.video_codec.toUpperCase()})`;
-    recordSwitch(initialLabel, 'startup', j.reason);
+    // user-initiated or auto-recover switch happens - on the title's
+    // first answer only. A later answer - a renewed sign-in asks again -
+    // adds a line only where the title is served another way
+    // (lib/switchHistory.ts).
+    const served = servedLabel(j);
+    const line = answerLine(servedRef.current, itemId, served);
+    servedRef.current = { title: itemId, label: served };
+    if (line) recordSwitch(line.label, line.reason, j.reason);
   };
 
   // An extra has no /play/info: the variants and the audio renditions of
