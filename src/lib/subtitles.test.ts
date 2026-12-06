@@ -1,9 +1,12 @@
 // node --test (type stripping, Node >= 22.18). Excluded from the app's tsc program.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
+  NO_SIDECARS,
   NO_SUBTITLE,
   SUBTITLE_SETTING_TEXT,
+  afterSidecarRead,
   autoSubtitle,
   forgetServerSubtitleLanguages,
   languagesFromResponse,
@@ -15,6 +18,8 @@ import {
   subtitleEntries,
   subtitleMenu,
   viewerPicks,
+  type SidecarList,
+  type SubtitleChoice,
   type SubtitleSource,
 } from './subtitles.ts';
 import { caseOf } from './loadFailure.ts';
@@ -706,6 +711,90 @@ test('the Settings text: the same words as every chino app, and as the rule does
 test('every entry in the menu\'s order', () => {
   const m = menu(ORIGINAL);
   assert.deepEqual(menuEntries(m), [...m.top, ...m.more]);
+});
+
+/** The player's part, as PlayerPage does it: a title's sidecars as read from
+ *  /subtitles, and the subtitle on, which the player decides again whenever
+ *  the menu changes. An answer that is not a success - or none, status 0 -
+ *  is a failed read. */
+function playback(defaults: { audioLang: string; subtitlePref: string }) {
+  let sidecars: SidecarList<SubtitleSource> = NO_SIDECARS;
+  let choice: SubtitleChoice = NO_SUBTITLE;
+  const shown = () => menu(sidecars.list, { preferred: defaults.subtitlePref });
+  return {
+    get list() {
+      return sidecars.list;
+    },
+    get on() {
+      return choice.on;
+    },
+    /** The menu's entries, by their ids. */
+    menu: () => menuEntries(shown()).map((e) => e.id),
+    read(title: string, status: number, subtitles: readonly SubtitleSource[] = []) {
+      const answer = status >= 200 && status < 300 ? subtitles : null;
+      sidecars = afterSidecarRead(sidecars, title, answer);
+      choice = playerChooses(choice, autoSubtitle(shown(), defaults));
+    },
+    picks(id: string | null) {
+      choice = viewerPicks(choice, id);
+    },
+  };
+}
+
+const SIDECARS: SubtitleSource[] = [
+  { id: 'side-en', lang: 'eng' },
+  { id: 'side-de', lang: 'ger' },
+];
+
+test('issue 19: a title with a subtitle on; a renewal of the sign-in whose /subtitles answers 503; the list and the subtitle stay', () => {
+  // English audio, German subtitles in Settings: the German comes on by itself.
+  const p = playback({ audioLang: 'eng', subtitlePref: 'ger' });
+  p.read('title-1', 200, SIDECARS);
+  assert.equal(p.on, 'side-de');
+  const read = p.list;
+  // Every renewal reads the list again; one answers 503, one not at all.
+  p.read('title-1', 503);
+  p.read('title-1', 0);
+  assert.equal(p.list, read, 'the list read before');
+  assert.deepEqual(p.menu(), ['side-de', 'side-en']);
+  assert.equal(p.on, 'side-de');
+  // A subtitle the person picked stays in the menu as well.
+  p.picks('side-en');
+  p.read('title-1', 503);
+  assert.deepEqual(p.menu(), ['side-de', 'side-en']);
+  assert.equal(p.on, 'side-en');
+});
+
+test('issue 19: a read that answers is the list; only a title\'s first read leaves it with none where it fails', () => {
+  // The first read fails: no sidecars, and the next read that answers brings them.
+  const failedFirst = afterSidecarRead(NO_SIDECARS, 'title-1', null);
+  assert.deepEqual(failedFirst, { title: 'title-1', list: [] });
+  const read = afterSidecarRead(failedFirst, 'title-1', SIDECARS);
+  assert.deepEqual(read, { title: 'title-1', list: SIDECARS });
+  // A failed read later keeps it, the same state.
+  assert.equal(afterSidecarRead(read, 'title-1', null), read);
+  // A later read that answers is the list, a subtitle made since included,
+  // or none where the title has none any more.
+  const more = [...SIDECARS, { id: 'side-fr', lang: 'fre', title: 'AI' }];
+  assert.deepEqual(afterSidecarRead(read, 'title-1', more).list, more);
+  assert.deepEqual(afterSidecarRead(read, 'title-1', []).list, []);
+  // Another title's first read that fails has none: the list was the title before's.
+  assert.deepEqual(afterSidecarRead(read, 'title-2', null), { title: 'title-2', list: [] });
+});
+
+test('issue 19: the player takes a failed read as one, never as an empty list, and adds the stream token to the list it keeps', () => {
+  const src = readFileSync(new URL('../components/PlayerPage.tsx', import.meta.url), 'utf8');
+  // An answer that is not a success is no list.
+  assert.doesNotMatch(src, /\{ subtitles: \[\] \}/);
+  assert.match(src, /\.then\(\(r\) => \(r\.ok \? \(r\.json\(\) as Promise<SubtitlesResponse \| null>\)\.then\(\(j\) => j\?\.subtitles \?\? \[\]\) : null\)\)/);
+  // The list read and a read that failed go through the rule; nothing else sets the list.
+  assert.match(src, /setSidecars\(\(prev\) => afterSidecarRead\(prev, itemId, list\)\);/);
+  assert.match(src, /\.catch\(\(\) => \{ if \(!ctrl\.signal\.aborted\) setSidecars\(\(prev\) => afterSidecarRead\(prev, itemId, null\)\); \}\)/);
+  assert.equal(src.match(/setSidecars\(/g)?.length, 2);
+  // The stream token is added as the menu's list is made, so a list kept
+  // from an earlier read carries the token there is now.
+  assert.match(src, /for \(const s of sidecars\.list\) out\.push\(\{ \.\.\.s, url: `\$\{s\.url\}\$\{s\.url\.includes\('\?'\) \? '&' : '\?'\}\$\{stream\}` \}\);/);
+  assert.match(src, /\}, \[sidecars, info\?\.subtitle_tracks, itemId, streamToken\]\);/);
 });
 
 function memoryStorage() {

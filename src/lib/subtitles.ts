@@ -377,6 +377,29 @@ export function viewerPicks(choice: SubtitleChoice, id: string | null): Subtitle
   return { on: id, picked: true };
 }
 
+/** A title's sidecars (GET /items/{id}/subtitles) as the player last read
+ *  them: `title` is the title they are of, null before a first read. */
+export interface SidecarList<T> {
+  title: string | null;
+  list: readonly T[];
+}
+
+export const NO_SIDECARS: SidecarList<never> = { title: null, list: [] };
+
+/**
+ * The sidecars after a read of `title`'s: `answer` is the list the server
+ * gave, null for a read that failed - an answer that is not a success, or
+ * none. A list read is the list. A read that fails leaves the title's list
+ * as it was: the player reads it again at every renewal of the sign-in,
+ * every few minutes, and one failed read while the title plays must not take
+ * its subtitles out of the menu, nor the one on with them. Only a title's
+ * first read leaves it with none where it fails.
+ */
+export function afterSidecarRead<T>(prev: SidecarList<T>, title: string, answer: readonly T[] | null): SidecarList<T> {
+  if (answer) return { title, list: answer };
+  return prev.title === title ? prev : { title, list: [] };
+}
+
 // The server's subtitle languages, asked once a session: kept in memory for
 // this page and in sessionStorage for the tab's later pages (the player
 // opens as a page of its own).

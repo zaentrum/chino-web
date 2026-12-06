@@ -56,7 +56,9 @@ import { episodeCode, fileNeighbours, type FileEpisode } from '../lib/episodeFil
 import { audioChipLabel, audioDetail, audioLabels, audioRenditionFor, normalizeLang } from '../lib/languages';
 import { NO_AUDIO_PICK, answerPicksAudio, personPicked, playerPicked, type AudioPick } from '../lib/audioPick';
 import {
+  NO_SIDECARS,
   NO_SUBTITLE,
+  afterSidecarRead,
   autoSubtitle,
   menuEntries,
   playerChooses,
@@ -64,6 +66,7 @@ import {
   subtitleEntries,
   subtitleMenu,
   viewerPicks,
+  type SidecarList,
   type SubtitleChoice,
   type SubtitleEntry,
 } from '../lib/subtitles';
@@ -436,7 +439,10 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const hideTimer = useRef<number | null>(null);
 
-  const [subs, setSubs] = useState<Subtitle[]>([]);
+  // The title's sidecars as /subtitles last listed them, their addresses
+  // without the stream token (mergedSubs adds it). A read that fails keeps
+  // the list read before it (lib/subtitles.ts afterSidecarRead).
+  const [sidecars, setSidecars] = useState<SidecarList<Subtitle>>(NO_SIDECARS);
   // Whether /subtitles and /play/info have answered (or failed): the
   // default subtitle is decided once both track lists and the audio
   // language are known.
@@ -1650,12 +1656,17 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
       .catch(() => undefined)
       .finally(() => { if (!ctrl.signal.aborted) setInfoSettled(true); });
 
+    // Read again with the rest at every renewal of the sign-in. An answer
+    // that is not a success is no list: a failed read, which keeps the list
+    // read before it (lib/subtitles.ts afterSidecarRead) - never an empty
+    // list that takes the subtitles out of the menu mid-film.
     fetch(`/api/v1/items/${itemId}/subtitles`, {
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${token}` },
     })
-      .then((r) => (r.ok ? (r.json() as Promise<SubtitlesResponse>) : { subtitles: [] }))
-      .then((j) => {
+      .then((r) => (r.ok ? (r.json() as Promise<SubtitlesResponse | null>).then((j) => j?.subtitles ?? []) : null))
+      .then((answer) => {
+        if (ctrl.signal.aborted) return;
         // Web renderers we actually have: native <track> for text
         // (webvtt/srt/missing format) and libpgs-js for PGS. Bitmap
         // sidecar formats with NO web renderer (vobsub/dvdsub, dvb)
@@ -1667,7 +1678,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
           'dvb', 'dvbsub', 'dvb_subtitle',
           'xsub',
         ]);
-        const list: Subtitle[] = (j?.subtitles ?? [])
+        const list: Subtitle[] | null = answer && answer
           .filter((s) => !NO_WEB_RENDERER.has((s.format || '').toLowerCase()))
           .map(({ label, ...s }) => ({
             // `format` field flows through verbatim so the renderer
@@ -1676,25 +1687,19 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
             // The catalog's label, when it has one, is the track's title;
             // the menu names the track by its language (subEntries below).
             title: label?.trim() || undefined,
-            // Use the STABLE ?stream= token (not the rotating OIDC bearer):
-            // the /play/subs route accepts it (StreamMiddleware), and a stable
-            // URL means a silent OIDC renewal doesn't change activePgsSub.url —
-            // so the libpgs renderer isn't recreated on an already-transferred
-            // canvas (InvalidStateError) and a 15MB .sup isn't re-downloaded
-            // every ~5 min. Same fix the TV/segments use.
-            url: s.url.includes('?') ? `${s.url}&stream=${encodeURIComponent(streamToken ?? '')}` : `${s.url}?stream=${encodeURIComponent(streamToken ?? '')}`,
           }));
         // Leave activeSubId untouched here — the merged-subs effect
         // below decides whether to apply a sidecar default, an
         // embedded track, or a user preference once both sources have
         // landed.
-        setSubs(list);
+        setSidecars((prev) => afterSidecarRead(prev, itemId, list));
       })
-      .catch(() => setSubs([]))
+      // Aborted: the effect runs again, and its read answers instead.
+      .catch(() => { if (!ctrl.signal.aborted) setSidecars((prev) => afterSidecarRead(prev, itemId, null)); })
       .finally(() => { if (!ctrl.signal.aborted) setSubsSettled(true); });
 
     return () => ctrl.abort();
-  }, [itemId, token, streamToken, capsParam]);
+  }, [itemId, token, capsParam]);
 
   // Resolve the parent series title so an episode's chrome title can read
   // "Series — S01E02 · Episode". The episode payload carries the SxxEyy
@@ -1786,9 +1791,18 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
         });
       }
     }
-    out.push(...subs);
+    // Each sidecar with the STABLE ?stream= token (not the rotating OIDC
+    // bearer): the /play/subs route accepts it (StreamMiddleware), and a
+    // stable URL means a silent OIDC renewal doesn't change
+    // activePgsSub.url — so the libpgs renderer isn't recreated on an
+    // already-transferred canvas (InvalidStateError) and a 15MB .sup isn't
+    // re-downloaded every ~5 min. Same fix the TV/segments use. Added here,
+    // not to the list read, so a list kept from an earlier read carries the
+    // token there is now.
+    const stream = `stream=${encodeURIComponent(streamToken ?? '')}`;
+    for (const s of sidecars.list) out.push({ ...s, url: `${s.url}${s.url.includes('?') ? '&' : '?'}${stream}` });
     return out;
-  }, [subs, info?.subtitle_tracks, itemId, streamToken]);
+  }, [sidecars, info?.subtitle_tracks, itemId, streamToken]);
 
   // The subtitles menu (lib/subtitles.ts, the design system's subtitles
   // pattern): "off"; the viewer's subtitle language, then the server's
