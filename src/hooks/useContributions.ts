@@ -113,6 +113,12 @@ export function useContributionsKnown(): ListKnown {
   return useSyncExternalStore(store.subscribe, store.known);
 }
 
+/** Whether the browser's sign-in is the tab's account now: a page the tab
+ *  loads then stays with it (19.5.6, a notice's page). */
+export function browserIsTabAccount(): boolean {
+  return store.browserIsTab();
+}
+
 /** Asks for the list again now: a page of an addon's that is gone leaves
  *  the menu (19.12). */
 export function readContributionsAgain(): void {

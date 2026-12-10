@@ -33,6 +33,8 @@ import { addonPageRoute } from '../src/lib/addonPages';
 //   /i/<id>       a title's page, with the sections of the server's addons after "More like this"
 //   /addon/<addon>/<key>[?values]  an addon's page, or its page for one thing, in the frame
 //
+// Each has the bell in its header, with the person's notices (19.5.6).
+//
 // On the app's pages a card or a row leads where its open says (19.C11). On
 // the templates' own views above, what a card or a row opens, and the action
 // a button would run, are said at the foot of the page.
@@ -86,6 +88,8 @@ const ACTION_STATES = ['', 'slow', 'refused', 'too-many', 'gone', 'failed', 'tim
 const PAGES: [string, string][] = [
   ['/search?q=el', 'search: the library\'s results, then the groups of the addons'],
   ['/search?q=hero', 'search: nothing in the library, then the groups, then the buttons of search.empty'],
+  ['/search?q=sin', "the bell: the sample's notices, two of which open its page for one thing, under open page (19.5.6)"],
+  ['/search?q=sin&list=title-off', 'the bell, the page for one thing switched off: a notice that opens it only marks it read'],
   ['/i/demo-sintel?', 'a movie\'s page: "More like this", then the sections of the addons'],
   ['/i/demo-pioneer-one?', 'a series\' page without "More like this": its episodes, then the sections, last'],
   ['/i/demo-coffee-run?', 'a title without a TMDB id: the sample\'s sections take one, and none shows'],

@@ -1,8 +1,19 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bell, CheckCheck, X } from 'lucide-react';
 import { useNotices } from '../hooks/useNotices';
+import { browserIsTabAccount, useContributions } from '../hooks/useContributions';
 import { toApp } from '../lib/basepath';
-import { ageText, badgeText, bellLabel, fromText, noticeTarget, type Notice } from '../lib/notices';
+import {
+  ageText,
+  badgeText,
+  bellLabel,
+  fromText,
+  noticeTarget,
+  openedAt,
+  targetWords,
+  type Notice,
+  type PagesKnown,
+} from '../lib/notices';
 
 /**
  * The bell in the header: what addons told the signed-in person
@@ -10,8 +21,10 @@ import { ageText, badgeText, bellLabel, fromText, noticeTarget, type Notice } fr
  * whom it is from, when, its title and its body. A notice is its addon's
  * plain text and is shown as text, its line breaks kept. Opening one reads
  * it and goes where it leads (lib/notices.ts): its title, on the item route,
- * which holds a capped viewer to their cap; else its link, while that stays
- * on this server. Mark All Read, and a delete on each.
+ * which holds a capped viewer to their cap; else the page of its addon's it
+ * names, in the app, while the server offers it to the person (docs/chino,
+ * addons in the apps, 19.5.6); else its link, while that stays on this
+ * server. Mark All Read, and a delete on each.
  *
  * Where chino-api has no notices to show — no portal-api behind it, or one
  * that does not answer — there is no bell at all, not an error. The bell is
@@ -28,6 +41,10 @@ export function NoticesBell() {
 
 function BellAndList() {
   const { list, now, read, readAll, remove, refresh } = useNotices();
+  // A notice's page is looked up in the person's list of this server's
+  // contributions, as the tab knows it for its account.
+  const { contributions } = useContributions();
+  const pages = (): PagesKnown => ({ list: contributions, browserIsTab: browserIsTabAccount() });
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const bellRef = useRef<HTMLButtonElement | null>(null);
@@ -59,6 +76,8 @@ function BellAndList() {
 
   if (!list) return null;
   const unread = list.unread;
+  // What the rows say of where each leads; a press looks again, as it goes.
+  const here = pages();
 
   const toggle = () => {
     if (!open) refresh();
@@ -66,14 +85,15 @@ function BellAndList() {
   };
 
   // Opening a notice reads it, and goes where it leads with a page load, as
-  // chino opens a title anywhere else. The read is sent first, and outlives
-  // the page.
+  // chino opens a title or an addon's page anywhere else. The read is sent
+  // first, and outlives the page. One that leads nowhere - a page the server
+  // no longer offers among them - is only read, and the list stays open.
   const follow = (n: Notice) => {
     read(n);
-    const target = noticeTarget(n, window.location.href);
-    if (!target) return;
+    const to = openedAt(noticeTarget(n, window.location.href, pages()));
+    if (!to) return;
     setOpen(false);
-    window.location.assign(target.kind === 'item' ? toApp(target.path) : target.href);
+    window.location.assign('app' in to ? toApp(to.app) : to.href);
   };
 
   // A button that goes away with what it did leaves the focus in the list.
@@ -136,7 +156,7 @@ function BellAndList() {
           ) : (
             <ul className="overflow-y-auto">
               {list.notices.map((n) => (
-                <NoticeRow key={n.id} notice={n} now={now} onOpen={() => follow(n)} onDelete={() => del(n)} />
+                <NoticeRow key={n.id} notice={n} now={now} pages={here} onOpen={() => follow(n)} onDelete={() => del(n)} />
               ))}
             </ul>
           )}
@@ -149,16 +169,18 @@ function BellAndList() {
 function NoticeRow({
   notice: n,
   now,
+  pages,
   onOpen,
   onDelete,
 }: {
   notice: Notice;
   now: number;
+  pages: PagesKnown;
   onOpen: () => void;
   onDelete: () => void;
 }) {
   const unread = n.readAt === null;
-  const target = noticeTarget(n, window.location.href);
+  const target = noticeTarget(n, window.location.href, pages);
   return (
     <li
       className={`flex items-start border-b border-chino-border last:border-b-0 border-l-2 ${
@@ -182,11 +204,7 @@ function NoticeRow({
         {n.body ? (
           <span className="block mt-0.5 text-sm text-chino-muted whitespace-pre-line break-words">{n.body}</span>
         ) : null}
-        {target ? (
-          <span className="block mt-1 text-xs font-medium text-chino-accent">
-            {target.kind === 'item' ? 'Open Title' : 'Open'}
-          </span>
-        ) : null}
+        {target ? <span className="block mt-1 text-xs font-medium text-chino-accent">{targetWords(target)}</span> : null}
       </button>
       <button
         type="button"

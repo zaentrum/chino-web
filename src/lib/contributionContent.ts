@@ -236,6 +236,20 @@ function openOf(v: unknown): ContentOpen | typeof OPENS_NOTHING | typeof NO_SUCH
   return values ? { key: v.key, with: values as Record<string, string> } : NO_SUCH_OPEN;
 }
 
+/** An open that names a page for one thing: its key and its values. */
+export type PageOpen = Extract<ContentOpen, { key: string }>;
+
+/**
+ * The page for one thing an open names, read as a card's open is (openOf),
+ * so that its values reach a page's address bounded as a card's do; null
+ * where it names none, or none of a shape the chapter allows. A
+ * notification's open is read so (19.5.6).
+ */
+export function pageOpenOf(v: unknown): PageOpen | null {
+  const open = openOf(v);
+  return open && 'key' in open ? open : null;
+}
+
 function badgeOf(v: unknown): Badge | null {
   if (!isObj(v)) return null;
   const text = plainText(v.text, CONTENT_LIMITS.badge);

@@ -343,6 +343,10 @@ export interface ContributionsStore {
   read(): Promise<void>;
   /** What the tab knows of the list for its account now. */
   known(): ListKnown;
+  /** Whether the sign-in the browser keeps for all its tabs is the tab's
+   *  account now. Only then does a read keep a copy, and does a page the tab
+   *  loads stay with the account: a page load takes the browser's sign-in. */
+  browserIsTab(): boolean;
   /** The account of `subject` left this browser: its list goes, here and kept. */
   forget(subject: string | null): void;
   /** A storage event from another tab of this browser. */
@@ -478,6 +482,10 @@ export function contributionsStore(parts: ContributionsParts): ContributionsStor
         forgetList(parts.local, subject);
       }
       changed();
+    },
+    browserIsTab() {
+      const me = mine();
+      return !!me && browserIs(me.subject);
     },
     known() {
       if (!parts.offered()) return 'off';

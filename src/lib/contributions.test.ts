@@ -568,3 +568,24 @@ test("19.C11: the list known from another tab of the browser counts; an account 
   u.signIn('ben');
   assert.equal(u.store.known(), 'waiting');
 });
+
+test("19.C13: the browser's sign-in is the tab's account only while it names that account, and the tab holds one of its bearers", () => {
+  const t = setup();
+  assert.equal(t.store.browserIsTab(), true);
+  // Another tab signed in as another account, or signed out.
+  t.setBrowser('ben');
+  assert.equal(t.store.browserIsTab(), false);
+  t.setBrowser(null);
+  assert.equal(t.store.browserIsTab(), false);
+  t.setBrowser('anna');
+  assert.equal(t.store.browserIsTab(), true);
+  // The tab holds a bearer of another account (a renewal, before it loads anew), or none.
+  t.renew('ben');
+  assert.equal(t.store.browserIsTab(), false);
+  t.signIn(null);
+  assert.equal(t.store.browserIsTab(), false);
+  // The tab loading anew for another account.
+  const u = setup();
+  u.leave();
+  assert.equal(u.store.browserIsTab(), false);
+});

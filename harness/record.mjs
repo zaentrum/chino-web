@@ -132,6 +132,23 @@ if (!only || only.has('list-discover-off') || only.has('discover-off')) {
 // The buttons of the slot search.empty, which chino-api passes on to the web.
 await call('slots-search-empty', 'GET', '/api/portal/slots/search.empty');
 
+// The person's notices, which chino-api passes on to the web: posted before
+// as the sample's service account (README.md), among them some that open its
+// page for one thing (19.5.6).
+await call('notices', 'GET', '/api/portal/me/notices');
+
+// The page for one thing switched off: the list read then doesn't name it,
+// so a notice that opens it only marks it read (19.5.6). It is switched on
+// again after.
+if (!only || only.has('list-title-off')) {
+  const title = '/api/portal/addons/sample/contributions/title';
+  const off = await ask('PATCH', title, { body: { on: false } });
+  if (!off.res.ok) throw new Error(`switching title off answered ${off.res.status}`);
+  await call('list-title-off', 'GET', `${LIST}?schema=1`);
+  const on = await ask('PATCH', title, { body: { on: true } });
+  if (!on.res.ok) throw new Error(`switching title on again answered ${on.res.status}`);
+}
+
 // Three titles kept, and what that changes.
 await call('keep-sintel', 'POST', action('title', 'keep'), { body: { id: 3 } });
 await call('keep-tears', 'POST', action('title', 'keep'), { body: { id: 4 } });

@@ -4,9 +4,15 @@
 // DELETE …/{noticeId}). What a notice says is the addon's: plain text, shown
 // as text and never as markup. Its link is followed only while it stays on
 // this server, and its item opens on the item route, which holds a capped
-// viewer to their cap. portal-api checks a notice when it is posted; chino
-// checks it again before it acts on one. Pure: notices.test.ts runs it under
-// node --test, against a fake fetch.
+// viewer to their cap. A page of its addon's that it names opens in the app,
+// where the person's list of the connected server names it as a page for one
+// thing (docs/chino, addons in the apps, 19.5.6). portal-api checks a notice when
+// it is posted; chino checks it again before it acts on one. Pure:
+// notices.test.ts runs it under node --test, against a fake fetch.
+
+import type { Contribution } from './contributions.ts';
+import { pageOpenOf, type PageOpen } from './contributionContent.ts';
+import { openAddress } from './addonPages.ts';
 
 // ─── the documents (chino-api's Notice and NoticeList) ──────────────────────
 
@@ -23,6 +29,9 @@ export interface Notice {
   link: string;
   /** '' for none. */
   itemId: string;
+  /** The page for one thing of its addon's it opens, in place of a link,
+   *  with the values it takes; null for none (19.5.6). */
+  open: PageOpen | null;
   createdAt: string;
   /** null while unread. */
   readAt: string | null;
@@ -52,8 +61,9 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** The list as it came, read defensively: what is no notice — no id
  *  chino-api would take back, no title — is left out, a field that is not
- *  text is empty, and the unread count is never below the unread notices
- *  listed. */
+ *  text is empty, a page it opens is read as a card's open is (none where
+ *  it is of no shape the chapter allows), and the unread count is never
+ *  below the unread notices listed. */
 export function noticeListOf(raw: unknown): NoticeList {
   const doc = (raw && typeof raw === 'object' ? raw : {}) as { notices?: unknown; unread?: unknown };
   const notices: Notice[] = [];
@@ -69,6 +79,7 @@ export function noticeListOf(raw: unknown): NoticeList {
         body: str(n.body),
         link: str(n.link),
         itemId: str(n.itemId),
+        open: pageOpenOf(n.open),
         createdAt: str(n.createdAt),
         readAt: typeof n.readAt === 'string' && n.readAt ? n.readAt : null,
       });
@@ -251,16 +262,82 @@ export function noticeItemPath(itemId: string): string | null {
   return NOTICE_ITEM.test(id) ? `/i/${encodeURIComponent(id)}` : null;
 }
 
-export type NoticeTarget = { kind: 'item'; path: string } | { kind: 'link'; href: string };
+/** What the tab knows of the person's contributions on the server it is
+ *  connected to (useContributions): a notice's page is looked up in that
+ *  list alone (19.8). */
+export interface PagesKnown {
+  list: readonly Contribution[];
+  /** The browser's sign-in is the tab's account (contributionsStore
+   *  browserIsTab). Where another tab signed out, or in as another account,
+   *  a page loaded here would be that sign-in's, never the account whose
+   *  notice opened it. */
+  browserIsTab: boolean;
+}
 
-/** Where opening a notice leads: its item first — a title is what chino opens
- *  itself — else its link while that stays on this server; null for neither,
- *  and opening it only reads it. */
-export function noticeTarget(n: Pick<Notice, 'link' | 'itemId'>, pageUrl: string): NoticeTarget | null {
+/**
+ * The address in the app of the page a notice opens (19.5.6), as a card of
+ * its addon's opens that page (addonPages.ts openAddress): the addon's page
+ * for one thing, with the notice's values, where the person's list names it
+ * as one. null where the list names no such page - switched off, the addon
+ * removed, approved for others alone, a server that offers no list, a key
+ * that names the addon's own page - and while the list is still asked for
+ * or couldn't be read, as nothing then says the key is a page for one
+ * thing; where the notice names none; and where the browser's sign-in is no
+ * longer the tab's account. Opening it then only marks it read.
+ */
+export function noticePagePath(n: Pick<Notice, 'addon' | 'open'>, pages: PagesKnown): string | null {
+  // The list names addons by keys of their shape alone (contributionListOf),
+  // so an addon of no key's shape finds no page in it.
+  if (!n.open || !pages.browserIsTab) return null;
+  return openAddress(n.open, n.addon, pages.list);
+}
+
+export type NoticeTarget = { kind: 'item'; path: string } | { kind: 'page'; path: string } | { kind: 'link'; href: string };
+
+/** Where opening a notice leads (19.5.6): its item first - a title is what
+ *  chino opens itself - else the page of its addon's it names, while the
+ *  server offers it to the person (noticePagePath), else its link while that
+ *  stays on this server; null for none, and opening it only reads it. One
+ *  that names a page the server no longer offers never falls back to its
+ *  link. */
+export function noticeTarget(
+  n: Pick<Notice, 'link' | 'itemId' | 'addon' | 'open'>,
+  pageUrl: string,
+  pages: PagesKnown,
+): NoticeTarget | null {
   const path = noticeItemPath(n.itemId);
   if (path) return { kind: 'item', path };
+  if (n.open) {
+    const page = noticePagePath(n, pages);
+    return page ? { kind: 'page', path: page } : null;
+  }
   const href = noticeHref(n.link, pageUrl);
   return href ? { kind: 'link', href } : null;
+}
+
+/** The words under a notice that opens a page of an addon's (19.13). */
+export const OPEN_PAGE = 'open page';
+
+/** What says where a notice leads, under its text: a title's and a link's as
+ *  the bell has them (chapter 15), a page's in the words of 19.13. */
+export function targetWords(t: NoticeTarget): string {
+  switch (t.kind) {
+    case 'item':
+      return 'Open Title';
+    case 'page':
+      return OPEN_PAGE;
+    case 'link':
+      return 'Open';
+  }
+}
+
+/** Where opening a notice that leads to `t` takes the tab, once it is
+ *  marked read: the app's title or page by its path - toApp puts the app's
+ *  base in front of it - or the link's address; null where opening it only
+ *  marks it read, and the list stays open. */
+export function openedAt(t: NoticeTarget | null): { app: string } | { href: string } | null {
+  if (!t) return null;
+  return t.kind === 'link' ? { href: t.href } : { app: t.path };
 }
 
 // ─── changing ────────────────────────────────────────────────────────────────

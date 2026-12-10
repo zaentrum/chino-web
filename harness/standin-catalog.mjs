@@ -7,7 +7,10 @@
 // lists; with the page's state=catalog-down the search fails, as a catalog
 // that can't be reached. The buttons of the slot `search.empty` come from
 // recorded/slots-search-empty.json, or with PORTAL set from that portal-api,
-// as chino-api passes them on.
+// as chino-api passes them on. So do the person's notices, from
+// recorded/notices.json or that portal-api's /api/portal/me/notices, with a
+// read, read all and a delete: recorded, they are kept until the harness
+// stops; with PORTAL, portal-api makes them.
 //
 // Run by itself it answers portal-api, which reads a title at the catalog
 // before it asks an addon for a section on that title's page
@@ -166,10 +169,69 @@ async function answerWeb(url, portal, down) {
   }
   if (p === '/api/v1/me/continue-watching') return [200, { items: [] }];
   if (p === '/api/v1/me/watchlists') return [200, { lists: [] }];
-  if (p === '/api/v1/notices') return [200, { notices: [], unread: 0 }];
   if (p.startsWith('/api/v1/me/')) return [200, { items: [] }];
   if (p.startsWith('/api/v1/')) return [404, { error: 'not found' }];
   return null;
+}
+
+// ─── the notices ─────────────────────────────────────────────────────────────
+
+/** What the recorded notices' reads and deletes made of them, until the
+ *  harness stops. */
+const noticesMade = { read: new Set(), deleted: new Set(), readAllAt: '' };
+
+/** The notices as recorded (recorded/notices.json), with the reads and the
+ *  deletes made since. */
+function recordedNotices() {
+  const body = JSON.parse(readFileSync(join(here, 'recorded', 'notices.json'), 'utf8')).body ?? {};
+  const notices = (body.notices ?? [])
+    .filter((n) => !noticesMade.deleted.has(n.id))
+    .map((n) => (n.readAt === null && (noticesMade.readAllAt || noticesMade.read.has(n.id)) ? { ...n, readAt: noticesMade.readAllAt || new Date().toISOString() } : n));
+  return { notices, unread: notices.filter((n) => n.readAt === null).length };
+}
+
+/** A notices change on the recorded notices: true where there was one to make. */
+function makeRecorded(method, p) {
+  if (method === 'POST' && p === '/api/v1/notices/read-all') {
+    noticesMade.readAllAt = new Date().toISOString();
+    return true;
+  }
+  const m = /^\/api\/v1\/notices\/([^/]+)(\/read)?$/.exec(p);
+  if (!m || !recordedNotices().notices.some((n) => n.id === m[1])) return false;
+  if (method === 'POST' && m[2]) noticesMade.read.add(m[1]);
+  else if (method === 'DELETE' && !m[2]) noticesMade.deleted.add(m[1]);
+  else return false;
+  return true;
+}
+
+/**
+ * chino-api's notices routes (GET /api/v1/notices, POST …/{id}/read, POST
+ * …/read-all, DELETE …/{id}), as chino-api answers them: the list portal-api
+ * answered, with `available`; a change portal-api made, 200 or 204. null for
+ * another path.
+ */
+async function answerNotices(req, portal) {
+  const u = new URL(req.url || '', 'http://harness');
+  const p = u.pathname;
+  if (p !== '/api/v1/notices' && !p.startsWith('/api/v1/notices/')) return null;
+  const method = req.method || 'GET';
+  if (!portal) {
+    if (method === 'GET' && p === '/api/v1/notices') return [200, { ...recordedNotices(), available: true }];
+    return makeRecorded(method, p) ? [200, {}] : [404, { error: 'no such notice' }];
+  }
+  const to = `${portal}/api/portal/me/notices${p.slice('/api/v1/notices'.length)}`;
+  const headers = req.headers.authorization ? { Authorization: req.headers.authorization } : {};
+  try {
+    const r = await fetch(to, { method, headers });
+    if (method === 'GET' && p === '/api/v1/notices') {
+      if (!r.ok) return [200, { notices: [], unread: 0, available: false }];
+      const body = await r.json();
+      return [200, { notices: body.notices ?? [], unread: body.unread ?? 0, available: true }];
+    }
+    return [r.ok ? 200 : r.status === 404 ? 404 : 502, {}];
+  } catch {
+    return method === 'GET' ? [200, { notices: [], unread: 0, available: false }] : [502, {}];
+  }
 }
 
 /** The plugin: chino-api's catalog for the harness's pages. */
@@ -179,7 +241,9 @@ export function standinCatalog({ portal }) {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const down = /(?:^|;\s*)harness-state=catalog-down(?:;|$)/.test(req.headers.cookie || '');
-        void answerWeb(req.url || '', portal, down).then((answer) => (answer ? send(res, ...answer) : next()));
+        void answerNotices(req, portal)
+          .then((notices) => notices ?? answerWeb(req.url || '', portal, down))
+          .then((answer) => (answer ? send(res, ...answer) : next()));
       });
     },
   };

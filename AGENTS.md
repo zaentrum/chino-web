@@ -71,8 +71,8 @@ platform the image serves the app beside chino-api on one origin, as in the refe
 - The tests cover the functions in `src/lib`; the components, hooks and pages have none,
   beyond tests that read the components' source for their words. The templates of addons,
   the search page and the title's page that place them, an addon's pages in the frame
-  with the avatar's menu, and an action's question, toast and warning banner, are looked
-  at in the harness, by hand.
+  with the avatar's menu, an action's question, toast and warning banner, and the bell's
+  notices that open an addon's page, are looked at in the harness, by hand.
 - Playback: nothing plays a stream. hls.js, the browser's own HLS, the PGS subtitles' worker
   and the service worker (`public/sw.js`) are tried in browsers, by hand.
 - No test meets a sign-in service, a chino-api or a portal-api: what the server's addons

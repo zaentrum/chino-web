@@ -1,0 +1,98 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/me/notices"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "notices": [
+      {
+        "id": "4c8c48d6-e0b4-479e-9d04-65fc79bbe604",
+        "addon": "sample",
+        "addonTitle": "Sample addon",
+        "addonIcon": "puzzle",
+        "title": "Sintel, an open film",
+        "body": "Keep it on its page,\nand it is listed under kept.",
+        "link": "",
+        "itemId": "",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "3",
+            "kind": "movie"
+          }
+        },
+        "createdAt": "2026-12-10T22:56:08.524668Z",
+        "readAt": null
+      },
+      {
+        "id": "c7673502-0ec1-4d13-a757-9c19117e442f",
+        "addon": "sample",
+        "addonTitle": "Sample addon",
+        "addonIcon": "puzzle",
+        "title": "Pioneer One, an open show",
+        "body": "Its page says what the sample addon knows of it.",
+        "link": "",
+        "itemId": "",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "8",
+            "kind": "series"
+          }
+        },
+        "createdAt": "2026-12-10T22:56:08.523305Z",
+        "readAt": null
+      },
+      {
+        "id": "e810d350-9618-41aa-baa4-53938b168f88",
+        "addon": "sample",
+        "addonTitle": "Sample addon",
+        "addonIcon": "puzzle",
+        "title": "Sintel is in the library",
+        "body": "A notice about a library title that also names a page: the title comes first.",
+        "link": "",
+        "itemId": "demo-sintel",
+        "open": {
+          "key": "title",
+          "with": {
+            "id": "3",
+            "kind": "movie"
+          }
+        },
+        "createdAt": "2026-12-10T22:56:08.521794Z",
+        "readAt": null
+      },
+      {
+        "id": "2a6bf453-ab57-4b3d-96c1-39aa92e8d2bb",
+        "addon": "sample",
+        "addonTitle": "Sample addon",
+        "addonIcon": "puzzle",
+        "title": "The sample addon's console",
+        "body": "A notice with a link on this server.",
+        "link": "/portal/",
+        "itemId": "",
+        "open": null,
+        "createdAt": "2026-12-10T22:56:08.52007Z",
+        "readAt": null
+      },
+      {
+        "id": "b70cf108-a793-4aa6-9505-e88959e28d9e",
+        "addon": "sample",
+        "addonTitle": "Sample addon",
+        "addonIcon": "puzzle",
+        "title": "The sample addon says hello",
+        "body": "A notice that leads nowhere: opening it only marks it read.",
+        "link": "",
+        "itemId": "",
+        "open": null,
+        "createdAt": "2026-12-10T22:56:08.517545Z",
+        "readAt": null
+      }
+    ],
+    "unread": 5
+  }
+}

@@ -34,6 +34,8 @@ catalog (`standin-catalog.mjs`, the reference demo's open titles):
 | `/addon/sample/kept?kept=1` | the list, three titles kept: each row's menu has **let go**, which asks first |
 | `/addon/sample/discover?list=discover-off` | the page an admin switched off: the list is read without it, and the app goes back one step (19.12) |
 | `/addon/sample/gone` | a page the list doesn't name: the app goes back one step |
+| `/search?q=sin` | the bell in the header, as on each of these pages: the person's notices (19.5.6). Two open the sample's page for one thing, under **open page**; one about a library title names it too, and opens the title; one has a link, one leads nowhere |
+| `/search?q=sin&list=title-off` | the bell, with the page for one thing switched off: a notice that opens it shows nothing of where it leads, and opening it only marks it read |
 
 On these pages `state=` plays the states of the groups, the sections and the
 pages as it does of the templates, and `state=catalog-down` a search the
@@ -75,11 +77,14 @@ kept for it.
 `/api/portal` from `recorded/`. `standin-catalog.mjs` answers what the app's
 pages ask of chino-api: the search, a title, its episodes, the titles of its
 kind that share a genre with it, empty lists of the person's own,
-and the buttons of `search.empty` from `recorded/slots-search-empty.json`,
+the buttons of `search.empty` from `recorded/slots-search-empty.json`,
 each address on the portal's origin as its path, as the app and the portal
-share one origin on a platform. With `PORTAL` set, `/api/portal` goes to that
-portal-api instead, and the buttons too, so the page reads the list, the
-contents and the pictures of a running one:
+share one origin on a platform, and the person's notices from
+`recorded/notices.json`, as chino-api passes them on, with a read, read all
+and a delete kept until the harness stops. With `PORTAL` set, `/api/portal`
+goes to that portal-api instead, and the buttons and the notices too, so the
+page reads the list, the contents, the pictures and the notices of a running
+one:
 
 ```sh
 PORTAL=http://localhost:8080 npx vite --config harness/vite.config.ts
@@ -114,6 +119,8 @@ own posters (MPL-2.0), by `recorded/pictures.json`.
 | `title-bad-value.json` | a value the page doesn't take: `400` |
 | `no-such.json` | a contribution the person doesn't have: `404` |
 | `list-discover-off.json`, `discover-off.json` | the list after an admin switched the page `discover` off, without it, and the page's read then: `404`; `record.mjs` switches it on again after |
+| `notices.json` | `GET /api/portal/me/notices`: five notices the sample's service account posted (below): two that open its page for one thing, Sintel's and Pioneer One's, one about the library's Sintel that names that page too, one with a link on this server, and one that leads nowhere |
+| `list-title-off.json` | the list after an admin switched the page for one thing `title` off, without it; `record.mjs` switches it on again after |
 | `keep-sintel.json`, `keep-tears.json`, `keep-series.json` | the action **keep**, three times: its toast |
 | `keep-bad-value.json`, `keep-refused.json` | the action with a value of the wrong kind (`400`) and one the sample refuses (`409`) |
 | `keep-no-such-action.json` | an action the page doesn't declare: `404` |
@@ -148,6 +155,19 @@ PORTAL=http://localhost:8080 node harness/record.mjs
 
 `ONLY=find-hero,slots-search-empty` records those answers alone, and adds
 their pictures to the ones kept.
+
+A notice that opens a page is posted by the addon's service account alone
+(`POST /api/portal/notices`), which takes a portal-api that checks sign-ins.
+So the notices were posted through a second portal-api on the same Postgres,
+`OIDC_ISSUER` set to a local stand-in sign-in service, with a token of the
+client `sample`, its service-account user and the role `zaentrum-addon`, to
+the subject every caller of the first one is, `anonymous`:
+
+```sh
+curl -s -X POST localhost:8083/api/portal/notices -H "Authorization: Bearer $SAMPLE_TOKEN" \
+  -d '{"sub":"anonymous","title":"Sintel, an open film","body":"…","open":{"key":"title","with":{"kind":"movie","id":"3"}}}'
+ONLY=notices,list-title-off PORTAL=http://localhost:8080 node harness/record.mjs
+```
 
 The sample keeps what a person kept in memory: `record.mjs` lets go of what
 an earlier run kept, keeps three titles on its way and lets go of them at its
