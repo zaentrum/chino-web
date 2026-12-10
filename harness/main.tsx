@@ -1,0 +1,132 @@
+import { StrictMode, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../src/index.css';
+import { getRuntimeConfig, loadRuntimeConfig } from '../src/lib/runtimeConfig';
+import { keepStoredSignIn } from './oidc-stub';
+import { useContributions, useContributionsReading } from '../src/hooks/useContributions';
+import type { Contribution, Slot, Template } from '../src/lib/contributions';
+import { AddonContent } from '../src/components/addons/AddonContent';
+import type { ContentAction, ContentOpen, Place } from '../src/lib/contributionContent';
+
+// The harness's page: one template at a time, in the place a slot will put
+// it, as the app draws it - read through the app's own hooks, from the list
+// of contributions to each content and its pictures.
+//
+//   ?view=cards   a group in search (?words=el) and a section of cards on a title's page (?title=demo-sintel)
+//   ?view=facts   a section of facts on a title's page (?title=demo-sintel)
+//   ?view=rows    a page with rows of cards
+//   ?view=list    a page with a list
+//   ?view=detail  a page for one thing (?kind=movie&id=3)
+//   &kept=1       the answers recorded after three titles were kept
+//   &state=       loading, unreachable, failed, gone, empty, long or nopicture (recorded-portal.mjs)
+//
+// What a card or a row opens, and the action a button would run, are the
+// slots' (19.C11, 19.C12): the harness says them at the foot of the page.
+
+const params = new URLSearchParams(location.search);
+const view = params.get('view') ?? '';
+document.cookie = `harness-state=${encodeURIComponent(params.get('state') ?? '')}; path=/`;
+document.cookie = `harness-kept=${params.get('kept') === '1' ? '1' : '0'}; path=/`;
+
+function first(list: readonly Contribution[], slot: Slot, template: Template): Contribution | null {
+  return list.find((c) => c.slot === slot && c.template === template) ?? null;
+}
+
+function Said({ said }: { said: string }) {
+  if (!said) return null;
+  return (
+    <output className="fixed bottom-0 inset-x-0 z-50 px-4 py-2 bg-chino-surface-2 border-t border-chino-border font-mono text-xs text-chino-muted">
+      {said}
+    </output>
+  );
+}
+
+function InPlace({ c, place, values, say }: { c: Contribution | null; place: Place; values?: Record<string, string>; say: (s: string) => void }) {
+  if (!c) return <p className="text-chino-muted">The server offers no such contribution.</p>;
+  return (
+    <AddonContent
+      contribution={c}
+      place={place}
+      values={values}
+      onOpen={(open: ContentOpen) => say(`opens ${JSON.stringify(open)}`)}
+      onAction={(a: ContentAction) => say(`would run ${a.key} with ${JSON.stringify(a.with)}${a.confirm ? `, asking "${a.confirm}" first` : ''}`)}
+      onGone={() => say('gone: the page goes back one step')}
+    />
+  );
+}
+
+const VIEWS: [string, string][] = [
+  ['cards', 'a group in search, and a section of cards'],
+  ['facts', 'a section of facts'],
+  ['rows', 'a page with rows of cards'],
+  ['list', 'a page with a list'],
+  ['detail', 'a page for one thing'],
+];
+const STATES = ['', 'loading', 'unreachable', 'failed', 'gone', 'empty', 'long', 'nopicture'];
+
+function Index() {
+  return (
+    <div className="max-w-3xl">
+      <h1 className="font-mono text-3xl font-semibold text-chino-fg mb-6">the templates of addons</h1>
+      <ul className="space-y-4">
+        {VIEWS.map(([v, what]) => (
+          <li key={v}>
+            <p className="text-chino-fg">
+              <a className="text-chino-accent hover:underline" href={`?view=${v}&kept=1`}>{v}</a> - {what}
+            </p>
+            <p className="mt-1 font-mono text-xs text-chino-muted space-x-3">
+              {STATES.filter(Boolean).map((s) => (
+                <a key={s} className="hover:text-chino-fg" href={`?view=${v}&kept=1&state=${s}`}>{s}</a>
+              ))}
+              <a className="hover:text-chino-fg" href={`?view=${v}`}>nothing kept</a>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Harness() {
+  useContributionsReading();
+  const { contributions, readAt } = useContributions();
+  const [said, say] = useState('');
+  const words = params.get('words') ?? 'el';
+  const title = params.get('title') ?? 'demo-sintel';
+  let body = <Index />;
+  if (view && !readAt) body = <></>;
+  else if (view && contributions.length === 0) body = <p className="text-chino-muted">The server offers no contributions.</p>;
+  else if (view === 'cards') {
+    body = (
+      <>
+        <InPlace c={first(contributions, 'search.group', 'cards')} place="group" values={{ words }} say={say} />
+        <InPlace c={first(contributions, 'title.section', 'cards')} place="section" values={{ title }} say={say} />
+      </>
+    );
+  } else if (view === 'facts') {
+    body = <InPlace c={first(contributions, 'title.section', 'facts')} place="section" values={{ title }} say={say} />;
+  } else if (view === 'rows') {
+    body = <InPlace c={first(contributions, 'page', 'rows')} place="page" say={say} />;
+  } else if (view === 'list') {
+    body = <InPlace c={first(contributions, 'page', 'list')} place="page" say={say} />;
+  } else if (view === 'detail') {
+    const values = { kind: params.get('kind') ?? 'movie', id: params.get('id') ?? '3' };
+    body = <InPlace c={first(contributions, 'detail', 'detail')} place="page" values={values} say={say} />;
+  }
+  return (
+    <main className="min-h-screen bg-chino-bg text-chino-text px-4 py-6 md:px-8 md:py-8">
+      {body}
+      <Said said={said} />
+    </main>
+  );
+}
+
+void loadRuntimeConfig().then(() => {
+  const cfg = getRuntimeConfig();
+  if (cfg) keepStoredSignIn(cfg.oidcIssuer, cfg.oidcClientId.web);
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <Harness />
+    </StrictMode>,
+  );
+});

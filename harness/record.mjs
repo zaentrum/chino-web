@@ -8,22 +8,32 @@
 //
 // TOKEN, where portal-api checks sign-ins, is the bearer it asks with. Each
 // answer is one file: the request, the status, the headers the web reads and
-// the body, as it came.
+// the body, as it came. The pictures the contents name are kept once each in
+// recorded/pictures/, and recorded/pictures.json says which address each was
+// fetched at.
+//
+// The sample keeps what a person kept in memory: the script lets go of what an
+// earlier run kept first, keeps three titles on the way, and lets go of them
+// again at its end, so that a second run records the same.
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const portal = (process.env.PORTAL || 'http://localhost:8080').replace(/\/+$/, '');
 const out = join(dirname(fileURLToPath(import.meta.url)), 'recorded');
-mkdirSync(out, { recursive: true });
+mkdirSync(join(out, 'pictures'), { recursive: true });
 
 const auth = process.env.TOKEN ? { Authorization: `Bearer ${process.env.TOKEN}` } : {};
+const LIST = '/api/portal/contributions/chino';
+const of = (key, query = '') => `${LIST}/sample/${key}${query}`;
+const action = (key, name) => `${LIST}/sample/${key}/actions/${name}`;
 
-async function call(name, method, path, { body, headers = {} } = {}) {
+async function ask(method, path, { body, headers = {} } = {}) {
   const res = await fetch(portal + path, {
     method,
-    headers: { Accept: 'application/json', 'Accept-Language': 'en', ...auth, ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
+    headers: { Accept: 'application/json', 'Accept-Language': 'en', ...auth, ...headers, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
   let parsed = null;
@@ -32,14 +42,97 @@ async function call(name, method, path, { body, headers = {} } = {}) {
   } catch {
     parsed = text;
   }
+  return { res, parsed };
+}
+
+const pictures = new Set();
+
+function picturesIn(v) {
+  if (Array.isArray(v)) v.forEach(picturesIn);
+  else if (v && typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'picture' && typeof x === 'string') pictures.add(x);
+      else picturesIn(x);
+    }
+  }
+}
+
+async function call(name, method, path, { body, headers = {} } = {}) {
+  const { res, parsed } = await ask(method, path, { body, headers });
   const kept = {};
   for (const h of ['etag', 'content-type', 'cache-control']) if (res.headers.get(h)) kept[h] = res.headers.get(h);
-  const record = { request: { method, path, ...(body ? { body } : {}), ...(Object.keys(headers).length ? { headers } : {}) }, status: res.status, headers: kept, body: parsed };
+  const record = {
+    request: { method, path, ...(body !== undefined ? { body } : {}), ...(Object.keys(headers).length ? { headers } : {}) },
+    status: res.status,
+    headers: kept,
+    body: parsed,
+  };
   writeFileSync(join(out, `${name}.json`), JSON.stringify(record, null, 2) + '\n');
-  console.log(`${res.status} ${method} ${path} -> recorded/${name}.json`);
+  console.log(`${res.status} ${method} ${path.length > 90 ? path.slice(0, 87) + '...' : path} -> recorded/${name}.json`);
+  picturesIn(parsed);
   return record;
 }
 
+/** Lets go of every title the kept list holds, recording nothing. */
+async function letGoOfAll() {
+  const { parsed } = await ask('GET', of('kept'));
+  for (const row of parsed?.items ?? []) {
+    const letGo = (row.actions ?? []).find((a) => a.key === 'let-go');
+    if (letGo) await ask('POST', action('kept', 'let-go'), { body: letGo.with });
+  }
+}
+
+await letGoOfAll();
+
 // The list, and the same list asked again with its tag.
-const list = await call('list', 'GET', '/api/portal/contributions/chino?schema=1');
-await call('list-unchanged', 'GET', '/api/portal/contributions/chino?schema=1', { headers: { 'If-None-Match': list.headers.etag } });
+const list = await call('list', 'GET', `${LIST}?schema=1`);
+await call('list-unchanged', 'GET', `${LIST}?schema=1`, { headers: { 'If-None-Match': list.headers.etag } });
+
+// The contents, with nothing kept.
+await call('find-sintel', 'GET', of('find', '?words=sin'));
+await call('find-el', 'GET', of('find', '?words=el'));
+await call('find-none', 'GET', of('find', '?words=zz'));
+await call('about-sintel', 'GET', of('about', '?title=demo-sintel'));
+await call('about-series', 'GET', of('about', '?title=demo-pioneer-one'));
+await call('about-unknown', 'GET', of('about', '?title=demo-unknown'));
+await call('about-no-title', 'GET', of('about', '?title=demo-nothing'));
+await call('more-sintel', 'GET', of('more', '?title=demo-sintel'));
+await call('discover', 'GET', of('discover'));
+await call('kept-empty', 'GET', of('kept'));
+await call('title-sintel', 'GET', of('title', '?kind=movie&id=3'));
+await call('title-series', 'GET', of('title', '?kind=series&id=8'));
+await call('title-failed', 'GET', of('title', '?kind=series&id=3'));
+await call('title-bad-value', 'GET', of('title', '?kind=film&id=3'));
+await call('no-such', 'GET', of('nope'));
+
+// Three titles kept, and what that changes.
+await call('keep-sintel', 'POST', action('title', 'keep'), { body: { id: 3 } });
+await call('keep-tears', 'POST', action('title', 'keep'), { body: { id: 4 } });
+await call('keep-series', 'POST', action('title', 'keep'), { body: { id: 8 } });
+await call('keep-bad-value', 'POST', action('title', 'keep'), { body: { id: '3' } });
+await call('keep-refused', 'POST', action('title', 'keep'), { body: { id: 99 } });
+await call('kept', 'GET', of('kept'));
+await call('title-sintel-kept', 'GET', of('title', '?kind=movie&id=3'));
+await call('find-sintel-kept', 'GET', of('find', '?words=sin'));
+await call('about-sintel-kept', 'GET', of('about', '?title=demo-sintel'));
+await call('let-go-sintel', 'POST', action('kept', 'let-go'), { body: { id: 3 } });
+
+await letGoOfAll();
+
+// The pictures, once each.
+const index = {};
+for (const address of [...pictures].sort()) {
+  const res = await fetch(portal + address);
+  const type = res.headers.get('content-type') || '';
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (!res.ok) {
+    console.log(`${res.status} GET ${address.slice(0, 60)}... (not kept)`);
+    continue;
+  }
+  const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg';
+  const file = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`;
+  writeFileSync(join(out, 'pictures', file), bytes);
+  index[address] = { file, 'content-type': type, 'cache-control': res.headers.get('cache-control') || '' };
+}
+writeFileSync(join(out, 'pictures.json'), JSON.stringify(index, null, 2) + '\n');
+console.log(`${Object.keys(index).length} picture addresses, ${new Set(Object.values(index).map((p) => p.file)).size} pictures -> recorded/pictures/`);

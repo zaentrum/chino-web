@@ -198,6 +198,9 @@ export function fromText(n: Pick<Notice, 'addon' | 'addonTitle'>): string {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+
+/** How long ago a time is when it is written as its day, not its age. */
+export const AGE_AS_DAY_FROM = 7 * DAY;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** When a notice came, short: now, 5m, 3h, 2d — and from a week on its day,
@@ -209,7 +212,7 @@ export function ageText(createdAt: string, now: number): string {
   if (ago < MINUTE) return 'now';
   if (ago < HOUR) return `${Math.floor(ago / MINUTE)}m`;
   if (ago < DAY) return `${Math.floor(ago / HOUR)}h`;
-  if (ago < 7 * DAY) return `${Math.floor(ago / DAY)}d`;
+  if (ago < AGE_AS_DAY_FROM) return `${Math.floor(ago / DAY)}d`;
   const d = new Date(t);
   return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
 }

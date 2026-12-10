@@ -1,22 +1,82 @@
-# What the server's addons add, recorded
+# The harness: what the server's addons add
 
-`recorded/` holds what portal-api answered the web about the server's addons
-([addons in the apps](https://github.com/zaentrum/zaentrum/blob/main/spec/chino/addons.md)),
-with the [sample addon](https://github.com/zaentrum/sample-addon) installed and
-its contributions approved. The tests in `src/lib` read them. Each file is one
-answer: the request, the status, the headers the web reads (`etag`,
-`content-type`, `cache-control`) and the body, as it came.
+The templates of addons
+([addons in the apps](https://github.com/zaentrum/zaentrum/blob/main/spec/chino/addons.md),
+19.6 and 19.12) in a real browser, with the app's own components, hooks and
+styles, and no sign-in service, chino-api or portal-api to run:
+
+```sh
+npx vite --config harness/vite.config.ts      # http://localhost:5180/
+```
+
+| Address | What |
+|---|---|
+| `/` | every view and state, as links |
+| `?view=cards&kept=1` | a group in search (`&words=el`) and a section of cards on a title's page (`&title=demo-sintel`) |
+| `?view=facts&kept=1` | a section of facts on a title's page (`&title=demo-pioneer-one` for a series) |
+| `?view=rows&kept=1` | a page with rows of cards |
+| `?view=list&kept=1` | a page with a list; without `kept=1`, nothing in it |
+| `?view=detail&kept=1` | a page for one thing (`&kind=series&id=8` for a series) |
+
+`kept=1` answers as portal-api did once three titles were kept. `state=`
+plays the other states: `loading` (no answer, ever), `unreachable` (the
+connection closed), `failed` (502, the addon didn't answer), `gone` (404),
+`empty`, `long` (every text as long as its field takes, cut by portal-api with
+"…") and `nopicture` (no picture, one of another host's, and one that isn't
+there). What a card or a row opens and the action a button would run are said
+at the foot of the page: they are the slots' to do. `HARNESS_PORT` moves the
+page off its port.
+
+`oidc-stub.tsx` stands in for `react-oidc-context`: one account, signed in,
+and kept as the browser's sign-in, as oidc-client-ts keeps it, so the list is
+kept for it.
+`recorded-portal.mjs` answers `/api/config` with `features.extensions`, and
+`/api/portal` from `recorded/`. With `PORTAL` set, `/api/portal` goes to that
+portal-api instead, so the page reads the list, the contents and the pictures
+of a running one:
+
+```sh
+PORTAL=http://localhost:8080 npx vite --config harness/vite.config.ts
+```
+
+## What `recorded/` holds
+
+What portal-api answered the web with the
+[sample addon](https://github.com/zaentrum/sample-addon) installed and its
+contributions approved. The tests in `src/lib` and the harness read them. Each
+file is one answer: the request, the status, the headers the web reads
+(`etag`, `content-type`, `cache-control`) and the body, as it came. The
+pictures' addresses are sealed for the account that recorded them and hold
+for a day; the harness answers them from `recorded/pictures/`, the sample's
+own posters (MPL-2.0), by `recorded/pictures.json`.
 
 | File | What |
 |---|---|
 | `list.json` | `GET /api/portal/contributions/chino?schema=1`: the sample's six contributions, a group in search, two sections on a title's page, two pages and a page for one thing, with the list's tag |
 | `list-unchanged.json` | the same, asked again with `If-None-Match`: `304` |
+| `find-sintel.json`, `find-el.json`, `find-none.json` | the group in search, for "sin", "el" and words it finds nothing for |
+| `about-sintel.json`, `about-series.json`, `about-unknown.json` | the section of facts, for a movie, a series, and a title the sample doesn't know (no facts) |
+| `about-no-title.json` | the same for a title the catalog doesn't hold: `404` |
+| `more-sintel.json` | the section of cards |
+| `discover.json` | the page with rows: two rows, one card with a badge |
+| `kept-empty.json` | the page with a list, nothing kept: no rows, and the addon's sentence |
+| `title-sintel.json`, `title-series.json` | the page for one thing, with the action **keep** |
+| `title-failed.json` | the page for one thing the sample can't answer: `502` |
+| `title-bad-value.json` | a value the page doesn't take: `400` |
+| `no-such.json` | a contribution the person doesn't have: `404` |
+| `keep-sintel.json`, `keep-tears.json`, `keep-series.json` | the action **keep**, three times: its toast |
+| `keep-bad-value.json`, `keep-refused.json` | the action with a value of the wrong kind (`400`) and one the sample refuses (`409`) |
+| `kept.json` | the list, three titles kept: each with its status, its time and **let go** |
+| `title-sintel-kept.json`, `find-sintel-kept.json`, `about-sintel-kept.json` | what keeping changed: a status and **let go**, a badge, a fact with a time |
+| `let-go-sintel.json` | the action **let go**: its toast |
 
 ## Recording them again
 
 portal-api and the sample addon run locally, against a throwaway Postgres;
 portal-api reads a title for a section at a catalog, here any stand-in that
-answers `GET /api/v1/items/{id}` with `{"id", "type", "externalIds": {"tmdb"}}`.
+answers `GET /api/v1/items/{id}` with `{"id", "type", "externalIds": {"tmdb"}}`
+for `demo-sintel` (a movie, TMDB 45745), `demo-pioneer-one` (a series, 33050)
+and `demo-unknown` (a movie the sample doesn't know), and 404 for any other.
 Without `OIDC_ISSUER` portal-api checks no sign-in, and every caller is the
 same admin:
 
@@ -31,3 +91,7 @@ curl -s -X POST localhost:8080/api/portal/addons \
   -d '{"proxyUrl":"http://localhost:8081","approveContributions":true,"manifestSha256":"<the check'"'"'s>"}'
 PORTAL=http://localhost:8080 node harness/record.mjs
 ```
+
+The sample keeps what a person kept in memory: `record.mjs` lets go of what
+an earlier run kept, keeps three titles on its way and lets go of them at its
+end, so a second run records the same answers, with new seals and times.

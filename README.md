@@ -143,6 +143,32 @@ has its copy dropped. While the server can't be reached nothing shows,
 and the copy waits for the next answer; a read the server answered with an
 error keeps what shows. Nothing of a contribution's content is kept.
 
+A contribution's content is drawn with one of five templates (19.6,
+`src/components/addons/`): `cards`, one line of cards scrolling sideways;
+`facts`, a label over each value; `rows`, a page of titled rows of cards;
+`list`, a page of rows, each with its status, how long ago and its menu; and
+`detail`, a page for one thing. They are built from chino's own card and row
+and the design system's badge, status, buttons, action menu and empty states,
+under a heading of the addon's name and the contribution's title. The place
+that shows a content asks for it when it opens
+(`GET /api/portal/contributions/chino/{addon}/{key}`, with the values the
+place hands over) and keeps it while it shows (`src/lib/contributionContent.ts`).
+Every text is drawn as text, cut at its field's limit with "…"; a picture comes
+from the address portal-api sealed for the addon
+(`/api/portal/contributions/chino/{addon}/pictures/{seal}`) and from nowhere
+else, and without one the card shows the stand-in for a title without
+artwork. What a card or a row opens, and an action's values, are taken only
+in the shapes the chapter allows, and an entry with another is left out. Every
+text follows the browser's text size. A row's menu takes its keys itself: the
+arrows, Home and End move in it, Escape closes it, and Tab or the focus going
+elsewhere closes it; one is open at a time. A group in search and a section
+on a title's page show nothing until they have something; a page shows
+nothing for 0.4 seconds, then grey blocks,
+then its content, *nothing here yet* with the addon's sentence, or *couldn't
+load this page* with *try again*. Where a card or a row leads and what an
+action does are the slots' (19.C9 to 19.C14). The harness shows each template
+([harness/README.md](harness/README.md)).
+
 ## Playback telemetry
 
 The player batches what happens while it plays and posts it to the platform

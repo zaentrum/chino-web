@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/portal/contributions/chino/sample/title/actions/keep",
+    "body": {
+      "id": 4
+    }
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "done": {
+      "toast": "Kept Tears of Steel"
+    }
+  }
+}

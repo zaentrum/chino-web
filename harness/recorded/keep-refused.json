@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/portal/contributions/chino/sample/title/actions/keep",
+    "body": {
+      "id": 99
+    }
+  },
+  "status": 409,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "code": "addon_refused"
+  }
+}

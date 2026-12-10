@@ -1,0 +1,566 @@
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { FadeImage } from '../FadeImage';
+import { ROW_CARD_WIDTH, ROW_HEADING } from '../MediaRow';
+import { PAGE_HEADING } from '../../lib/chromeWords';
+import { LOADING_NAME } from '../../lib/playerStatus';
+import { TRY_AGAIN } from '../../lib/loadFailure';
+import { MENUS, menuMove } from '../../lib/actionMenu';
+import {
+  COULDNT_LOAD_PAGE,
+  NOTHING_HERE_YET,
+  type Badge,
+  type Card,
+  type ContentAction,
+  type ContentOpen,
+  type State,
+  type Status,
+  type Tone,
+} from '../../lib/contributionContent';
+
+// The parts an addon's templates are drawn with (docs/chino, addons in the
+// apps, 19.5 and 19.6): the heading that names the addon, chino's own card
+// and row, the design system's badge, status, action menu and empty states.
+// Every text an addon wrote is shown as it wrote it, as text.
+
+/** Where a card or a row leads, for the slot to say. */
+export type OnOpen = (open: ContentOpen) => void;
+
+/** An action pressed, for the slot to run (19.7). */
+export type OnAction = (action: ContentAction) => void;
+
+/**
+ * The heading an addon's content stands under: the addon's name, quieter,
+ * a dot, then the contribution's title - a page's at the page heading's
+ * size, a group's or a section's at a row's.
+ */
+export function AddonHeading({
+  addonTitle,
+  title,
+  page = false,
+  level = 2,
+  id,
+}: {
+  addonTitle: string;
+  title: string;
+  page?: boolean;
+  level?: 1 | 2 | 3;
+  id?: string;
+}) {
+  const H = (`h${level}` as 'h1' | 'h2' | 'h3');
+  return (
+    <H id={id} className={`${page ? PAGE_HEADING : `${ROW_HEADING} mb-4`} font-mono break-words`}>
+      <span className="text-chino-muted font-medium">{addonTitle}</span>
+      <span className="text-chino-muted font-medium"> · </span>
+      <span>{title}</span>
+    </H>
+  );
+}
+
+/** A badge, in the design system's tones: square, in the mono face. */
+const BADGE_TONE: Readonly<Record<Tone, string>> = {
+  neutral: 'border-chino-border-2 bg-chino-surface-2 text-chino-muted',
+  blue: 'border-[#3F6697] bg-[#162333] text-chino-accent',
+  green: 'border-[#2C6342] bg-[#11221C] text-chino-green',
+  amber: 'border-[#846B3B] bg-[#28241A] text-chino-amber',
+};
+
+export function AddonBadge({ badge, id }: { badge: Badge; id?: string }) {
+  return (
+    <span
+      id={id}
+      className={`inline-flex items-center h-5 max-w-full px-2 border font-mono text-[0.6875rem] leading-none tracking-[0.02em] whitespace-nowrap ${BADGE_TONE[badge.tone]}`}
+    >
+      <span className="truncate">{badge.text}</span>
+    </span>
+  );
+}
+
+/** A status, the design system's chip: its state's colours and glyph, and
+ *  for a warning or an error the state said to a screen reader. */
+const STATUS_LOOK: Readonly<Record<State, string>> = {
+  neutral: 'border-[#2A3142] bg-[#161B26] text-[#AEB8C2]',
+  information: 'border-[#3F6697] bg-[#15202E] text-[#58A6FF]',
+  success: 'border-[#2C6342] bg-[#101F1B] text-[#2EA043]',
+  warning: 'border-[#846B3B] bg-[#24211A] text-[#F2B233]',
+  error: 'border-[#873F45] bg-[#25171C] text-[#F85149]',
+};
+
+function StateGlyph({ state }: { state: State }) {
+  const common = {
+    viewBox: '0 0 12 12',
+    width: 12,
+    height: 12,
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.5,
+    strokeLinecap: 'square' as const,
+    'aria-hidden': true,
+    focusable: false,
+  };
+  switch (state) {
+    case 'success':
+      return <svg {...common}><path d="M2 6.5 L4.75 9.25 L10 3" /></svg>;
+    case 'information':
+      return <svg {...common}><path d="M6 5.5 V10" /><path d="M6 2.25 V2.75" strokeWidth={1.75} /></svg>;
+    case 'warning':
+      return (
+        <svg {...common} strokeWidth={1.25}>
+          <path d="M6 1.5 L11 10.5 H1 Z" />
+          <path d="M6 5 V7" />
+          <path d="M6 8.75 V9" />
+        </svg>
+      );
+    case 'error':
+      return <svg {...common}><path d="M2.75 2.75 L9.25 9.25 M9.25 2.75 L2.75 9.25" /></svg>;
+    default:
+      return <svg {...common}><path d="M3 6 H9" /></svg>;
+  }
+}
+
+export function AddonStatus({ status }: { status: Status }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 h-5 max-w-full px-2 border font-mono text-[0.6875rem] leading-none tracking-[0.02em] whitespace-nowrap ${STATUS_LOOK[status.state]}`}
+    >
+      <span className="shrink-0 inline-flex">
+        <StateGlyph state={status.state} />
+      </span>
+      {status.state === 'warning' || status.state === 'error' ? <span className="sr-only">{status.state}: </span> : null}
+      <span className="truncate">{status.text}</span>
+    </span>
+  );
+}
+
+/** A picture, two wide and three high: the sealed address, else the
+ *  stand-in for a title without artwork (FadeImage). It says nothing to a
+ *  screen reader: the title beside it names the thing. */
+export function AddonPicture({ src, title, className = '' }: { src: string; title: string; className?: string }) {
+  return (
+    <FadeImage
+      src={src || undefined}
+      alt=""
+      fallbackTitle={title}
+      fallbackAs="span"
+      className={`w-full h-full object-cover ${className}`}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+    />
+  );
+}
+
+/**
+ * A card: chino's own, at the size of the library's posters - the picture,
+ * the title on one line and the line under it, in the faces a library card
+ * has - with the badge on a line of its own. No status marks and no menu.
+ * Named by its title; one that opens something is a button.
+ */
+export function AddonCard({ card, onOpen }: { card: Card; onOpen?: OnOpen }) {
+  const id = useId();
+  const described = [card.line ? `${id}-line` : '', card.badge ? `${id}-badge` : ''].filter(Boolean).join(' ') || undefined;
+  const inner = (
+    <>
+      <span className="block aspect-[2/3] relative overflow-hidden">
+        <AddonPicture src={card.picture} title={card.title} />
+      </span>
+      <span className="block p-3">
+        <span className="block font-mono text-chino-text font-medium truncate">{card.title}</span>
+        {card.line ? (
+          <span id={`${id}-line`} className="block mt-1 text-sm text-chino-muted truncate">
+            {card.line}
+          </span>
+        ) : null}
+        {card.badge ? (
+          <span className="flex mt-2 max-w-full">
+            <AddonBadge badge={card.badge} id={`${id}-badge`} />
+          </span>
+        ) : null}
+      </span>
+    </>
+  );
+  const look = 'block w-full text-left bg-chino-surface';
+  const open = card.open;
+  if (!open || !onOpen) {
+    return (
+      <div className={look} aria-label={card.title} aria-describedby={described} role="group">
+        {inner}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(open)}
+      aria-label={card.title}
+      aria-describedby={described}
+      className={`${look} cursor-pointer transition-transform hover:scale-[1.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan`}
+    >
+      {inner}
+    </button>
+  );
+}
+
+/**
+ * One line of cards, scrolling sideways, as chino's own row holds them: up
+ * to 20, at the width of the library's posters, with the row's arrows where
+ * there is more to one side. A vertical wheel over it scrolls the page, as
+ * on chino's rows (MediaRow).
+ */
+export function AddonCardLine({ items, onOpen, label }: { items: readonly Card[]; onOpen?: OnOpen; label?: string }) {
+  const ref = useRef<HTMLUListElement>(null);
+  const [left, setLeft] = useState(false);
+  const [right, setRight] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const edges = () => {
+      setLeft(el.scrollLeft > 4);
+      setRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    };
+    edges();
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      let p: HTMLElement | null = el.parentElement;
+      while (p) {
+        if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) {
+          e.preventDefault();
+          p.scrollBy({ top: e.deltaY });
+          return;
+        }
+        p = p.parentElement;
+      }
+      const root = document.scrollingElement as HTMLElement | null;
+      if (root && root.scrollHeight > root.clientHeight) {
+        e.preventDefault();
+        root.scrollBy({ top: e.deltaY });
+      }
+    };
+    el.addEventListener('scroll', edges, { passive: true });
+    el.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('resize', edges);
+    return () => {
+      el.removeEventListener('scroll', edges);
+      el.removeEventListener('wheel', onWheel);
+      window.removeEventListener('resize', edges);
+    };
+  }, [items]);
+
+  const step = (dir: -1 | 1) => {
+    const el = ref.current;
+    if (!el) return;
+    const card = el.firstElementChild instanceof HTMLElement ? el.firstElementChild.offsetWidth + 16 : 200;
+    el.scrollBy({ left: dir * Math.max(card, el.clientWidth - card), behavior: 'smooth' });
+  };
+
+  const arrow = 'absolute top-1/2 -translate-y-1/2 z-20 p-2 bg-black/70 hover:bg-black/90 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100';
+  return (
+    <div className="relative group">
+      {left ? (
+        <button type="button" aria-label="Scroll left" onClick={() => step(-1)} className={`${arrow} left-2`}>
+          <ChevronLeft className="w-5 h-5" aria-hidden />
+        </button>
+      ) : null}
+      {right ? (
+        <button type="button" aria-label="Scroll right" onClick={() => step(1)} className={`${arrow} right-2`}>
+          <ChevronRight className="w-5 h-5" aria-hidden />
+        </button>
+      ) : null}
+      <ul
+        ref={ref}
+        aria-label={label}
+        className="flex gap-4 py-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [overscroll-behavior-x:contain]"
+      >
+        {items.map((card, i) => (
+          <li key={i} className={ROW_CARD_WIDTH}>
+            <AddonCard card={card} onOpen={onOpen} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The design system's action menu's trigger: three squares. */
+function Ellipsis() {
+  return (
+    <svg viewBox="0 0 16 16" width={16} height={16} fill="currentColor" aria-hidden focusable={false}>
+      <rect x="2" y="7" width="2.5" height="2.5" />
+      <rect x="6.75" y="7" width="2.5" height="2.5" />
+      <rect x="11.5" y="7" width="2.5" height="2.5" />
+    </svg>
+  );
+}
+
+/**
+ * A row's menu, the design system's action menu: "actions for" and the
+ * row's title, with a touch area of 48 px; each action one item, one that
+ * the addon marks as a danger in the design system's danger colour. One is
+ * open at a time. It takes its keys itself (lib/actionMenu.ts): the arrows,
+ * Home and End move among its items, Escape closes it back to its trigger,
+ * and Tab, or the focus going anywhere else, closes it; its items are one
+ * stop of Tab.
+ */
+export function AddonActionMenu({ title, actions, onAction }: { title: string; actions: readonly ContentAction[]; onAction?: OnAction }) {
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const items = useRef<(HTMLButtonElement | null)[]>([]);
+  const menuId = useId();
+  const close = useCallback(() => setOpen(false), []);
+
+  useEffect(() => {
+    if (!open) return;
+    MENUS.opened(close);
+    const onDown = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      MENUS.closed(close);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [open, close]);
+
+  // The item that has the stop of Tab has the focus while the menu is open.
+  useEffect(() => {
+    if (open) items.current[at]?.focus();
+  }, [open, at]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const move = menuMove(e.key, at, actions.length);
+    if (!move) return;
+    if ('focus' in move) {
+      e.preventDefault();
+      setAt(move.focus);
+      return;
+    }
+    // Closed from the trigger: Escape stays there, Tab goes on from it to
+    // what follows the row's menu, whichever browser.
+    if (move.close === 'back') e.preventDefault();
+    trigger.current?.focus();
+    setOpen(false);
+  };
+
+  return (
+    <div
+      ref={box}
+      className="relative shrink-0"
+      onBlur={(e) => {
+        // The focus went elsewhere on the page: a click there, or Tab.
+        const to = e.relatedTarget as Node | null;
+        if (open && to && !box.current?.contains(to)) setOpen(false);
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-label={`actions for ${title}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => {
+          setAt(0);
+          setOpen((v) => !v);
+        }}
+        className="w-12 h-12 flex items-center justify-center text-chino-muted hover:text-chino-fg hover:bg-chino-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan"
+      >
+        <Ellipsis />
+      </button>
+      {open ? (
+        <div
+          id={menuId}
+          role="menu"
+          aria-label={`actions for ${title}`}
+          onKeyDown={onKeyDown}
+          className="absolute right-0 top-full z-50 min-w-[10rem] py-1 border border-chino-border-2 bg-chino-surface shadow-[0_8px_24px_#00000073]"
+        >
+          {actions.map((a, i) => (
+            <button
+              key={a.key}
+              ref={(el) => {
+                items.current[i] = el;
+              }}
+              type="button"
+              role="menuitem"
+              tabIndex={i === at ? 0 : -1}
+              onFocus={() => setAt(i)}
+              onClick={() => {
+                setOpen(false);
+                onAction?.(a);
+              }}
+              className={`w-full flex items-center min-h-12 md:min-h-8 px-3 py-1 font-mono text-[0.8125rem] text-left whitespace-nowrap hover:bg-chino-surface-2 focus:bg-chino-surface-2 focus:outline-none ${
+                a.danger ? 'text-chino-amber' : 'text-chino-text hover:text-chino-fg focus:text-chino-fg'
+              }`}
+            >
+              {a.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** An action as a button on a page for one thing: the design system's
+ *  emphasized button for the first, its danger button for one the addon
+ *  marks so, its default button for the others; at the title page's height,
+ *  across the page's width on a phone. */
+export function AddonActionButton({ action, first, onAction }: { action: ContentAction; first: boolean; onAction?: OnAction }) {
+  const look = action.danger
+    ? 'border-chino-amber text-chino-amber bg-transparent hover:bg-chino-amber hover:text-chino-bg'
+    : first
+      ? 'border-transparent bg-chino-accent text-chino-bg hover:brightness-110'
+      : 'border-chino-border-2 bg-chino-surface text-chino-fg hover:bg-chino-surface-2 hover:border-chino-accent';
+  return (
+    <button
+      type="button"
+      onClick={() => onAction?.(action)}
+      className={`h-12 w-full md:w-auto px-6 inline-flex items-center justify-center border font-mono font-semibold text-sm whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan ${look}`}
+    >
+      {action.label}
+    </button>
+  );
+}
+
+// ─── the states of a page (19.12) ────────────────────────────────────────────
+
+/** The design system's empty-state illustrations, of the nothing-yet kind
+ *  and of the error kind. */
+function Illustration({ kind }: { kind: 'empty' | 'error' }) {
+  const frame = '#646C7A';
+  const soft = '#2A3142';
+  const accent = kind === 'error' ? '#F85149' : '#58A6FF';
+  return (
+    <svg viewBox="0 0 160 120" fill="none" strokeWidth={1.5} strokeLinecap="square" aria-hidden focusable={false} className="w-40 h-auto mb-4">
+      <rect x="24.75" y="18.75" width="110.5" height="82.5" stroke={frame} />
+      <path d="M24.75 30.75 H135.25" stroke={frame} />
+      <path d="M31 24.75 H35 M39 24.75 H43 M47 24.75 H51" stroke={soft} />
+      {kind === 'error' ? (
+        <>
+          <path d="M36 66 H64 M96 66 H124" stroke={frame} />
+          <rect x="64.75" y="60.75" width="10.5" height="10.5" stroke={accent} />
+          <rect x="84.75" y="60.75" width="10.5" height="10.5" stroke={accent} />
+          <path d="M77 50 L80 56 M83 50 L80 56" stroke={soft} />
+        </>
+      ) : (
+        <>
+          <path d="M42 52 L52 60 L42 68" stroke={accent} />
+          <path d="M58 68.25 H72" stroke={soft} />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function StateBlock({ kind, title, children }: { kind: 'empty' | 'error'; title: string; children?: ReactNode }) {
+  return (
+    <div className="py-16 px-4 flex flex-col items-center text-center">
+      <Illustration kind={kind} />
+      <h2 className="font-mono text-xl font-semibold text-chino-fg">{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+/** A list with nothing in it, or a page all of whose rows are left out:
+ *  "nothing here yet", and the addon's sentence where it declares one. */
+export function AddonEmpty({ sentence }: { sentence: string }) {
+  return (
+    <StateBlock kind="empty" title={NOTHING_HERE_YET}>
+      {sentence ? <p className="mt-2 max-w-[46ch] text-sm text-chino-muted">{sentence}</p> : null}
+    </StateBlock>
+  );
+}
+
+/** A page that couldn't load: "couldn't load this page", why, and "try
+ *  again", which asks the server again. */
+export function AddonFailed({ reason, onRetry }: { reason: string; onRetry: () => void }) {
+  return (
+    <StateBlock kind="error" title={COULDNT_LOAD_PAGE}>
+      <p className="mt-2 max-w-[46ch] text-sm text-chino-muted">{reason}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-5 h-12 px-6 inline-flex items-center justify-center border border-chino-border-2 bg-chino-surface text-chino-fg font-mono font-semibold text-sm hover:bg-chino-surface-2 hover:border-chino-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan"
+      >
+        {TRY_AGAIN}
+      </button>
+    </StateBlock>
+  );
+}
+
+/** A grey block of what loads. */
+function Block({ className }: { className: string }) {
+  return <span aria-hidden className={`block bg-chino-surface-2 ${className}`} />;
+}
+
+function BlockCards() {
+  return (
+    <div className="flex gap-4 py-3 overflow-hidden">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className={ROW_CARD_WIDTH}>
+          <Block className="aspect-[2/3] w-full" />
+          <Block className="mt-3 h-4 w-3/4" />
+          <Block className="mt-2 h-3 w-1/3" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A page loading, after its first 0.4 seconds: grey blocks in the shape of
+ * what loads - rows of cards, a list's rows, or a page for one thing - as the
+ * design system's loading and progress has it. A screen reader hears
+ * "Loading".
+ */
+export function AddonBlocks({ template }: { template: 'rows' | 'list' | 'detail' }) {
+  return (
+    <div role="status">
+      <span className="sr-only">{LOADING_NAME}</span>
+      {template === 'rows' ? (
+        <>
+          {[0, 1].map((r) => (
+            <div key={r} className="mb-8">
+              <Block className="h-6 w-56 mb-4" />
+              <BlockCards />
+            </div>
+          ))}
+        </>
+      ) : template === 'list' ? (
+        <ul className="border-t border-chino-border">
+          {[0, 1, 2, 3].map((r) => (
+            <li key={r} className="flex gap-4 py-3 border-b border-chino-border">
+              <Block className="w-10 h-[3.75rem] md:w-12 md:h-[4.5rem] shrink-0" />
+              <span className="flex-1 pt-1">
+                <Block className="h-4 w-48 max-w-full" />
+                <Block className="mt-2 h-3 w-16" />
+                <Block className="mt-2 h-3 w-72 max-w-full" />
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <>
+          <div className="grid grid-cols-[6rem_1fr] md:grid-cols-[200px_1fr] md:grid-rows-[auto_1fr] gap-x-4 md:gap-x-8">
+            <Block className="aspect-[2/3] w-full" />
+            <span className="self-end md:self-start md:pt-2">
+              <Block className="h-8 md:h-12 w-2/3" />
+              <Block className="mt-3 h-4 w-1/2" />
+              <Block className="hidden md:block mt-6 h-4 w-full" />
+              <Block className="hidden md:block mt-2 h-4 w-5/6" />
+              <Block className="hidden md:block mt-6 h-12 w-40" />
+            </span>
+          </div>
+          <div className="mt-10">
+            <Block className="h-6 w-56 mb-4" />
+            <BlockCards />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

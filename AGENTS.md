@@ -45,10 +45,17 @@ npm ci
 npm run dev                   # http://localhost:5173/, which sends on to /__BASE__/
 ```
 
-There is no mock server: the app needs a chino-api. `harness/recorded/` holds what
+There is no mock server for the app: it needs a chino-api. `harness/recorded/` holds what
 portal-api answered about the server's addons with the sample addon installed, which the
-tests read; `harness/record.mjs` records it again ([harness/README.md](harness/README.md)). The
-dev server proxies `/api` to `http://localhost:8080` (`vite.config.ts`), where chino-api
+tests read; `harness/record.mjs` records it again. The harness shows the templates of addons
+in a browser, against those answers or a running portal-api
+([harness/README.md](harness/README.md)):
+
+```sh
+npx vite --config harness/vite.config.ts   # http://localhost:5180/
+```
+
+The app's dev server proxies `/api` to `http://localhost:8080` (`vite.config.ts`), where chino-api
 listens when run as its README says (`go run ./cmd/server`). At start the app reads
 `/api/config`: the sign-in service (`oidcIssuer`, else `VITE_OIDC_AUTHORITY`) and its client
 (`oidcClientId.web`, else `chino`); without an answer it says why, with Try again. It always
@@ -62,7 +69,8 @@ platform the image serves the app beside chino-api on one origin, as in the refe
 ## What the tests leave unchecked
 
 - The tests cover the functions in `src/lib`; the components, hooks and pages have none,
-  beyond tests that read the components' source for their words.
+  beyond tests that read the components' source for their words. The templates of addons
+  are looked at in the harness, by hand.
 - Playback: nothing plays a stream. hls.js, the browser's own HLS, the PGS subtitles' worker
   and the service worker (`public/sw.js`) are tried in browsers, by hand.
 - No test meets a sign-in service, a chino-api or a portal-api: what the server's addons

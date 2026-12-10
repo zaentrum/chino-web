@@ -3,6 +3,13 @@ import { MediaCard } from './MediaCard';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { PART_HEADING, SEE_ALL, SEE_ALL_LOOK } from '../lib/chromeWords';
 
+/** A card's place in a row, at the width the library's posters have on each
+ *  screen: an addon's rows hold their cards at it too. */
+export const ROW_CARD_WIDTH = 'shrink-0 w-32 sm:w-40 md:w-44 lg:w-48 xl:w-52';
+
+/** A row's title. */
+export const ROW_HEADING = 'text-2xl font-semibold text-white';
+
 interface Media {
   id: string;
   title: string;
@@ -229,7 +236,7 @@ export function MediaRow({ title, items, onSeeAll, onTitleClick, noLoop = false,
             {title}
           </button>
         ) : (
-          <h2 className="text-2xl font-semibold text-white">{title}</h2>
+          <h2 className={ROW_HEADING}>{title}</h2>
         )}
         {onSeeAll ? (
           <button
@@ -313,7 +320,7 @@ export function MediaRow({ title, items, onSeeAll, onTitleClick, noLoop = false,
           {visible.map((item, i) => (
             <div
               key={`${item.id}-${i}`}
-              className="shrink-0 w-32 sm:w-40 md:w-44 lg:w-48 xl:w-52"
+              className={ROW_CARD_WIDTH}
             >
               <MediaCard {...item} />
             </div>
@@ -326,7 +333,7 @@ export function MediaRow({ title, items, onSeeAll, onTitleClick, noLoop = false,
             <button
               type="button"
               onClick={onSeeAll}
-              className="shrink-0 w-32 sm:w-40 md:w-44 lg:w-48 xl:w-52 rounded-lg bg-chino-surface border border-chino-border hover:bg-chino-surface-2 hover:border-chino-accent transition-colors flex flex-col items-center justify-center gap-2 text-chino-accent aspect-[2/3]"
+              className={`${ROW_CARD_WIDTH} rounded-lg bg-chino-surface border border-chino-border hover:bg-chino-surface-2 hover:border-chino-accent transition-colors flex flex-col items-center justify-center gap-2 text-chino-accent aspect-[2/3]`}
               aria-label={seeAllLabel ?? `${SEE_ALL} ${title}`}
             >
               <ChevronRight aria-hidden className="w-8 h-8" />

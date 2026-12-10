@@ -11,6 +11,8 @@ interface FadeImageProps extends ImgHTMLAttributes<HTMLImageElement> {
    * / parent fallback shows through).
    */
   fallbackTitle?: string;
+  /** The placeholder's element: 'span' inside a button. */
+  fallbackAs?: 'div' | 'span';
 }
 
 /**
@@ -30,7 +32,7 @@ interface FadeImageProps extends ImgHTMLAttributes<HTMLImageElement> {
  *  - Cached images load synchronously enough that onLoad fires before
  *    the first paint; the fade is then sub-perceivable.
  */
-export function FadeImage({ className = '', onLoad, onError, fallbackTitle, src, ...rest }: FadeImageProps) {
+export function FadeImage({ className = '', onLoad, onError, fallbackTitle, fallbackAs, src, ...rest }: FadeImageProps) {
   const [loaded, setLoaded] = useState(false);
   const [errored, setErrored] = useState(false);
 
@@ -43,7 +45,7 @@ export function FadeImage({ className = '', onLoad, onError, fallbackTitle, src,
 
   const showPlaceholder = fallbackTitle !== undefined && (errored || !src);
   if (showPlaceholder) {
-    return <ArtworkPlaceholder title={fallbackTitle} className={className} />;
+    return <ArtworkPlaceholder title={fallbackTitle} className={className} as={fallbackAs} />;
   }
 
   return (

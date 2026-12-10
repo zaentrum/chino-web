@@ -6,6 +6,8 @@ interface ArtworkPlaceholderProps {
    *  <img> used so the placeholder fills the identical slot with no
    *  layout shift (e.g. "w-full h-full", "aspect-[2/3]"). */
   className?: string;
+  /** The element it is: a span inside a button, where a div may not be. */
+  as?: 'div' | 'span';
 }
 
 /**
@@ -18,7 +20,7 @@ interface ArtworkPlaceholderProps {
  * centred JetBrains Mono initials in fg-dim — or the `>c` brand mark
  * when there's no usable title.
  */
-export function ArtworkPlaceholder({ title = '', className = '' }: ArtworkPlaceholderProps) {
+export function ArtworkPlaceholder({ title = '', className = '', as: Tag = 'div' }: ArtworkPlaceholderProps) {
   // First letter of the first two words, uppercased — mirrors the
   // PersonAvatar / Avatar initials idiom.
   const initials = title
@@ -29,7 +31,7 @@ export function ArtworkPlaceholder({ title = '', className = '' }: ArtworkPlaceh
     .join('');
 
   return (
-    <div
+    <Tag
       className={`bg-chino-surface-2 border border-chino-border flex items-center justify-center select-none overflow-hidden ${className}`}
       aria-hidden="true"
     >
@@ -41,6 +43,6 @@ export function ArtworkPlaceholder({ title = '', className = '' }: ArtworkPlaceh
         // Brand mark fallback for generic / untitled artwork.
         <span className="font-mono text-chino-dim text-2xl md:text-3xl">&gt;c</span>
       )}
-    </div>
+    </Tag>
   );
 }

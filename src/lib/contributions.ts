@@ -103,8 +103,8 @@ export interface ContributionList {
 
 /** An addon's key: a label of the platform's names. */
 const ADDON_KEY = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-/** A contribution's key (19.3.1). */
-const CONTRIBUTION_KEY = /^[a-z][a-z0-9-]{0,31}$/;
+/** A contribution's key (19.3.1), and an action's. */
+export const CONTRIBUTION_KEY = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** How long a contribution's title is at the most, and its addon's name, as
  *  the web draws them in a heading (19.3.5: a title, 40 characters). */
