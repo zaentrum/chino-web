@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/portal/slots/search.empty"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": [
+    {
+      "key": "sample.search-hint",
+      "addon": "sample",
+      "slot": "search.empty",
+      "kind": "link",
+      "label": "Try the sample addon",
+      "icon": "puzzle",
+      "url": "http://localhost:28080/portal/app/sample?q={q}",
+      "method": "POST",
+      "statusUrl": "",
+      "ord": 90,
+      "enabled": true
+    }
+  ]
+}

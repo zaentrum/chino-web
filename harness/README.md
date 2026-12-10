@@ -18,6 +18,17 @@ npx vite --config harness/vite.config.ts      # http://localhost:5180/
 | `?view=list&kept=1` | a page with a list; without `kept=1`, nothing in it |
 | `?view=detail&kept=1` | a page for one thing (`&kind=series&id=8` for a series) |
 
+The app's own pages that place them, with the app's frame, on a stand-in
+catalog (`standin-catalog.mjs`, the reference demo's open titles):
+
+| Address | What |
+|---|---|
+| `/search?q=el` | search: the library's titles, then the groups of the server's addons (19.5.1) |
+| `/search?q=hero` | search where the library holds nothing: its heading, the groups, then the buttons of `search.empty` |
+
+On these pages `state=` plays the states of the groups as it does of the
+templates, and `state=catalog-down` a search the catalog couldn't answer.
+
 `kept=1` answers as portal-api did once three titles were kept. `state=`
 plays the other states: `loading` (no answer, ever), `unreachable` (the
 connection closed), `failed` (502, the addon didn't answer), `gone` (404),
@@ -31,9 +42,13 @@ page off its port.
 and kept as the browser's sign-in, as oidc-client-ts keeps it, so the list is
 kept for it.
 `recorded-portal.mjs` answers `/api/config` with `features.extensions`, and
-`/api/portal` from `recorded/`. With `PORTAL` set, `/api/portal` goes to that
-portal-api instead, so the page reads the list, the contents and the pictures
-of a running one:
+`/api/portal` from `recorded/`. `standin-catalog.mjs` answers what the app's
+pages ask of chino-api: the search, a title, empty lists of the person's own,
+and the buttons of `search.empty` from `recorded/slots-search-empty.json`,
+each address on the portal's origin as its path, as the app and the portal
+share one origin on a platform. With `PORTAL` set, `/api/portal` goes to that
+portal-api instead, and the buttons too, so the page reads the list, the
+contents and the pictures of a running one:
 
 ```sh
 PORTAL=http://localhost:8080 npx vite --config harness/vite.config.ts
@@ -55,6 +70,8 @@ own posters (MPL-2.0), by `recorded/pictures.json`.
 | `list.json` | `GET /api/portal/contributions/chino?schema=1`: the sample's six contributions, a group in search, two sections on a title's page, two pages and a page for one thing, with the list's tag |
 | `list-unchanged.json` | the same, asked again with `If-None-Match`: `304` |
 | `find-sintel.json`, `find-el.json`, `find-none.json` | the group in search, for "sin", "el" and words it finds nothing for |
+| `find-hero.json` | the group for "hero", which the stand-in catalog's library holds nothing for |
+| `slots-search-empty.json` | `GET /api/portal/slots/search.empty`: the sample's button where a search found nothing, which chino-api passes on |
 | `about-sintel.json`, `about-series.json`, `about-unknown.json` | the section of facts, for a movie, a series, and a title the sample doesn't know (no facts) |
 | `about-no-title.json` | the same for a title the catalog doesn't hold: `404` |
 | `more-sintel.json` | the section of cards |
@@ -77,6 +94,7 @@ portal-api reads a title for a section at a catalog, here any stand-in that
 answers `GET /api/v1/items/{id}` with `{"id", "type", "externalIds": {"tmdb"}}`
 for `demo-sintel` (a movie, TMDB 45745), `demo-pioneer-one` (a series, 33050)
 and `demo-unknown` (a movie the sample doesn't know), and 404 for any other.
+`standin-catalog.mjs`, run by itself, is one (`PORT=8082 node harness/standin-catalog.mjs`).
 Without `OIDC_ISSUER` portal-api checks no sign-in, and every caller is the
 same admin:
 
@@ -91,6 +109,9 @@ curl -s -X POST localhost:8080/api/portal/addons \
   -d '{"proxyUrl":"http://localhost:8081","approveContributions":true,"manifestSha256":"<the check'"'"'s>"}'
 PORTAL=http://localhost:8080 node harness/record.mjs
 ```
+
+`ONLY=find-hero,slots-search-empty` records those answers alone, and adds
+their pictures to the ones kept.
 
 The sample keeps what a person kept in memory: `record.mjs` lets go of what
 an earlier run kept, keeps three titles on its way and lets go of them at its

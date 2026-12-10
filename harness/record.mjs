@@ -10,13 +10,16 @@
 // answer is one file: the request, the status, the headers the web reads and
 // the body, as it came. The pictures the contents name are kept once each in
 // recorded/pictures/, and recorded/pictures.json says which address each was
-// fetched at.
+// fetched at. ONLY, a list of names with commas, records those answers alone
+// and adds their pictures to the ones kept:
+//
+//   ONLY=find-hero,slots-search-empty PORTAL=http://localhost:8080 node harness/record.mjs
 //
 // The sample keeps what a person kept in memory: the script lets go of what an
 // earlier run kept first, keeps three titles on the way, and lets go of them
 // again at its end, so that a second run records the same.
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,6 +28,7 @@ const out = join(dirname(fileURLToPath(import.meta.url)), 'recorded');
 mkdirSync(join(out, 'pictures'), { recursive: true });
 
 const auth = process.env.TOKEN ? { Authorization: `Bearer ${process.env.TOKEN}` } : {};
+const only = process.env.ONLY ? new Set(process.env.ONLY.split(',').map((n) => n.trim()).filter(Boolean)) : null;
 const LIST = '/api/portal/contributions/chino';
 const of = (key, query = '') => `${LIST}/sample/${key}${query}`;
 const action = (key, name) => `${LIST}/sample/${key}/actions/${name}`;
@@ -58,6 +62,7 @@ function picturesIn(v) {
 }
 
 async function call(name, method, path, { body, headers = {} } = {}) {
+  if (only && !only.has(name)) return { headers: {} };
   const { res, parsed } = await ask(method, path, { body, headers });
   const kept = {};
   for (const h of ['etag', 'content-type', 'cache-control']) if (res.headers.get(h)) kept[h] = res.headers.get(h);
@@ -92,6 +97,7 @@ await call('list-unchanged', 'GET', `${LIST}?schema=1`, { headers: { 'If-None-Ma
 await call('find-sintel', 'GET', of('find', '?words=sin'));
 await call('find-el', 'GET', of('find', '?words=el'));
 await call('find-none', 'GET', of('find', '?words=zz'));
+await call('find-hero', 'GET', of('find', '?words=hero'));
 await call('about-sintel', 'GET', of('about', '?title=demo-sintel'));
 await call('about-series', 'GET', of('about', '?title=demo-pioneer-one'));
 await call('about-unknown', 'GET', of('about', '?title=demo-unknown'));
@@ -104,6 +110,9 @@ await call('title-series', 'GET', of('title', '?kind=series&id=8'));
 await call('title-failed', 'GET', of('title', '?kind=series&id=3'));
 await call('title-bad-value', 'GET', of('title', '?kind=film&id=3'));
 await call('no-such', 'GET', of('nope'));
+
+// The buttons of the slot search.empty, which chino-api passes on to the web.
+await call('slots-search-empty', 'GET', '/api/portal/slots/search.empty');
 
 // Three titles kept, and what that changes.
 await call('keep-sintel', 'POST', action('title', 'keep'), { body: { id: 3 } });
@@ -119,8 +128,8 @@ await call('let-go-sintel', 'POST', action('kept', 'let-go'), { body: { id: 3 } 
 
 await letGoOfAll();
 
-// The pictures, once each.
-const index = {};
+// The pictures, once each; with ONLY, beside those kept before.
+const index = only ? JSON.parse(readFileSync(join(out, 'pictures.json'), 'utf8')) : {};
 for (const address of [...pictures].sort()) {
   const res = await fetch(portal + address);
   const type = res.headers.get('content-type') || '';

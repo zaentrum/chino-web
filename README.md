@@ -166,8 +166,24 @@ on a title's page show nothing until they have something; a page shows
 nothing for 0.4 seconds, then grey blocks,
 then its content, *nothing here yet* with the addon's sentence, or *couldn't
 load this page* with *try again*. Where a card or a row leads and what an
-action does are the slots' (19.C9 to 19.C14). The harness shows each template
+action does are the slots' (19.C11 to 19.C14). The harness shows each template
 ([harness/README.md](harness/README.md)).
+
+Search places a group for each contribution to `search.group`, two at the
+most, after the library's own results: under the titles and cast & crew, and
+where the library found nothing under its heading and before an addon's
+buttons (19.5.1, `src/lib/searchGroups.ts`, `components/addons/SearchGroups.tsx`).
+A group is asked with the words of the library's search, from the second
+character on, a quarter of a second after the last key, and never holds the
+library's results back: it shows when it is answered, one line of up to 20
+cards as wide as the library's posters, and is left out with its heading
+where it holds nothing, failed or wasn't answered within 3 seconds. New words
+drop the group of the words before at once. A screen reader hears it once the
+library's search is done: its heading and how many it holds, "Sample addon ·
+open titles, 3 results", once for the words, not again when the library
+searches again for them. A card opens nothing yet: where it leads is 19.C11's.
+The harness shows the search page on a stand-in catalog
+(`/search?q=el`, `/search?q=hero`).
 
 ## Playback telemetry
 

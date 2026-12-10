@@ -7,6 +7,7 @@ import { useContributions, useContributionsReading } from '../src/hooks/useContr
 import type { Contribution, Slot, Template } from '../src/lib/contributions';
 import { AddonContent } from '../src/components/addons/AddonContent';
 import type { ContentAction, ContentOpen, Place } from '../src/lib/contributionContent';
+import { ChinoApp } from '../src/components/chino/ChinoApp';
 
 // The harness's page: one template at a time, in the place a slot will put
 // it, as the app draws it - read through the app's own hooks, from the list
@@ -19,6 +20,10 @@ import type { ContentAction, ContentOpen, Place } from '../src/lib/contributionC
 //   ?view=detail  a page for one thing (?kind=movie&id=3)
 //   &kept=1       the answers recorded after three titles were kept
 //   &state=       loading, unreachable, failed, gone, empty, long or nopicture (recorded-portal.mjs)
+//
+// The app's own pages that place them, on a stand-in catalog (standin-catalog.mjs):
+//
+//   /search?q=el  the search page, with the groups of the server's addons after the library's results
 //
 // What a card or a row opens, and the action a button would run, are the
 // slots' (19.C11, 19.C12): the harness says them at the foot of the page.
@@ -64,9 +69,30 @@ const VIEWS: [string, string][] = [
 ];
 const STATES = ['', 'loading', 'unreachable', 'failed', 'gone', 'empty', 'long', 'nopicture'];
 
+/** The app's own pages that place what the addons add, with the frame. */
+const PAGES: [string, string][] = [
+  ['/search?q=el', 'search: the library\'s results, then the groups of the addons'],
+  ['/search?q=hero', 'search: nothing in the library, then the groups, then the buttons of search.empty'],
+];
+
 function Index() {
   return (
     <div className="max-w-3xl">
+      <h1 className="font-mono text-3xl font-semibold text-chino-fg mb-6">the app's pages</h1>
+      <ul className="space-y-4 mb-10">
+        {PAGES.map(([href, what]) => (
+          <li key={href}>
+            <p className="text-chino-fg">
+              <a className="text-chino-accent hover:underline" href={`${href}&kept=1`}>{href}</a> - {what}
+            </p>
+            <p className="mt-1 font-mono text-xs text-chino-muted space-x-3">
+              {['loading', 'failed', 'empty', 'catalog-down'].map((s) => (
+                <a key={s} className="hover:text-chino-fg" href={`${href}&kept=1&state=${s}`}>{s}</a>
+              ))}
+            </p>
+          </li>
+        ))}
+      </ul>
       <h1 className="font-mono text-3xl font-semibold text-chino-fg mb-6">the templates of addons</h1>
       <ul className="space-y-4">
         {VIEWS.map(([v, what]) => (
@@ -121,12 +147,24 @@ function Harness() {
   );
 }
 
+/** An app's page, as the app draws it inside its frame: the list read as
+ *  AuthGate reads it. */
+function AppPage() {
+  useContributionsReading();
+  if (location.pathname === '/search') {
+    return (
+      <div className="h-full">
+        <ChinoApp initialSearchQuery={params.get('q') ?? ''} />
+      </div>
+    );
+  }
+  return <p className="p-4 text-chino-muted">No such page.</p>;
+}
+
 void loadRuntimeConfig().then(() => {
   const cfg = getRuntimeConfig();
   if (cfg) keepStoredSignIn(cfg.oidcIssuer, cfg.oidcClientId.web);
   createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <Harness />
-    </StrictMode>,
+    <StrictMode>{location.pathname === '/' ? <Harness /> : <AppPage />}</StrictMode>,
   );
 });

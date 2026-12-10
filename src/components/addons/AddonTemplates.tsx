@@ -32,13 +32,26 @@ export interface Named {
 
 /** `cards`: one line of up to 20 cards, scrolling sideways, under the
  *  heading that names the addon - a group in search, a section on a title's
- *  page. */
-export function CardsTemplate({ named, items, onOpen, level = 2 }: { named: Named; items: readonly Card[]; onOpen?: OnOpen; level?: 2 | 3 }) {
+ *  page. `cardWidth` is the width of the library's posters where the place
+ *  lays them out otherwise than a row. */
+export function CardsTemplate({
+  named,
+  items,
+  onOpen,
+  level = 2,
+  cardWidth,
+}: {
+  named: Named;
+  items: readonly Card[];
+  onOpen?: OnOpen;
+  level?: 2 | 3;
+  cardWidth?: number;
+}) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="mb-8">
       <AddonHeading id={id} addonTitle={named.addonTitle} title={named.title} level={level} />
-      <AddonCardLine items={items} onOpen={onOpen} label={`${named.addonTitle} · ${named.title}`} />
+      <AddonCardLine items={items} onOpen={onOpen} label={`${named.addonTitle} · ${named.title}`} cardWidth={cardWidth} />
     </section>
   );
 }

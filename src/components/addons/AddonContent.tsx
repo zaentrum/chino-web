@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import type { Contribution } from '../../lib/contributions';
-import type { Place } from '../../lib/contributionContent';
+import { cardsShown, type Place } from '../../lib/contributionContent';
 import { useContributionContent } from '../../hooks/useContributionContent';
 import { AddonBlocks, AddonEmpty, AddonFailed, AddonHeading, type OnAction, type OnOpen } from './AddonParts';
 import { CardsTemplate, DetailTemplate, FactsTemplate, ListTemplate, RowsTemplate } from './AddonTemplates';
@@ -19,7 +19,9 @@ export function AddonContent({
   onOpen,
   onAction,
   onGone,
+  onCount,
   level = 2,
+  cardWidth,
 }: {
   contribution: Contribution;
   /** What the place hands over: `words`, `title`, or an open's values. */
@@ -30,8 +32,13 @@ export function AddonContent({
   /** The contribution is no longer there for the person: the page goes back
    *  one step (19.12). */
   onGone?: () => void;
+  /** How many cards the place shows now, 0 while it shows none: a group's
+   *  count, which the slot says to a screen reader. */
+  onCount?: (count: number) => void;
   /** A group's or a section's heading level. */
   level?: 2 | 3;
+  /** The cards' width, where the place's posters have another than a row's. */
+  cardWidth?: number;
 }) {
   const { shown, retry } = useContributionContent(contribution, values, place);
   const gone = shown.shows === 'gone';
@@ -39,6 +46,11 @@ export function AddonContent({
     if (gone) onGone?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gone]);
+  const count = cardsShown(shown);
+  useEffect(() => {
+    onCount?.(count);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count]);
 
   const named = { addonTitle: contribution.addonTitle, title: contribution.title };
   // A page of the addon's own is headed by the addon's name and its title in
@@ -71,7 +83,7 @@ export function AddonContent({
       const content = shown.content;
       switch (content.template) {
         case 'cards':
-          body = <CardsTemplate named={named} items={content.items} onOpen={onOpen} level={level} />;
+          body = <CardsTemplate named={named} items={content.items} onOpen={onOpen} level={level} cardWidth={cardWidth} />;
           break;
         case 'facts':
           body = <FactsTemplate named={named} facts={content.facts} level={level} />;

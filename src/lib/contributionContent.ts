@@ -552,6 +552,80 @@ export function shownFor(place: Place, read: ContentRead, addonTitle: string, wa
   return { shows: 'content', content: read.content };
 }
 
+/** How many cards a place shows: those of its content where it shows a row
+ *  of them, else 0 - while it waits, and where it is left out. */
+export function cardsShown(shown: Shown): number {
+  return shown.shows === 'content' && shown.content.template === 'cards' ? shown.content.items.length : 0;
+}
+
+// ─── asked, within a time ────────────────────────────────────────────────────
+
+/** How long a group in search waits for its answer before it is left out
+ *  (19.5.1). */
+export const GROUP_WITHIN_MS = 3000;
+
+/** How long a place waits for its content before it leaves it out: a group
+ *  in search 3 seconds; a section and a page as long as portal-api's own
+ *  bound of a read lets it take (19.4.7). */
+export function answerWithin(place: Place): number | null {
+  return place === 'group' ? GROUP_WITHIN_MS : null;
+}
+
+/** A read not answered within its place's time: failed, as portal-api says
+ *  of a read that took longer than its bound (504). */
+export const NOT_ANSWERED_IN_TIME: ContentRead = Object.freeze({ phase: 'failed', status: 504 });
+
+/** The timers a place waits on: the browser's, or a test's. */
+export interface Timers {
+  setTimeout(run: () => void, ms: number): unknown;
+  clearTimeout(timer: unknown): void;
+}
+
+/**
+ * Asks portal-api for what a place shows of contribution `c` with `values`
+ * (readContent), and settles the place once with what the read came to: its
+ * answer; or, for a group in search not answered within 3 seconds, not
+ * answered in time - the read stopped, and an answer after it ignored. The
+ * function it returns stops the read where the place no longer has these
+ * values or is gone: nothing answered after it settles the place.
+ */
+export function askContent(
+  fetchContent: ContentFetch,
+  c: Pick<Contribution, 'addon' | 'key' | 'template'>,
+  values: Readonly<Record<string, string>>,
+  place: Place,
+  bearer: string,
+  languages: string,
+  timers: Timers,
+  settle: (read: ContentRead) => void,
+): () => void {
+  const ctl = new AbortController();
+  let open = true;
+  const within = answerWithin(place);
+  const late =
+    within === null
+      ? null
+      : timers.setTimeout(() => {
+          if (!open) return;
+          open = false;
+          ctl.abort();
+          settle(NOT_ANSWERED_IN_TIME);
+        }, within);
+  const disarm = () => {
+    if (late !== null) timers.clearTimeout(late);
+  };
+  void readContent(fetchContent, c, values, bearer, languages, ctl.signal).then((read) => {
+    if (!open) return;
+    disarm();
+    settle(read);
+  });
+  return () => {
+    open = false;
+    disarm();
+    ctl.abort();
+  };
+}
+
 // ─── times ───────────────────────────────────────────────────────────────────
 
 

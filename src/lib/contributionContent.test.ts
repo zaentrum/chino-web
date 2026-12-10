@@ -600,7 +600,7 @@ test('19.C8: the templates draw every text as text, and a picture only through t
 test('19.C8: a place asks for its content when it opens, with the tab\'s bearer, and keeps it no longer than it shows', () => {
   const hook = readFileSync(new URL('../hooks/useContributionContent.ts', import.meta.url), 'utf8');
   assert.match(hook, /if \(!bearer \|\| !tabMayWrite\(bearer\)\) return;/);
-  assert.match(hook, /readContent\(\(path, init\) => fetch\(path, init\), c, values, bearer, languages, ctl\.signal\)/);
+  assert.match(hook, /askContent\(\(path, init\) => fetch\(path, init\), c, values, place, bearer, languages, window, setRead\)/);
   assert.match(hook, /window\.setTimeout\(\(\) => \{\s*if \(live\) setWaited\(true\);\s*\}, BLOCKS_AFTER_MS\)/);
   assert.match(hook, /\[address, signedIn, asked\]/);
   assert.doesNotMatch(hook, /localStorage|sessionStorage|indexedDB/);

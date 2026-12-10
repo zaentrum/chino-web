@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
 import {
   BLOCKS_AFTER_MS,
+  askContent,
   contentPath,
-  readContent,
   shownFor,
   type ContentRead,
   type Place,
@@ -16,6 +16,8 @@ import { tabMayWrite } from '../auth/tabAccount';
 // A contribution's content, for the place that shows it
 // (lib/contributionContent.ts): asked of portal-api when the place opens and
 // when its values change, kept while the place shows and no longer (19.8).
+// An answer to values the place no longer has is dropped: its read is
+// stopped, and what it answers shows nowhere (askContent).
 
 const LOADING: ContentRead = { phase: 'loading' };
 
@@ -23,7 +25,8 @@ const LOADING: ContentRead = { phase: 'loading' };
  * What a place shows of contribution `c`, with the values it hands over, and
  * "try again". Asked with the tab's bearer - only one of the tab's account
  * (tabMayWrite) - and the person's languages; a page shows its blocks after
- * 0.4 seconds.
+ * 0.4 seconds, and a group in search is left out after 3 seconds without an
+ * answer.
  */
 export function useContributionContent(
   c: Pick<Contribution, 'addon' | 'addonTitle' | 'key' | 'template'>,
@@ -48,17 +51,16 @@ export function useContributionContent(
     const bearer = bearerNow.current;
     if (!bearer || !tabMayWrite(bearer)) return;
     let live = true;
-    const ctl = new AbortController();
     const timer = window.setTimeout(() => {
       if (live) setWaited(true);
     }, BLOCKS_AFTER_MS);
+    // A group in search not answered within 3 seconds is left out: its read
+    // stops, and a later answer shows nothing (19.5.1).
     const languages = acceptLanguage(typeof navigator === 'undefined' ? [] : navigator.languages);
-    void readContent((path, init) => fetch(path, init), c, values, bearer, languages, ctl.signal).then((r) => {
-      if (live) setRead(r);
-    });
+    const stop = askContent((path, init) => fetch(path, init), c, values, place, bearer, languages, window, setRead);
     return () => {
       live = false;
-      ctl.abort();
+      stop();
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,9 +1,12 @@
+import { useRef } from 'react';
 import { MediaCard } from './MediaCard';
 import { PersonAvatar } from './PersonAvatar';
 import { useSearch } from '../hooks/useSearch';
+import { useGroupWords, useSearchPosterWidth } from '../hooks/useSearchGroups';
 import { toApp } from '../lib/basepath';
 import { searchGroups, searchHeadline } from '../lib/search';
 import { ExtensionSlot } from './ExtensionSlot';
+import { SearchGroups } from './addons/SearchGroups';
 import { FailureDetails, shownCase, useSignInAgain } from './CouldntLoad';
 import { TRY_AGAIN, canTryAgain, caseOf, failureReason, failureStatus } from '../lib/loadFailure';
 import { RotateCw } from 'lucide-react';
@@ -24,6 +27,10 @@ interface SearchPageProps {
  * a "· N titles" credit count. Tapping a person opens the Person surface.
  * Where only people match, they stand at the top (lib/search.ts
  * searchGroups).
+ *
+ * After the library's results stand the groups of the server's addons
+ * (SearchGroups, lib/searchGroups.ts), and where nothing matched, an addon's
+ * buttons under them.
  */
 export function SearchPage({ query }: SearchPageProps) {
   // Sixty titles ranked together; a server without the search is asked its
@@ -58,8 +65,15 @@ export function SearchPage({ query }: SearchPageProps) {
     window.location.assign(toApp(`/person/${encodeURIComponent(id)}`));
   };
 
+  // The groups of the server's addons are asked with the same words, a
+  // quarter of a second after the last key, from the second character on;
+  // their cards are as wide as the titles' posters.
+  const groupWords = useGroupWords(query);
+  const page = useRef<HTMLDivElement>(null);
+  const posterWidth = useSearchPosterWidth(page);
+
   return (
-    <div>
+    <div ref={page}>
       {/* A search that couldn't be made says so in its heading, in the mono
           face of an empty state's title, with the reason and try again
           (docs/chino, playback: when a page couldn't load). */}
@@ -123,14 +137,20 @@ export function SearchPage({ query }: SearchPageProps) {
             ),
           )}
 
-          {/* No titles matched: offer any addon-contributed actions (e.g. a
-              "request" button from the acquisition addon). Empty in core. */}
           {/* Say the catalog is unreachable rather than implying the title
               does not exist — and do NOT offer to acquire something we simply
               could not look up. */}
-          {!loading && catalogError ? (
-            <SearchFailed error={catalogError} onRetry={search.retry} />
-          ) : !loading && total === 0 && peopleList.length === 0 ? (
+          {!loading && catalogError ? <SearchFailed error={catalogError} onRetry={search.retry} /> : null}
+
+          {/* The groups of the server's addons, after the library's own
+              results and before an addon's buttons (docs/chino, addons in
+              the apps, 19.5.1): asked with the same words, and shown when
+              they are answered, never holding the library's back. */}
+          <SearchGroups words={groupWords} libraryDone={!loading} cardWidth={posterWidth} />
+
+          {/* No titles matched: offer any addon-contributed actions (e.g. a
+              "request" button from the acquisition addon). Empty in core. */}
+          {!loading && !catalogError && total === 0 && peopleList.length === 0 ? (
             <ExtensionSlot slot="search.empty" vars={{ q: query }} />
           ) : null}
         </>

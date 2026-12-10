@@ -205,9 +205,21 @@ export function AddonCard({ card, onOpen }: { card: Card; onOpen?: OnOpen }) {
  * One line of cards, scrolling sideways, as chino's own row holds them: up
  * to 20, at the width of the library's posters, with the row's arrows where
  * there is more to one side. A vertical wheel over it scrolls the page, as
- * on chino's rows (MediaRow).
+ * on chino's rows (MediaRow). `cardWidth`, in pixels, is the width of the
+ * library's posters where the place lays them out otherwise than a row, as
+ * search's results do.
  */
-export function AddonCardLine({ items, onOpen, label }: { items: readonly Card[]; onOpen?: OnOpen; label?: string }) {
+export function AddonCardLine({
+  items,
+  onOpen,
+  label,
+  cardWidth,
+}: {
+  items: readonly Card[];
+  onOpen?: OnOpen;
+  label?: string;
+  cardWidth?: number;
+}) {
   const ref = useRef<HTMLUListElement>(null);
   const [left, setLeft] = useState(false);
   const [right, setRight] = useState(false);
@@ -273,7 +285,7 @@ export function AddonCardLine({ items, onOpen, label }: { items: readonly Card[]
         className="flex gap-4 py-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [overscroll-behavior-x:contain]"
       >
         {items.map((card, i) => (
-          <li key={i} className={ROW_CARD_WIDTH}>
+          <li key={i} className={ROW_CARD_WIDTH} style={cardWidth ? { width: `${cardWidth}px` } : undefined}>
             <AddonCard card={card} onOpen={onOpen} />
           </li>
         ))}
