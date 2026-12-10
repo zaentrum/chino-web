@@ -8,6 +8,7 @@ import { WatchedToggle } from './TitleActions';
 import { LoadingState } from './LoadingState';
 import { forgetTabAccountData } from '../auth/tabAccount';
 import { forgetWatchlistChoice } from '../hooks/useWatchlistByKind';
+import { forgetContributions } from '../hooks/useContributions';
 import { useWatchHistory, type WatchHistoryEntry } from '../hooks/useWatchHistory';
 import { toApp } from '../lib/basepath';
 import { episodeCode } from '../lib/episodeFiles';
@@ -105,9 +106,11 @@ export function ProfilePage() {
 
   // What the tab keeps of the account goes with it: its stream token and
   // its hero pool (auth/tabAccount.ts); and the browser's copy of its
-  // Separate movies and shows (hooks/useWatchlistByKind.ts).
+  // Separate movies and shows (hooks/useWatchlistByKind.ts), and of the list
+  // of what the server's addons add (hooks/useContributions.ts).
   const signOut = () => {
     forgetWatchlistChoice(auth.user?.access_token);
+    forgetContributions(auth.user?.access_token);
     forgetTabAccountData();
     void auth.signoutRedirect();
   };

@@ -45,7 +45,9 @@ npm ci
 npm run dev                   # http://localhost:5173/, which sends on to /__BASE__/
 ```
 
-There is no mock server and there are no recorded answers: the app needs a chino-api. The
+There is no mock server: the app needs a chino-api. `harness/recorded/` holds what
+portal-api answered about the server's addons with the sample addon installed, which the
+tests read; `harness/record.mjs` records it again ([harness/README.md](harness/README.md)). The
 dev server proxies `/api` to `http://localhost:8080` (`vite.config.ts`), where chino-api
 listens when run as its README says (`go run ./cmd/server`). At start the app reads
 `/api/config`: the sign-in service (`oidcIssuer`, else `VITE_OIDC_AUTHORITY`) and its client
@@ -63,7 +65,8 @@ platform the image serves the app beside chino-api on one origin, as in the refe
   beyond tests that read the components' source for their words.
 - Playback: nothing plays a stream. hls.js, the browser's own HLS, the PGS subtitles' worker
   and the service worker (`public/sw.js`) are tried in browsers, by hand.
-- No test meets a sign-in service or a chino-api.
+- No test meets a sign-in service, a chino-api or a portal-api: what the server's addons
+  add is read against portal-api's answers as they were recorded (`harness/recorded/`).
 - The image is built on a pull request, not started: the entrypoint's `BASE_PATH` rewrite
   and the nginx block it writes have no test.
 

@@ -118,6 +118,31 @@ and saves only for the account it was loaded for, so one person's choice is
 never shown, kept or sent as another's. Without the feature nothing is read, and lists are drawn
 whole.
 
+## What the server's addons add
+
+Where `/api/config` says `features.extensions`, the app asks portal-api which
+contributions the server's addons add for the person
+([addons in the apps](https://github.com/zaentrum/zaentrum/blob/main/spec/chino/addons.md),
+19.8): `GET /api/portal/contributions/chino?schema=1`, with the highest schema
+the app knows, the person's bearer and their languages
+(`src/lib/contributions.ts`). It asks once the person is signed in, when the
+tab is shown again and every five minutes while it is shown. A contribution
+whose slot or template the app doesn't know is left out whole, a field it
+doesn't know is ignored, and of each slot it keeps as many as schema 1 shows of
+all addons: two groups in search, three sections on a title's page, four
+pages. Without the feature nothing is asked and nothing shows.
+
+The browser keeps the list of the account, by its subject, with its tag
+(`localStorage`, `chino:contributions:<subject>`): it is drawn at once while
+the list is asked again with `If-None-Match`, a `304` keeps it and an answer
+replaces it. Keeping one account's list drops any other's, a sign-out and an
+account deleted drop it at once, in every tab, and a tab reads only for the
+account it was loaded for, and keeps or drops a copy only while the browser's
+own sign-in is still that account. A server that no longer offers the list
+has its copy dropped. While the server can't be reached nothing shows,
+and the copy waits for the next answer; a read the server answered with an
+error keeps what shows. Nothing of a contribution's content is kept.
+
 ## Playback telemetry
 
 The player batches what happens while it plays and posts it to the platform

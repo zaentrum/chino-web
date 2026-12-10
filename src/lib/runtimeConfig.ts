@@ -32,6 +32,10 @@ export interface RuntimeConfig {
     /** The server keeps an account's Separate movies and shows and answers
      *  a list by kind (docs/chino, watchlist 8.8.1, settings 16.4.7). */
     watchlistKinds: boolean;
+    /** The platform serves what the server's addons add to the apps, at
+     *  portal-api's /api/portal/contributions/chino (docs/chino, addons in
+     *  the apps 19.4.1): without it the app asks nothing of them. */
+    extensions: boolean;
   };
 }
 
@@ -41,8 +45,13 @@ export interface RuntimeConfig {
  * gets the feature hidden rather than offered and then failing.
  */
 export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
-  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown } } | null)?.features;
-  return { feedback: features?.feedback === true, watchlistKinds: features?.watchlist_kinds === true };
+  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; extensions?: unknown } } | null)
+    ?.features;
+  return {
+    feedback: features?.feedback === true,
+    watchlistKinds: features?.watchlist_kinds === true,
+    extensions: features?.extensions === true,
+  };
 }
 
 // Module-level holder so non-React code (lib/feedback.ts) can read the
@@ -63,6 +72,12 @@ export function feedbackAvailable(): boolean {
  *  kind, so settings may offer it and the watchlist follow it. */
 export function watchlistKindsOffered(): boolean {
   return RUNTIME?.features.watchlistKinds === true;
+}
+
+/** Whether this server serves what its addons add to the apps, so the app
+ *  may ask for it (lib/contributions.ts). */
+export function extensionsOffered(): boolean {
+  return RUNTIME?.features.extensions === true;
 }
 
 /**

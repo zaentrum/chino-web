@@ -1,6 +1,6 @@
-import { getRuntimeConfig } from './runtimeConfig';
 import { feedbackError, reportBearer } from './feedbackStatus';
 import { tabMayWrite } from '../auth/tabAccount';
+import { storedAccessToken } from '../auth/storedSignIn';
 
 export { FeedbackAccountError, FeedbackOffError } from './feedbackStatus';
 
@@ -45,28 +45,12 @@ export interface BugReport {
  * `auth.user?.access_token` via react-oidc-context's useAuth() hook —
  * but feedback submission also happens OUTSIDE React (window error
  * listeners, ErrorBoundary), so we read the same persisted user that
- * hook is backed by: oidc-client-ts stores it in localStorage (see
- * `userStore` in auth/oidc.ts) under a well-known key. That store is the
- * browser's, for all its tabs: a report goes only where this tab may write
- * with it (reportBearer).
+ * hook is backed by (auth/storedSignIn.ts). That store is the browser's,
+ * for all its tabs: a report goes only where this tab may write with it
+ * (reportBearer).
  */
 function accessToken(): string | null {
-  try {
-    // Authority / client id are resolved at runtime from /api/config.
-    // Before bootstrap resolves them getRuntimeConfig() is null, but the
-    // feedback path only runs after the app has mounted (which is gated
-    // on the config load). oidc-client-ts persists the user under
-    // `oidc.user:${authority}:${client_id}` (WebStorageStateStore's
-    // default `oidc.` prefix + its `user:${authority}:${client_id}` key).
-    const cfg = getRuntimeConfig();
-    if (!cfg) return null;
-    const key = `oidc.user:${cfg.oidcIssuer}:${cfg.oidcClientId.web}`;
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return null;
-    return JSON.parse(raw)?.access_token ?? null;
-  } catch {
-    return null;
-  }
+  return storedAccessToken();
 }
 
 /** Whether a report from this tab would go under its own account (or none

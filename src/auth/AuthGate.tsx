@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { useCatalogEvents } from '../hooks/useCatalogEvents';
+import { useContributionsReading } from '../hooks/useContributions';
 import { LoadingState } from '../components/LoadingState';
 import { FailureDetails } from '../components/CouldntLoad';
 import { signInFailureReason } from '../lib/signInAgain';
@@ -18,6 +19,9 @@ interface AuthGateProps {
 export function AuthGate({ children }: AuthGateProps) {
   // Live catalog refresh: one SSE bridge for the whole app.
   useCatalogEvents();
+  // What the server's addons add to the app: asked once signed in, and kept
+  // fresh while the tab is shown (lib/contributions.ts).
+  useContributionsReading();
   const auth = useAuth();
   // Loading anew for another account (auth/tabAccount.ts): the splash, in
   // place of every screen, until the page goes.
