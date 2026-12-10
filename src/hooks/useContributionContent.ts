@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
 import {
   BLOCKS_AFTER_MS,
@@ -10,6 +10,7 @@ import {
   type Shown,
 } from '../lib/contributionContent';
 import type { Contribution } from '../lib/contributions';
+import { afterReread } from '../lib/contributionActions';
 import { acceptLanguage } from '../lib/people';
 import { tabMayWrite } from '../auth/tabAccount';
 
@@ -22,17 +23,20 @@ import { tabMayWrite } from '../auth/tabAccount';
 const LOADING: ContentRead = { phase: 'loading' };
 
 /**
- * What a place shows of contribution `c`, with the values it hands over, and
- * "try again". Asked with the tab's bearer - only one of the tab's account
- * (tabMayWrite) - and the person's languages; a page shows its blocks after
- * 0.4 seconds, and a group in search is left out after 3 seconds without an
- * answer.
+ * What a place shows of contribution `c`, with the values it hands over;
+ * "try again"; and `reread`, which reads the content again after an action
+ * while what shows stays, until the new answer is in (19.7): a read again
+ * that failed changes nothing, one that answers 404 is the contribution
+ * gone; `then` is called once it came to something. Asked with the tab's
+ * bearer - only one of the tab's account (tabMayWrite) - and the person's
+ * languages; a page shows its blocks after 0.4 seconds, and a group in
+ * search is left out after 3 seconds without an answer.
  */
 export function useContributionContent(
   c: Pick<Contribution, 'addon' | 'addonTitle' | 'key' | 'template'>,
   values: Readonly<Record<string, string>>,
   place: Place,
-): { shown: Shown; retry: () => void } {
+): { shown: Shown; retry: () => void; reread: (then?: () => void) => void } {
   const auth = useAuth();
   // The bearer of the moment, read when a read goes: a renewed sign-in asks
   // nothing again.
@@ -44,8 +48,18 @@ export function useContributionContent(
   const [asked, setAsked] = useState(0);
   // One read for one address: the template, the addon, the key and the values.
   const address = `${c.template} ${contentPath(c, values)}`;
+  // A read again after an action, under way: stopped by a new read, another
+  // address, and the place going.
+  const again = useRef<(() => void) | null>(null);
+  const stopAgain = () => {
+    again.current?.();
+    again.current = null;
+  };
+  const latest = useRef({ c, values, place });
+  latest.current = { c, values, place };
 
   useEffect(() => {
+    stopAgain();
     setRead(LOADING);
     setWaited(false);
     const bearer = bearerNow.current;
@@ -61,10 +75,29 @@ export function useContributionContent(
     return () => {
       live = false;
       stop();
+      stopAgain();
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, signedIn, asked]);
 
-  return { shown: shownFor(place, read, c.addonTitle, waited), retry: () => setAsked((n) => n + 1) };
+  const reread = useCallback((then?: () => void) => {
+    const bearer = bearerNow.current;
+    if (!bearer || !tabMayWrite(bearer)) {
+      then?.();
+      return;
+    }
+    stopAgain();
+    const { c: now, values: with_, place: at } = latest.current;
+    const languages = acceptLanguage(typeof navigator === 'undefined' ? [] : navigator.languages);
+    again.current = askContent((path, init) => fetch(path, init), now, with_, at, bearer, languages, window, (next) => {
+      again.current = null;
+      setRead((before) => afterReread(before, next));
+      then?.();
+    });
+    // The address is the content's: a read again is of the content that shows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address]);
+
+  return { shown: shownFor(place, read, c.addonTitle, waited), retry: () => setAsked((n) => n + 1), reread };
 }

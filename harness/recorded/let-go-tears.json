@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/portal/contributions/chino/sample/kept/actions/let-go",
+    "body": {
+      "id": 4
+    }
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "done": {
+      "toast": "Let go of Tears of Steel"
+    }
+  }
+}

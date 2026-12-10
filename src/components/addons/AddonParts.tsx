@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { FadeImage } from '../FadeImage';
 import { ROW_CARD_WIDTH, ROW_HEADING } from '../MediaRow';
@@ -26,8 +26,13 @@ import {
 /** Where a card or a row leads, for the slot to say. */
 export type OnOpen = (open: ContentOpen) => void;
 
-/** An action pressed, for the slot to run (19.7). */
-export type OnAction = (action: ContentAction) => void;
+/** An action pressed, for the slot to run (19.7), with the button that sent
+ *  it: a browser that doesn't focus a button on a click (Safari) still says
+ *  which, for the question and the focus to go back to. */
+export type OnAction = (action: ContentAction, from: HTMLElement | null) => void;
+
+/** Whether an action is sent now: its button rests (19.7). */
+export type Busy = (action: ContentAction) => boolean;
 
 /**
  * The heading an addon's content stands under: the addon's name, quieter,
@@ -314,7 +319,19 @@ function Ellipsis() {
  * and Tab, or the focus going anywhere else, closes it; its items are one
  * stop of Tab.
  */
-export function AddonActionMenu({ title, actions, onAction }: { title: string; actions: readonly ContentAction[]; onAction?: OnAction }) {
+export function AddonActionMenu({
+  title,
+  actions,
+  onAction,
+  busy = false,
+}: {
+  title: string;
+  actions: readonly ContentAction[];
+  onAction?: OnAction;
+  /** One of the row's actions is sent: the menu's button rests, as the
+   *  design system's busy button does, until it came to something. */
+  busy?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
@@ -371,17 +388,19 @@ export function AddonActionMenu({ title, actions, onAction }: { title: string; a
         type="button"
         aria-label={`actions for ${title}`}
         aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
+        aria-expanded={open && !busy}
+        aria-controls={open && !busy ? menuId : undefined}
+        disabled={busy}
+        aria-busy={busy || undefined}
         onClick={() => {
           setAt(0);
           setOpen((v) => !v);
         }}
-        className="w-12 h-12 flex items-center justify-center text-chino-muted hover:text-chino-fg hover:bg-chino-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan"
+        className="w-12 h-12 flex items-center justify-center text-chino-muted hover:text-chino-fg hover:bg-chino-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan disabled:opacity-[0.45] disabled:hover:bg-transparent disabled:hover:text-chino-muted aria-busy:cursor-progress"
       >
-        <Ellipsis />
+        {busy ? <Snake /> : <Ellipsis />}
       </button>
-      {open ? (
+      {open && !busy ? (
         <div
           id={menuId}
           role="menu"
@@ -400,8 +419,11 @@ export function AddonActionMenu({ title, actions, onAction }: { title: string; a
               tabIndex={i === at ? 0 : -1}
               onFocus={() => setAt(i)}
               onClick={() => {
+                // Back on its button, as the design system's menu does: what
+                // the action asks first, and what it came to, return there.
                 setOpen(false);
-                onAction?.(a);
+                trigger.current?.focus();
+                onAction?.(a, trigger.current);
               }}
               className={`w-full flex items-center min-h-12 md:min-h-8 px-3 py-1 font-mono text-[0.8125rem] text-left whitespace-nowrap hover:bg-chino-surface-2 focus:bg-chino-surface-2 focus:outline-none ${
                 a.danger ? 'text-chino-amber' : 'text-chino-text hover:text-chino-fg focus:text-chino-fg'
@@ -416,24 +438,89 @@ export function AddonActionMenu({ title, actions, onAction }: { title: string; a
   );
 }
 
-/** An action as a button on a page for one thing: the design system's
- *  emphasized button for the first, its danger button for one the addon
- *  marks so, its default button for the others; at the title page's height,
- *  across the page's width on a phone. */
-export function AddonActionButton({ action, first, onAction }: { action: ContentAction; first: boolean; onAction?: OnAction }) {
-  const look = action.danger
-    ? 'border-chino-amber text-chino-amber bg-transparent hover:bg-chino-amber hover:text-chino-bg'
-    : first
-      ? 'border-transparent bg-chino-accent text-chino-bg hover:brightness-110'
-      : 'border-chino-border-2 bg-chino-surface text-chino-fg hover:bg-chino-surface-2 hover:border-chino-accent';
+/** The design system's buttons, as an action and its question draw them:
+ *  the danger button, the emphasized one, the default one and the quiet one;
+ *  at rest none answers the pointer. */
+export const BUTTON_LOOK = {
+  danger: 'border-chino-amber text-chino-amber bg-transparent enabled:hover:bg-chino-amber enabled:hover:text-chino-bg',
+  primary: 'border-transparent bg-chino-accent text-chino-bg enabled:hover:brightness-110',
+  default: 'border-chino-border-2 bg-chino-surface text-chino-fg enabled:hover:bg-chino-surface-2 enabled:hover:border-chino-accent',
+  quiet: 'border-transparent bg-transparent text-chino-text enabled:hover:bg-chino-surface-2 enabled:hover:text-chino-fg',
+} as const;
+
+/** A button of an action's: at the title page's height, in the mono face. */
+export const BUTTON_SHAPE =
+  'relative h-12 px-6 inline-flex items-center justify-center border font-mono font-semibold text-sm whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan disabled:opacity-[0.45] aria-busy:cursor-progress';
+
+/**
+ * An action as a button on a page for one thing: the design system's
+ * emphasized button for the first, its danger button for one the addon
+ * marks so, its default button for the others; at the title page's height,
+ * across the page's width on a phone. While it is sent it rests, as the
+ * design system's busy button: the spinner at its start, its width as it
+ * was, and a press sends nothing (19.7).
+ */
+export function AddonActionButton({
+  action,
+  first,
+  onAction,
+  busy = false,
+}: {
+  action: ContentAction;
+  first: boolean;
+  onAction?: OnAction;
+  busy?: boolean;
+}) {
+  const look = action.danger ? BUTTON_LOOK.danger : first ? BUTTON_LOOK.primary : BUTTON_LOOK.default;
   return (
     <button
       type="button"
-      onClick={() => onAction?.(action)}
-      className={`h-12 w-full md:w-auto px-6 inline-flex items-center justify-center border font-mono font-semibold text-sm whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan ${look}`}
+      disabled={busy}
+      aria-busy={busy || undefined}
+      onClick={(e) => onAction?.(action, e.currentTarget)}
+      className={`${BUTTON_SHAPE} w-full md:w-auto ${look}`}
     >
+      {busy ? (
+        <span className="absolute left-2 top-1/2 -translate-y-1/2 inline-flex">
+          <Snake />
+        </span>
+      ) : null}
       {action.label}
     </button>
+  );
+}
+
+/** The design system's spinner: a still square frame, three quarters of it
+ *  lit, the gap running round it once in four seconds; standing still where
+ *  the person asks for less motion (index.css). 14 px at the usual text
+ *  size, in the colour of the text around it. */
+export function Snake() {
+  const size = 14;
+  const stroke = 2;
+  const side = size - stroke;
+  const o = stroke / 2;
+  const perimeter = 4 * side;
+  const d = `M${o + side / 2} ${o}H${o + side}V${o + side}H${o}V${o}Z`;
+  return (
+    <svg
+      viewBox={`0 0 ${size} ${size}`}
+      width="0.875rem"
+      height="0.875rem"
+      fill="none"
+      aria-hidden
+      focusable={false}
+      style={{ '--chino-snake-travel': `${-perimeter}px` } as CSSProperties}
+    >
+      <path d={d} strokeWidth={stroke} stroke="currentColor" strokeOpacity={0.2} />
+      <path
+        className="chino-snake"
+        d={d}
+        strokeWidth={stroke}
+        stroke="currentColor"
+        strokeLinejoin="miter"
+        style={{ strokeDasharray: `${perimeter * 0.75}px ${perimeter * 0.25}px` }}
+      />
+    </svg>
   );
 }
 

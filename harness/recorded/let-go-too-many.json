@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/portal/contributions/chino/sample/kept/actions/let-go",
+    "body": {
+      "id": 3
+    }
+  },
+  "status": 429,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "retry-after": "60"
+  },
+  "body": {
+    "code": "too_many"
+  }
+}

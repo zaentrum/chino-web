@@ -530,6 +530,7 @@ test("19.C8: the limits are schema 1's, as 19.3.5 writes them", () => {
       detailText: 600,
       actionLabel: 24,
       actionAsk: 200,
+      actionToast: 120,
       empty: 120,
       values: 8,
       value: 200,

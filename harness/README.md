@@ -30,7 +30,8 @@ catalog (`standin-catalog.mjs`, the reference demo's open titles):
 | `/i/demo-coffee-run` | a title the catalog holds no TMDB id for: the sample's sections take one, and none shows |
 | `/addon/sample/discover` | an addon's page with rows of cards, in the frame (19.5.3); the avatar's menu lists the pages (19.5.5) |
 | `/addon/sample/kept` | an addon's page with a list |
-| `/addon/sample/title?id=3&kind=movie` | a page for one thing, with the values that opened it (19.5.4) |
+| `/addon/sample/title?id=3&kind=movie` | a page for one thing, with the values that opened it (19.5.4), and its action **keep** (19.7) |
+| `/addon/sample/kept?kept=1` | the list, three titles kept: each row's menu has **let go**, which asks first |
 | `/addon/sample/discover?list=discover-off` | the page an admin switched off: the list is read without it, and the app goes back one step (19.12) |
 | `/addon/sample/gone` | a page the list doesn't name: the app goes back one step |
 
@@ -39,7 +40,22 @@ pages as it does of the templates, and `state=catalog-down` a search the
 catalog couldn't answer. On an addon's page a card or a row leads where its
 open says, as in the app: a library title to its page, a page for one thing
 to its page. `list=discover-off` answers the list recorded after the page
-`discover` was switched off. `strict=0`, on any page, draws it without
+`discover` was switched off. On an addon's page an action is sent as the app
+sends it, and answered as recorded for its route and its values: a keep taken
+answers the next reads as `kept=1` does, a let go taken as without it.
+`action=` answers it in another way: `slow` (as recorded, three seconds late,
+so the button rests), `refused` (409), `too-many` (429), `gone` (404),
+`failed` (502), `timeout` (504), `unreachable` (the connection closed),
+`hang` (no answer, ever: the app stops it after 15 seconds), `signed-out`
+(401 for the token the page started with: the stand-in renews the sign-in,
+whose new token reaches the page a render later, as react-oidc-context's
+does, and the app sends the action once more, with that token) and
+`signed-out-same` (401 for every token, and the renewal comes back with the
+token it had: the app sends nothing more and, after 15 seconds, says the
+addon didn't answer) and `renewal-unreachable` (as `signed-out`, but the
+stand-in's first renewal can't reach the sign-in service: the app says the
+addon didn't answer, and the next press renews the sign-in again).
+`strict=0`, on any page, draws it without
 React's StrictMode, whose effects run twice in development, so a page asks as
 a build does.
 
@@ -100,9 +116,11 @@ own posters (MPL-2.0), by `recorded/pictures.json`.
 | `list-discover-off.json`, `discover-off.json` | the list after an admin switched the page `discover` off, without it, and the page's read then: `404`; `record.mjs` switches it on again after |
 | `keep-sintel.json`, `keep-tears.json`, `keep-series.json` | the action **keep**, three times: its toast |
 | `keep-bad-value.json`, `keep-refused.json` | the action with a value of the wrong kind (`400`) and one the sample refuses (`409`) |
+| `keep-no-such-action.json` | an action the page doesn't declare: `404` |
 | `kept.json` | the list, three titles kept: each with its status, its time and **let go** |
 | `title-sintel-kept.json`, `find-sintel-kept.json`, `about-sintel-kept.json` | what keeping changed: a status and **let go**, a badge, a fact with a time |
-| `let-go-sintel.json` | the action **let go**: its toast |
+| `let-go-sintel.json`, `let-go-tears.json`, `let-go-series.json` | the action **let go**, three times: its toast |
+| `let-go-too-many.json` | an action past ten in a minute: `429`, with `Retry-After` |
 
 ## Recording them again
 
@@ -134,3 +152,6 @@ their pictures to the ones kept.
 The sample keeps what a person kept in memory: `record.mjs` lets go of what
 an earlier run kept, keeps three titles on its way and lets go of them at its
 end, so a second run records the same answers, with new seals and times.
+To record `let-go-too-many.json` it then sends **let go** until portal-api
+says too many, so a run after it waits a minute for the person's actions to
+be taken again.

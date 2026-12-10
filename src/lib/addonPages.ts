@@ -252,6 +252,18 @@ export function backStep(e: PageEntry): 'back' | 'home' {
   return reachedFromApp(e) ? 'back' : 'home';
 }
 
+// ─── in the frame ────────────────────────────────────────────────────────────
+
+/** While a page of the frame shows, no view of the rail or the tabs is
+ *  current, as on a title's page. */
+export const NO_VIEW = '';
+
+/** The page the frame shows: the page, until a view of the rail or a tab is
+ *  chosen - then neither it nor what it shows over the frame, its toasts. */
+export function framePage<T>(page: T | null | undefined, section: string): T | null {
+  return page && section === NO_VIEW ? page : null;
+}
+
 // ─── the avatar's menu ───────────────────────────────────────────────────────
 
 /** The pages in the avatar's menu: the contributions to `page`, in the

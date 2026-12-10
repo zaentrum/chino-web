@@ -17,7 +17,8 @@
 //
 // The sample keeps what a person kept in memory: the script lets go of what an
 // earlier run kept first, keeps three titles on the way, and lets go of them
-// again at its end, so that a second run records the same.
+// again at its end, so that a second run records the same. Its last answer is
+// a 429 of too many actions in a minute: a run after it waits a minute.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -65,7 +66,7 @@ async function call(name, method, path, { body, headers = {} } = {}) {
   if (only && !only.has(name)) return { headers: {} };
   const { res, parsed } = await ask(method, path, { body, headers });
   const kept = {};
-  for (const h of ['etag', 'content-type', 'cache-control']) if (res.headers.get(h)) kept[h] = res.headers.get(h);
+  for (const h of ['etag', 'content-type', 'cache-control', 'retry-after']) if (res.headers.get(h)) kept[h] = res.headers.get(h);
   const record = {
     request: { method, path, ...(body !== undefined ? { body } : {}), ...(Object.keys(headers).length ? { headers } : {}) },
     status: res.status,
@@ -142,8 +143,23 @@ await call('title-sintel-kept', 'GET', of('title', '?kind=movie&id=3'));
 await call('find-sintel-kept', 'GET', of('find', '?words=sin'));
 await call('about-sintel-kept', 'GET', of('about', '?title=demo-sintel'));
 await call('let-go-sintel', 'POST', action('kept', 'let-go'), { body: { id: 3 } });
+await call('let-go-tears', 'POST', action('kept', 'let-go'), { body: { id: 4 } });
+await call('let-go-series', 'POST', action('kept', 'let-go'), { body: { id: 8 } });
+// An action the page doesn't declare: 404, as for a contribution gone.
+await call('keep-no-such-action', 'POST', action('title', 'nope'), { body: { id: 3 } });
 
 await letGoOfAll();
+
+// Last: more actions in a minute than portal-api takes of one person for one
+// addon (ten), with one that changes nothing - letting go of a title not
+// kept - until it answers 429.
+if (!only || only.has('let-go-too-many')) {
+  for (let i = 0; i < 12; i++) {
+    const { res } = await ask('POST', action('kept', 'let-go'), { body: { id: 3 } });
+    if (res.status === 429) break;
+  }
+  await call('let-go-too-many', 'POST', action('kept', 'let-go'), { body: { id: 3 } });
+}
 
 // The pictures, once each; with ONLY, beside those kept before.
 const index = only ? JSON.parse(readFileSync(join(out, 'pictures.json'), 'utf8')) : {};

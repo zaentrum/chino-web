@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/portal/contributions/chino/sample/title/actions/nope",
+    "body": {
+      "id": 3
+    }
+  },
+  "status": 404,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "code": "no_such_contribution"
+  }
+}

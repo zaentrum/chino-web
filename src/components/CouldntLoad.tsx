@@ -68,6 +68,9 @@ export type SignInAgain = 'signing-in' | 'unreachable' | 'sign-in-refused';
 export function useSignInAgain(signedOut: boolean, retry?: () => void): SignInAgain | null {
   const auth = useAuth();
   const [state, setState] = useState<SignInAgain>('signing-in');
+  // Signed in again, or another error: the next 401 starts from signing in,
+  // not from what this one came to.
+  if (!signedOut && state !== 'signing-in') setState('signing-in');
   useEffect(() => {
     if (!signedOut) return;
     let live = true;

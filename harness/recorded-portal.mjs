@@ -5,8 +5,10 @@
 // /api/portal goes to that portal-api instead, and only /api/config is
 // answered here.
 //
-// Three cookies the page sets choose what is answered:
-//   harness-kept=1    the answers recorded after three titles were kept
+// Four cookies the page sets choose what is answered:
+//   harness-kept=1    the answers recorded after three titles were kept; a
+//                     keep the harness answers sets it, so the page read again
+//                     shows the title kept, and a let go clears it
 //   harness-list=     the list recorded as list-<name>: discover-off, the
 //                     list after an admin switched the page discover off
 //   harness-state=    loading   no answer, ever
@@ -16,6 +18,22 @@
 //                     empty     the content with nothing in it
 //                     long      every text as long as its field takes, cut by portal-api with "…"
 //                     nopicture no picture, one of another host's, and one that isn't there
+//   harness-action=   how an action is answered, else as recorded for its
+//                     route and its values:
+//                     slow       as recorded, 3 seconds late
+//                     refused    409, the addon refused it
+//                     too-many   429, more than ten actions in a minute
+//                     gone       404, the contribution is no longer there
+//                     failed     502, the addon didn't answer
+//                     timeout    504, the addon took too long
+//                     unreachable  the connection closed
+//                     hang       no answer, ever
+//                     signed-out 401 for the token the page started with,
+//                                the sign-in expired; a renewed one, as recorded
+//                     signed-out-same  401 for every token (the stand-in's
+//                                renewal comes back with the token it had)
+//                     renewal-unreachable  as signed-out; the stand-in's first
+//                                renewal can't reach the sign-in service
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -149,6 +167,62 @@ function emptied(body) {
   return body;
 }
 
+// ─── the actions ─────────────────────────────────────────────────────────────
+
+/** The values an action was sent with, as the recordings hold them. */
+function sameValues(a, b) {
+  const norm = (o) => JSON.stringify(Object.keys(o ?? {}).sort().map((k) => [k, o[k]]));
+  return norm(a) === norm(b);
+}
+
+const ACTION_STATES = {
+  refused: [409, { code: 'addon_refused' }],
+  'too-many': [429, { code: 'too_many' }, { 'Retry-After': '60' }],
+  gone: [404, { code: 'no_such_contribution' }],
+  failed: [502, { code: 'addon_failed' }],
+  timeout: [504, { code: 'addon_timeout' }],
+  'signed-out-same': [401, { code: 'unauthorized' }],
+};
+
+/** Whether a request carries the token the stand-in signs in with, before a
+ *  renewal (oidc-stub.tsx). */
+const firstToken = (req) => /\.unsigned$/.test(String(req.headers.authorization || ''));
+
+/** An action, as recorded for its route and values; or as `harness-action` says. */
+function answerAction(req, res, answers, jar) {
+  let raw = '';
+  req.on('data', (chunk) => (raw += chunk));
+  req.on('end', () => {
+    let body = null;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      body = null;
+    }
+    const how = jar['harness-action'] || '';
+    if (how === 'unreachable') return req.socket.destroy();
+    // Never answered: the request ends once the app stops it. (A request's
+    // own 'close' comes as soon as its body was read.)
+    if (how === 'hang') return;
+    if ((how === 'signed-out' || how === 'renewal-unreachable') && firstToken(req)) return send(res, 401, { code: 'unauthorized' });
+    if (ACTION_STATES[how]) {
+      const [status, b, headers] = ACTION_STATES[how];
+      return send(res, status, b, headers);
+    }
+    const url = req.url || '';
+    const recorded = answers.find((a) => a.request.method === 'POST' && a.request.path === url && a.status !== 429 && sameValues(a.request.body, body));
+    const answer = () => {
+      if (!recorded) return send(res, 404, { code: 'no_such_contribution' });
+      // A keep taken: the page read again shows the titles kept; a let go
+      // taken, none - the recordings hold no list of two.
+      const kept = recorded.status !== 200 ? null : url.endsWith('/actions/keep') ? '1' : url.endsWith('/actions/let-go') ? '0' : null;
+      return send(res, recorded.status, recorded.body, kept ? { 'Set-Cookie': `harness-kept=${kept}; Path=/` } : {});
+    };
+    if (how === 'slow') setTimeout(answer, 3000);
+    else answer();
+  });
+}
+
 // ─── the plugin ──────────────────────────────────────────────────────────────
 
 export function recordedPortal({ live }) {
@@ -182,6 +256,7 @@ export function recordedPortal({ live }) {
           return res.end(readFileSync(join(here, 'pictures', picture.file)));
         }
 
+        if (req.method === 'POST' && url.includes('/actions/')) return answerAction(req, res, answers, jar);
         if (req.method !== 'GET') return send(res, 404, { code: 'no_such_contribution' });
         if (state === 'loading') {
           req.on('close', () => res.destroy());

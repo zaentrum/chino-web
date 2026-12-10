@@ -125,6 +125,7 @@ function AddonPageBody({ route }: { route: AddonRoute }) {
           values={lookup.values}
           place="page"
           navigates
+          acts
           inFrame
           onGone={gone}
         />

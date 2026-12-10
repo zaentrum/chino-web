@@ -5,6 +5,8 @@ import { openAddress, reachableOpens } from '../../lib/addonPages';
 import { toApp } from '../../lib/basepath';
 import { useContributionContent } from '../../hooks/useContributionContent';
 import { useContributions } from '../../hooks/useContributions';
+import { useContributionActions } from '../../hooks/useContributionActions';
+import { AddonQuestion, AddonWarning } from './AddonActions';
 import { AddonBlocks, AddonEmpty, AddonFailed, AddonHeading, type OnAction, type OnOpen } from './AddonParts';
 import { CardsTemplate, DetailTemplate, FactsTemplate, ListTemplate, RowsTemplate } from './AddonTemplates';
 
@@ -18,16 +20,20 @@ import { CardsTemplate, DetailTemplate, FactsTemplate, ListTemplate, RowsTemplat
 // In the app a card and a row lead where their open says (`navigates`,
 // 19.C11): a library title to the app's own title page, a page for one thing
 // of the same addon to its page, where the person's list names it; one that
-// leads nowhere opens nothing.
+// leads nowhere opens nothing. On a page of the app its actions run
+// (`acts`, 19.C12): asked first where the addon declares a question, sent
+// while their button rests, then the toast and the content read again, or
+// the warning banner where one failed.
 
 export function AddonContent({
   contribution,
   values = {},
   place,
   navigates = false,
+  acts = false,
   inFrame = false,
   onOpen: onOpenGiven,
-  onAction,
+  onAction: onActionGiven,
   onGone,
   onCount,
   level = 2,
@@ -40,6 +46,8 @@ export function AddonContent({
   /** A card or a row leads where its open says, in the app (lib/addonPages.ts
    *  openAddress), and one that leads nowhere opens nothing. */
   navigates?: boolean;
+  /** A page's actions run, in the app (hooks/useContributionActions.ts). */
+  acts?: boolean;
   /** A page inside the app's frame, where a phone's bar names it: its
    *  heading, or the addon's name over a page for one thing, shows from a
    *  computer's size on. */
@@ -57,7 +65,11 @@ export function AddonContent({
   /** The cards' width, where the place's posters have another than a row's. */
   cardWidth?: number;
 }) {
-  const { shown: read, retry } = useContributionContent(contribution, values, place);
+  const { shown: read, retry, reread } = useContributionContent(contribution, values, place);
+  const actions = useContributionActions(contribution, reread);
+  const running = acts && place === 'page';
+  const onAction: OnAction | undefined = running ? actions.onAction : onActionGiven;
+  const busy = running ? actions.busy : undefined;
   const { contributions } = useContributions();
   const addon = contribution.addon;
   const leads = useCallback((open: ContentOpen) => openAddress(open, addon, contributions), [addon, contributions]);
@@ -100,6 +112,10 @@ export function AddonContent({
       <p className={`mb-3 font-mono text-[0.8125rem] text-chino-muted ${fromComputer}`}>{contribution.addonTitle}</p>
     ) : null;
 
+  // Where an action failed: the banner, under the page's heading, or under
+  // the addon's name over a page for one thing.
+  const warning = running ? <AddonWarning failure={actions.failure} /> : null;
+
   let body: ReactNode = null;
   switch (shown.shows) {
     case 'nothing':
@@ -128,22 +144,33 @@ export function AddonContent({
           body = <RowsTemplate rows={content.rows} onOpen={onOpen} />;
           break;
         case 'list':
-          body = <ListTemplate items={content.items} onOpen={onOpen} onAction={onAction} />;
+          body = <ListTemplate items={content.items} onOpen={onOpen} onAction={onAction} busy={busy} />;
           break;
         case 'detail':
           body = (
-            <DetailTemplate addonTitle={contribution.addonTitle} detail={content.detail} onOpen={onOpen} onAction={onAction} bylineFromComputer={inFrame} />
+            <DetailTemplate
+              addonTitle={contribution.addonTitle}
+              detail={content.detail}
+              onOpen={onOpen}
+              onAction={onAction}
+              busy={busy}
+              bylineFromComputer={inFrame}
+              notice={warning}
+            />
           );
           break;
       }
     }
   }
   if (place !== 'page') return <>{body}</>;
+  const shownWithin = shown.shows === 'content' && shown.content.template === 'detail';
   return (
     <div>
       {pageHeading}
       {byline}
+      {shownWithin ? null : warning}
       {body}
+      {running && actions.asking ? <AddonQuestion question={actions.asking} returnTo={actions.askedFrom} onCancel={actions.cancel} onConfirm={actions.confirm} /> : null}
     </div>
   );
 }

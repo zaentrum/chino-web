@@ -1,6 +1,7 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { ROW_HEADING } from '../MediaRow';
 import { agoText, dayText, type Card, type CardRow, type Detail, type Fact, type ListItem } from '../../lib/contributionContent';
+import { rowKeys } from '../../lib/contributionActions';
 import {
   AddonActionButton,
   AddonActionMenu,
@@ -8,6 +9,7 @@ import {
   AddonHeading,
   AddonPicture,
   AddonStatus,
+  type Busy,
   type OnAction,
   type OnOpen,
 } from './AddonParts';
@@ -113,7 +115,7 @@ export function RowsTemplate({ rows, onOpen }: { rows: readonly CardRow[]; onOpe
  *  its status and how long ago - beside them on a computer, under them on a
  *  phone - and its menu. The row opens what it leads to, named by its title
  *  and described by the rest. */
-function ListRow({ item, onOpen, onAction, now }: { item: ListItem; onOpen?: OnOpen; onAction?: OnAction; now: number }) {
+function ListRow({ item, onOpen, onAction, busy, now }: { item: ListItem; onOpen?: OnOpen; onAction?: OnAction; busy?: Busy; now: number }) {
   const id = useId();
   const ago = item.time ? agoText(item.time, now, personsLocale()) : '';
   const when = ago ? (
@@ -178,7 +180,7 @@ function ListRow({ item, onOpen, onAction, now }: { item: ListItem; onOpen?: OnO
       )}
       {item.actions.length > 0 ? (
         <span className="pt-2 md:pt-0">
-          <AddonActionMenu title={item.title} actions={item.actions} onAction={onAction} />
+          <AddonActionMenu title={item.title} actions={item.actions} onAction={onAction} busy={!!busy && item.actions.some(busy)} />
         </span>
       ) : (
         <span className="w-12 shrink-0" aria-hidden />
@@ -188,11 +190,27 @@ function ListRow({ item, onOpen, onAction, now }: { item: ListItem; onOpen?: OnO
 }
 
 /** `list`: rows of one thing each, up to 50. */
-export function ListTemplate({ items, onOpen, onAction, now = Date.now() }: { items: readonly ListItem[]; onOpen?: OnOpen; onAction?: OnAction; now?: number }) {
+export function ListTemplate({
+  items,
+  onOpen,
+  onAction,
+  busy,
+  now = Date.now(),
+}: {
+  items: readonly ListItem[];
+  onOpen?: OnOpen;
+  onAction?: OnAction;
+  /** Whether an action is sent now: its row's menu rests. */
+  busy?: Busy;
+  now?: number;
+}) {
+  // Each row keeps its key while rows before it come and go, so a row let
+  // go of takes its own menu with it (rowKeys).
+  const keys = rowKeys(items);
   return (
     <ul className="border-t border-chino-border max-w-5xl">
       {items.map((item, i) => (
-        <ListRow key={i} item={item} onOpen={onOpen} onAction={onAction} now={now} />
+        <ListRow key={keys[i]} item={item} onOpen={onOpen} onAction={onAction} busy={busy} now={now} />
       ))}
     </ul>
   );
@@ -209,22 +227,30 @@ export function DetailTemplate({
   detail,
   onOpen,
   onAction,
+  busy,
   now = Date.now(),
   bylineFromComputer = false,
+  notice = null,
 }: {
   addonTitle: string;
   detail: Detail;
   onOpen?: OnOpen;
   onAction?: OnAction;
+  /** Whether an action is sent now: its button rests. */
+  busy?: Busy;
   now?: number;
   /** The addon's name over the page from a computer's size on: in the
    *  app's frame a phone's bar names it. */
   bylineFromComputer?: boolean;
+  /** What stands under the addon's name: the banner of an action that
+   *  failed. */
+  notice?: ReactNode;
 }) {
   const facts = detail.facts.map((f) => ({ label: f.label, value: factValue(f, now) }));
   return (
     <article>
       <p className={`mb-3 font-mono text-[0.8125rem] text-chino-muted ${bylineFromComputer ? 'hidden md:block' : ''}`}>{addonTitle}</p>
+      {notice}
       <div className="grid grid-cols-[6rem_minmax(0,1fr)] md:grid-cols-[200px_minmax(0,1fr)] md:grid-rows-[auto_1fr] gap-x-4 md:gap-x-8 gap-y-4">
         <div className="md:row-span-2 aspect-[2/3] overflow-hidden">
           <AddonPicture src={detail.picture} title={detail.title} />
@@ -256,7 +282,7 @@ export function DetailTemplate({
           {detail.actions.length > 0 ? (
             <div className="mt-5 flex flex-col md:flex-row gap-3">
               {detail.actions.map((a, i) => (
-                <AddonActionButton key={a.key} action={a} first={i === 0} onAction={onAction} />
+                <AddonActionButton key={a.key} action={a} first={i === 0} onAction={onAction} busy={!!busy && busy(a)} />
               ))}
             </div>
           ) : null}

@@ -10,7 +10,8 @@ import { SearchPage } from '../SearchPage';
 import { ZapSection } from '../sections/ZapSection';
 import { WatchlistSection } from '../sections/WatchlistSection';
 import { toApp, stripBase } from '../../lib/basepath';
-import { ADDON_PAGES } from '../../lib/addonPages';
+import { ADDON_PAGES, NO_VIEW, framePage } from '../../lib/addonPages';
+import { AddonToaster } from '../addons/AddonActions';
 
 /** A page inside the frame that is none of the rail's views or the tabs: an
  *  addon's page (docs/chino, addons in the apps, 19.5.3 and 19.5.4). `bar`
@@ -20,10 +21,6 @@ export interface FramePage {
   bar: ReactNode;
   body: ReactNode;
 }
-
-/** While a page of the frame shows, no view of the rail or the tabs is
- *  current, as on a title's page. */
-const NO_VIEW = '';
 
 interface ChinoAppProps {
   /**
@@ -49,7 +46,7 @@ export function ChinoApp({ initialSearchQuery, initialSection, page }: ChinoAppP
   const [activeSection, setActiveSection] = useState(
     page ? NO_VIEW : initialSearchQuery !== undefined ? 'search' : initialSection ?? 'home',
   );
-  const onPage = page && activeSection === NO_VIEW ? page : null;
+  const onPage = framePage(page, activeSection);
 
   // Sidebar / mobile-nav navigations always leave the search view —
   // and when they do we strip the /search?q=… off the address bar so a
@@ -128,6 +125,9 @@ export function ChinoApp({ initialSearchQuery, initialSection, page }: ChinoAppP
 
         <ChinoMobileNav activeSection={activeSection} onSectionChange={changeSection} />
       </div>
+      {/* The toasts of an addon's actions, there before the first (19.7),
+          and gone with the page: a view of the rail or a tab takes them. */}
+      {onPage ? <AddonToaster /> : null}
     </div>
   );
 }

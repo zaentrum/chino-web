@@ -199,3 +199,20 @@ input[type="range"].chino-seek::-moz-range-thumb {
     height: 22px;
   }
 }
+
+/* The design system's spinner (components/addons/AddonParts.tsx, Snake): the
+   gap of a still square frame runs round it once in four seconds, and stands
+   still where the person asks for less motion. */
+@keyframes chino-snake {
+  to {
+    stroke-dashoffset: var(--chino-snake-travel);
+  }
+}
+.chino-snake {
+  animation: chino-snake 4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chino-snake {
+    animation: none;
+  }
+}

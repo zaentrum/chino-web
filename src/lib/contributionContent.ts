@@ -53,6 +53,7 @@ export const CONTENT_LIMITS = {
   detailText: 600,
   actionLabel: 24,
   actionAsk: 200,
+  actionToast: 120,
   empty: 120,
   values: 8,
   value: 200,

@@ -24,6 +24,7 @@ import { addonPageRoute } from '../src/lib/addonPages';
 //   &kept=1       the answers recorded after three titles were kept
 //   &state=       loading, unreachable, failed, gone, empty, long or nopicture (recorded-portal.mjs)
 //   &list=        a list recorded as list-<name>: discover-off, after the page discover was switched off
+//   &action=      how an action is answered: slow, refused, too-many, gone, failed, timeout, unreachable, hang, signed-out, signed-out-same or renewal-unreachable
 //   &strict=0     without React's StrictMode, whose effects run twice in development: as a build runs
 //
 // The app's own pages that place them, on a stand-in catalog (standin-catalog.mjs):
@@ -41,6 +42,7 @@ const view = params.get('view') ?? '';
 document.cookie = `harness-state=${encodeURIComponent(params.get('state') ?? '')}; path=/`;
 document.cookie = `harness-kept=${params.get('kept') === '1' ? '1' : '0'}; path=/`;
 document.cookie = `harness-list=${encodeURIComponent(params.get('list') ?? '')}; path=/`;
+document.cookie = `harness-action=${encodeURIComponent(params.get('action') ?? '')}; path=/`;
 
 function first(list: readonly Contribution[], slot: Slot, template: Template): Contribution | null {
   return list.find((c) => c.slot === slot && c.template === template) ?? null;
@@ -77,6 +79,8 @@ const VIEWS: [string, string][] = [
   ['detail', 'a page for one thing'],
 ];
 const STATES = ['', 'loading', 'unreachable', 'failed', 'gone', 'empty', 'long', 'nopicture'];
+/** How an action is answered (recorded-portal.mjs): as recorded, or in another way. */
+const ACTION_STATES = ['', 'slow', 'refused', 'too-many', 'gone', 'failed', 'timeout', 'unreachable', 'hang', 'signed-out', 'signed-out-same', 'renewal-unreachable'];
 
 /** The app's own pages that place what the addons add, with the frame. */
 const PAGES: [string, string][] = [
@@ -87,7 +91,7 @@ const PAGES: [string, string][] = [
   ['/i/demo-coffee-run?', 'a title without a TMDB id: the sample\'s sections take one, and none shows'],
   ['/addon/sample/discover?', 'an addon\'s page with rows of cards, in the frame; the avatar\'s menu has the pages'],
   ['/addon/sample/kept?', 'an addon\'s page with a list'],
-  ['/addon/sample/title?id=3&kind=movie', 'a page for one thing, with the values that opened it'],
+  ['/addon/sample/title?id=3&kind=movie', 'a page for one thing, with the values that opened it, and its action'],
   ['/addon/sample/discover?list=discover-off', 'a page an admin switched off: the list read without it, the app goes back one step'],
   ['/addon/sample/gone?', 'a page the server doesn\'t offer: the app goes back one step'],
 ];
@@ -107,6 +111,15 @@ function Index() {
                 <a key={s} className="hover:text-chino-fg" href={`${href}&kept=1&state=${s}`}>{s}</a>
               ))}
             </p>
+            {href.startsWith('/addon/sample/title') || href.startsWith('/addon/sample/kept?') ? (
+              <p className="mt-1 font-mono text-xs text-chino-muted space-x-3">
+                <span>its actions:</span>
+                {ACTION_STATES.map((a) => (
+                  // A title not kept offers keep; the list, kept, let go, which asks first.
+                  <a key={a} className="hover:text-chino-fg" href={`${href}${href.includes('/kept') ? '&kept=1' : ''}&action=${a}`}>{a || 'as recorded'}</a>
+                ))}
+              </p>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -210,7 +223,7 @@ function Routed() {
 }
 
 /** The words of the harness's own in an address: never a value of a page's. */
-const HARNESS_WORDS = ['kept', 'state', 'list', 'strict'];
+const HARNESS_WORDS = ['kept', 'state', 'list', 'action', 'strict'];
 
 void loadRuntimeConfig().then(() => {
   const cfg = getRuntimeConfig();
