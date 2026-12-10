@@ -21,6 +21,8 @@ export const SETTINGS_WORDS = {
   subtitles: 'subtitles',
   feedback: 'feedback',
   reportBug: 'report a bug',
+  /** What the server's addons add (docs/chino, addons in the apps, 19.10). */
+  addons: 'addons',
   reset: 'reset to defaults',
 } as const;
 

@@ -33,6 +33,7 @@ test("Settings' chrome in the mono face, lowercase: the heading, the sections' t
     subtitles: 'subtitles',
     feedback: 'feedback',
     reportBug: 'report a bug',
+    addons: 'addons',
     reset: 'reset to defaults',
   });
   for (const w of Object.values(SETTINGS_WORDS)) assert.equal(w, w.toLowerCase(), w);

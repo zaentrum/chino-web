@@ -117,6 +117,23 @@ await call('title-failed', 'GET', of('title', '?kind=series&id=3'));
 await call('title-bad-value', 'GET', of('title', '?kind=film&id=3'));
 await call('no-such', 'GET', of('nope'));
 
+// The list after an admin switched every contribution of the sample off: it
+// names none, and settings have no group addons (19.12). Each is switched on
+// again after.
+if (!only || only.has('list-none')) {
+  const { parsed: before } = await ask('GET', `${LIST}?schema=1`);
+  const keys = (before?.contributions ?? []).filter((c) => c.addon === 'sample').map((c) => c.key);
+  for (const key of keys) {
+    const off = await ask('PATCH', `/api/portal/addons/sample/contributions/${key}`, { body: { on: false } });
+    if (!off.res.ok) throw new Error(`switching ${key} off answered ${off.res.status}`);
+  }
+  await call('list-none', 'GET', `${LIST}?schema=1`);
+  for (const key of keys) {
+    const on = await ask('PATCH', `/api/portal/addons/sample/contributions/${key}`, { body: { on: true } });
+    if (!on.res.ok) throw new Error(`switching ${key} on again answered ${on.res.status}`);
+  }
+}
+
 // A page an admin switched off (19.12): the list no longer names it, and its
 // read answers that it is gone. It is switched on again after.
 if (!only || only.has('list-discover-off') || only.has('discover-off')) {

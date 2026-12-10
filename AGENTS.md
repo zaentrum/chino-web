@@ -79,6 +79,8 @@ platform the image serves the app beside chino-api on one origin, as in the refe
   add is read against portal-api's answers as they were recorded (`harness/recorded/`).
 - The image is built on a pull request, not started: the entrypoint's `BASE_PATH` rewrite
   and the nginx block it writes have no test.
+- Settings' group **addons**, what the server's addons add, is looked at in the harness
+  (`/settings`), by hand: its rows are tested, not where it stands among the groups.
 
 ## Before a pull request
 

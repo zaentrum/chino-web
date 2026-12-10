@@ -23,7 +23,9 @@ import { addonPageRoute } from '../src/lib/addonPages';
 //   ?view=detail  a page for one thing (?kind=movie&id=3)
 //   &kept=1       the answers recorded after three titles were kept
 //   &state=       loading, unreachable, failed, gone, empty, long or nopicture (recorded-portal.mjs)
-//   &list=        a list recorded as list-<name>: discover-off, after the page discover was switched off
+//   &list=        a list recorded as list-<name>: discover-off, after the page discover was switched off;
+//                 none, after every contribution of the sample was
+//                 switched off
 //   &action=      how an action is answered: slow, refused, too-many, gone, failed, timeout, unreachable, hang, signed-out, signed-out-same or renewal-unreachable
 //   &strict=0     without React's StrictMode, whose effects run twice in development: as a build runs
 //
@@ -98,6 +100,7 @@ const PAGES: [string, string][] = [
   ['/addon/sample/title?id=3&kind=movie', 'a page for one thing, with the values that opened it, and its action'],
   ['/addon/sample/discover?list=discover-off', 'a page an admin switched off: the list read without it, the app goes back one step'],
   ['/addon/sample/gone?', 'a page the server doesn\'t offer: the app goes back one step'],
+  ['/settings?', 'settings, further down: the group addons, each addon with what it adds; none with list=none'],
 ];
 
 function Index() {
@@ -111,9 +114,14 @@ function Index() {
               <a className="text-chino-accent hover:underline" href={`${href}&kept=1`}>{href.replace(/\?$/, '')}</a> - {what}
             </p>
             <p className="mt-1 font-mono text-xs text-chino-muted space-x-3">
-              {(href.startsWith('/search') ? ['loading', 'failed', 'empty', 'catalog-down'] : ['loading', 'unreachable', 'failed', 'empty', 'gone']).map((s) => (
-                <a key={s} className="hover:text-chino-fg" href={`${href}&kept=1&state=${s}`}>{s}</a>
-              ))}
+              {href.startsWith('/settings') ? (
+                // Settings read the list alone: one with no contribution in it.
+                <a className="hover:text-chino-fg" href={`${href}&list=none`}>none</a>
+              ) : (
+                (href.startsWith('/search') ? ['loading', 'failed', 'empty', 'catalog-down'] : ['loading', 'unreachable', 'failed', 'empty', 'gone']).map((s) => (
+                  <a key={s} className="hover:text-chino-fg" href={`${href}&kept=1&state=${s}`}>{s}</a>
+                ))
+              )}
             </p>
             {href.startsWith('/addon/sample/title') || href.startsWith('/addon/sample/kept?') ? (
               <p className="mt-1 font-mono text-xs text-chino-muted space-x-3">
@@ -189,6 +197,13 @@ function AppPage() {
     return (
       <div className="h-full">
         <ChinoApp initialSearchQuery={params.get('q') ?? ''} />
+      </div>
+    );
+  }
+  if (location.pathname === '/settings') {
+    return (
+      <div className="h-full">
+        <ChinoApp initialSection="settings" />
       </div>
     );
   }

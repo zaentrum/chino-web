@@ -10,7 +10,9 @@
 //                     keep the harness answers sets it, so the page read again
 //                     shows the title kept, and a let go clears it
 //   harness-list=     the list recorded as list-<name>: discover-off, the
-//                     list after an admin switched the page discover off
+//                     list after an admin switched the page discover off;
+//                     none, after every contribution of the sample was
+//                     switched off
 //   harness-state=    loading   no answer, ever
 //                     unreachable  the connection closed, as a server out of reach
 //                     failed    502, the addon didn't answer

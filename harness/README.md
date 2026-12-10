@@ -28,6 +28,7 @@ catalog (`standin-catalog.mjs`, the reference demo's open titles):
 | `/i/demo-sintel` | a movie's page: "More like this", then the sections of the server's addons (19.5.2) |
 | `/i/demo-pioneer-one` | a series' page without "More like this": its episodes, then the sections, last on the page |
 | `/i/demo-coffee-run` | a title the catalog holds no TMDB id for: the sample's sections take one, and none shows |
+| `/settings` | settings, further down: the group **addons**, with the sample by its name and what it adds (19.10); `list=none`, none |
 | `/addon/sample/discover` | an addon's page with rows of cards, in the frame (19.5.3); the avatar's menu lists the pages (19.5.5) |
 | `/addon/sample/kept` | an addon's page with a list |
 | `/addon/sample/title?id=3&kind=movie` | a page for one thing, with the values that opened it (19.5.4), and its action **keep** (19.7) |
@@ -42,7 +43,8 @@ pages as it does of the templates, and `state=catalog-down` a search the
 catalog couldn't answer. On an addon's page a card or a row leads where its
 open says, as in the app: a library title to its page, a page for one thing
 to its page. `list=discover-off` answers the list recorded after the page
-`discover` was switched off. On an addon's page an action is sent as the app
+`discover` was switched off, and `list=none` the list recorded after every
+contribution of the sample was switched off. On an addon's page an action is sent as the app
 sends it, and answered as recorded for its route and its values: a keep taken
 answers the next reads as `kept=1` does, a let go taken as without it.
 `action=` answers it in another way: `slow` (as recorded, three seconds late,
@@ -105,6 +107,7 @@ own posters (MPL-2.0), by `recorded/pictures.json`.
 |---|---|
 | `list.json` | `GET /api/portal/contributions/chino?schema=1`: the sample's six contributions, a group in search, two sections on a title's page, two pages and a page for one thing, with the list's tag |
 | `list-unchanged.json` | the same, asked again with `If-None-Match`: `304` |
+| `list-none.json` | the list after an admin switched every contribution of the sample off: none, and settings have no group **addons**; `record.mjs` switches each on again after |
 | `find-sintel.json`, `find-el.json`, `find-none.json` | the group in search, for "sin", "el" and words it finds nothing for |
 | `find-hero.json` | the group for "hero", which the stand-in catalog's library holds nothing for |
 | `slots-search-empty.json` | `GET /api/portal/slots/search.empty`: the sample's button where a search found nothing, which chino-api passes on |

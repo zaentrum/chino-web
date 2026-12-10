@@ -9,6 +9,8 @@ import { feedbackAvailable } from '../../lib/runtimeConfig';
 import { SUBTITLE_SETTING_TEXT, settingsSubtitleLanguages } from '../../lib/subtitles';
 import { caseOf, couldntLoad, failureReason } from '../../lib/loadFailure';
 import { useWatchlistByKind } from '../../hooks/useWatchlistByKind';
+import { useContributions } from '../../hooks/useContributions';
+import { ADDONS_SENTENCE, addonsGroup, addsText } from '../../lib/serverAdds';
 import { BY_KIND_GROUP, BY_KIND_HINT, BY_KIND_LABEL, BY_KIND_SAVE_FAILED } from '../../lib/watchlistKinds';
 import { AUDIO_SETTING_TEXT, audioOptions, sameChoice, subtitleOptions, type LanguageOptions } from '../../lib/settingsLanguages';
 import { PAGE_HEADING, QUIET_BUTTON, SECTION_HEADING, SETTINGS_HINTS, SETTINGS_WORDS } from '../../lib/chromeWords';
@@ -173,6 +175,8 @@ export function SettingsPage() {
       </Section>
       )}
 
+      <AddonsGroup />
+
       <div className="mt-8 pt-6 border-t border-chino-border-2">
         <button onClick={() => setSettings(DEFAULT_SETTINGS)} className={QUIET_BUTTON}>
           {SETTINGS_WORDS.reset}
@@ -181,6 +185,31 @@ export function SettingsPage() {
 
       {bugDialogOpen && <BugReportDialog onClose={() => setBugDialogOpen(false)} />}
     </div>
+  );
+}
+
+/**
+ * What the server's addons add to the app (docs/chino, addons in the apps,
+ * 19.10, figure 19.21): the group **addons**, after feedback, where **about**
+ * follows (chapter 16), there while the person's list names a contribution.
+ * Each addon by its name, what it adds under it; nothing to press. The list
+ * is the tab's, for its account, as the rest of the app reads it.
+ */
+function AddonsGroup() {
+  const { contributions } = useContributions();
+  const rows = addonsGroup(contributions);
+  if (!rows) return null;
+  return (
+    <Section title={SETTINGS_WORDS.addons} subtitle={ADDONS_SENTENCE}>
+      <ul className="divide-y divide-chino-border-2">
+        {rows.map((row) => (
+          <li key={row.addon} className="p-4">
+            <span className="block text-white font-medium break-words">{row.name}</span>
+            <span className="block text-xs text-chino-muted mt-1 leading-relaxed">{addsText(row.adds)}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 
