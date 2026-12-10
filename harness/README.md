@@ -25,9 +25,14 @@ catalog (`standin-catalog.mjs`, the reference demo's open titles):
 |---|---|
 | `/search?q=el` | search: the library's titles, then the groups of the server's addons (19.5.1) |
 | `/search?q=hero` | search where the library holds nothing: its heading, the groups, then the buttons of `search.empty` |
+| `/i/demo-sintel` | a movie's page: "More like this", then the sections of the server's addons (19.5.2) |
+| `/i/demo-pioneer-one` | a series' page without "More like this": its episodes, then the sections, last on the page |
+| `/i/demo-coffee-run` | a title the catalog holds no TMDB id for: the sample's sections take one, and none shows |
 
-On these pages `state=` plays the states of the groups as it does of the
-templates, and `state=catalog-down` a search the catalog couldn't answer.
+On these pages `state=` plays the states of the groups and the sections as it
+does of the templates, and `state=catalog-down` a search the catalog couldn't
+answer. `strict=0`, on any page, draws it without React's StrictMode,
+whose effects run twice in development, so a page asks as a build does.
 
 `kept=1` answers as portal-api did once three titles were kept. `state=`
 plays the other states: `loading` (no answer, ever), `unreachable` (the
@@ -43,7 +48,8 @@ and kept as the browser's sign-in, as oidc-client-ts keeps it, so the list is
 kept for it.
 `recorded-portal.mjs` answers `/api/config` with `features.extensions`, and
 `/api/portal` from `recorded/`. `standin-catalog.mjs` answers what the app's
-pages ask of chino-api: the search, a title, empty lists of the person's own,
+pages ask of chino-api: the search, a title, its episodes, the titles of its
+kind that share a genre with it, empty lists of the person's own,
 and the buttons of `search.empty` from `recorded/slots-search-empty.json`,
 each address on the portal's origin as its path, as the app and the portal
 share one origin on a platform. With `PORTAL` set, `/api/portal` goes to that
@@ -74,7 +80,8 @@ own posters (MPL-2.0), by `recorded/pictures.json`.
 | `slots-search-empty.json` | `GET /api/portal/slots/search.empty`: the sample's button where a search found nothing, which chino-api passes on |
 | `about-sintel.json`, `about-series.json`, `about-unknown.json` | the section of facts, for a movie, a series, and a title the sample doesn't know (no facts) |
 | `about-no-title.json` | the same for a title the catalog doesn't hold: `404` |
-| `more-sintel.json` | the section of cards |
+| `more-sintel.json`, `more-series.json` | the section of cards, for a movie and a series |
+| `about-no-tmdb.json`, `more-no-tmdb.json` | both sections for a title the catalog holds no TMDB id for: portal-api asks the sample nothing and answers them empty |
 | `discover.json` | the page with rows: two rows, one card with a badge |
 | `kept-empty.json` | the page with a list, nothing kept: no rows, and the addon's sentence |
 | `title-sintel.json`, `title-series.json` | the page for one thing, with the action **keep** |
@@ -92,8 +99,9 @@ own posters (MPL-2.0), by `recorded/pictures.json`.
 portal-api and the sample addon run locally, against a throwaway Postgres;
 portal-api reads a title for a section at a catalog, here any stand-in that
 answers `GET /api/v1/items/{id}` with `{"id", "type", "externalIds": {"tmdb"}}`
-for `demo-sintel` (a movie, TMDB 45745), `demo-pioneer-one` (a series, 33050)
-and `demo-unknown` (a movie the sample doesn't know), and 404 for any other.
+for `demo-sintel` (a movie, TMDB 45745), `demo-pioneer-one` (a series, 33050),
+`demo-coffee-run` (a movie without a TMDB id) and `demo-unknown` (a movie the
+sample doesn't know), and 404 for any other.
 `standin-catalog.mjs`, run by itself, is one (`PORT=8082 node harness/standin-catalog.mjs`).
 Without `OIDC_ISSUER` portal-api checks no sign-in, and every caller is the
 same admin:

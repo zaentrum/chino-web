@@ -103,6 +103,11 @@ await call('about-series', 'GET', of('about', '?title=demo-pioneer-one'));
 await call('about-unknown', 'GET', of('about', '?title=demo-unknown'));
 await call('about-no-title', 'GET', of('about', '?title=demo-nothing'));
 await call('more-sintel', 'GET', of('more', '?title=demo-sintel'));
+await call('more-series', 'GET', of('more', '?title=demo-pioneer-one'));
+// A title without a TMDB id: the sample's sections take one, and portal-api
+// answers them empty without asking the addon (19.3.2).
+await call('about-no-tmdb', 'GET', of('about', '?title=demo-coffee-run'));
+await call('more-no-tmdb', 'GET', of('more', '?title=demo-coffee-run'));
 await call('discover', 'GET', of('discover'));
 await call('kept-empty', 'GET', of('kept'));
 await call('title-sintel', 'GET', of('title', '?kind=movie&id=3'));

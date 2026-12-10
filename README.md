@@ -185,6 +185,23 @@ searches again for them. A card opens nothing yet: where it leads is 19.C11's.
 The harness shows the search page on a stand-in catalog
 (`/search?q=el`, `/search?q=hero`).
 
+A title's page places a section for each contribution to `title.section`,
+three at the most, after "More like this", or last on the page where the
+title has none (19.5.2, `src/lib/titleSections.ts`,
+`components/addons/TitleSections.tsx`): lines of facts, or a row of cards as a
+row of the page. The sections are asked once the page's own parts show, the
+title and "More like this" answered - a read of the row the page stopped to
+ask again is no answer (`src/lib/similarItems.ts`) - and again only for
+another title or another list: a read of the title again, as the catalog
+changes, keeps the page and its sections as they are. They are asked with
+the title's catalog id alone; portal-api
+reads its kind and its TMDB id from the catalog, and answers a section that
+takes an identity the title lacks with nothing, without asking the addon. An
+episode's page is its show's, and so are its sections. A section with nothing
+in it, one that failed and one gone are left out with their heading; nothing
+of an addon joins the row of actions or the player. The harness shows the
+title's page (`/i/demo-sintel`, `/i/demo-pioneer-one`, `/i/demo-coffee-run`).
+
 ## Playback telemetry
 
 The player batches what happens while it plays and posts it to the platform

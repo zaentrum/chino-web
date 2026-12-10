@@ -8,6 +8,7 @@ import type { Contribution, Slot, Template } from '../src/lib/contributions';
 import { AddonContent } from '../src/components/addons/AddonContent';
 import type { ContentAction, ContentOpen, Place } from '../src/lib/contributionContent';
 import { ChinoApp } from '../src/components/chino/ChinoApp';
+import { DetailPage } from '../src/components/DetailPage';
 
 // The harness's page: one template at a time, in the place a slot will put
 // it, as the app draws it - read through the app's own hooks, from the list
@@ -20,10 +21,12 @@ import { ChinoApp } from '../src/components/chino/ChinoApp';
 //   ?view=detail  a page for one thing (?kind=movie&id=3)
 //   &kept=1       the answers recorded after three titles were kept
 //   &state=       loading, unreachable, failed, gone, empty, long or nopicture (recorded-portal.mjs)
+//   &strict=0     without React's StrictMode, whose effects run twice in development: as a build runs
 //
 // The app's own pages that place them, on a stand-in catalog (standin-catalog.mjs):
 //
 //   /search?q=el  the search page, with the groups of the server's addons after the library's results
+//   /i/<id>       a title's page, with the sections of the server's addons after "More like this"
 //
 // What a card or a row opens, and the action a button would run, are the
 // slots' (19.C11, 19.C12): the harness says them at the foot of the page.
@@ -73,6 +76,9 @@ const STATES = ['', 'loading', 'unreachable', 'failed', 'gone', 'empty', 'long',
 const PAGES: [string, string][] = [
   ['/search?q=el', 'search: the library\'s results, then the groups of the addons'],
   ['/search?q=hero', 'search: nothing in the library, then the groups, then the buttons of search.empty'],
+  ['/i/demo-sintel?', 'a movie\'s page: "More like this", then the sections of the addons'],
+  ['/i/demo-pioneer-one?', 'a series\' page without "More like this": its episodes, then the sections, last'],
+  ['/i/demo-coffee-run?', 'a title without a TMDB id: the sample\'s sections take one, and none shows'],
 ];
 
 function Index() {
@@ -83,10 +89,10 @@ function Index() {
         {PAGES.map(([href, what]) => (
           <li key={href}>
             <p className="text-chino-fg">
-              <a className="text-chino-accent hover:underline" href={`${href}&kept=1`}>{href}</a> - {what}
+              <a className="text-chino-accent hover:underline" href={`${href}&kept=1`}>{href.replace(/\?$/, '')}</a> - {what}
             </p>
             <p className="mt-1 font-mono text-xs text-chino-muted space-x-3">
-              {['loading', 'failed', 'empty', 'catalog-down'].map((s) => (
+              {(href.startsWith('/search') ? ['loading', 'failed', 'empty', 'catalog-down'] : ['loading', 'failed', 'empty', 'gone']).map((s) => (
                 <a key={s} className="hover:text-chino-fg" href={`${href}&kept=1&state=${s}`}>{s}</a>
               ))}
             </p>
@@ -158,13 +164,20 @@ function AppPage() {
       </div>
     );
   }
+  const title = location.pathname.match(/^\/i\/([^/]+)\/?$/);
+  if (title) {
+    return (
+      <div className="h-full">
+        <DetailPage itemId={decodeURIComponent(title[1])} />
+      </div>
+    );
+  }
   return <p className="p-4 text-chino-muted">No such page.</p>;
 }
 
 void loadRuntimeConfig().then(() => {
   const cfg = getRuntimeConfig();
   if (cfg) keepStoredSignIn(cfg.oidcIssuer, cfg.oidcClientId.web);
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>{location.pathname === '/' ? <Harness /> : <AppPage />}</StrictMode>,
-  );
+  const page = location.pathname === '/' ? <Harness /> : <AppPage />;
+  createRoot(document.getElementById('root')!).render(params.get('strict') === '0' ? page : <StrictMode>{page}</StrictMode>);
 });

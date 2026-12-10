@@ -58,6 +58,12 @@ export function catalogTitle(t) {
   return { id: t.id, type: t.type, title: t.title, externalIds: t.tmdb ? { tmdb: t.tmdb } : {} };
 }
 
+/** What the stand-in answers portal-api for catalog id `id`; null where it holds no such title. */
+function catalogAnswer(id) {
+  const t = byId(id);
+  return t ? catalogTitle(t) : null;
+}
+
 /** A title as chino-api answers the web: no artwork, so the app draws its stand-in. */
 function item(t) {
   return {
@@ -101,9 +107,9 @@ function seasons(t) {
   ];
 }
 
-/** The titles like `t`: the other titles of the library that share a genre. */
+/** The titles like `t`: the other titles of the library of its kind that share a genre with it. */
 function similar(t) {
-  return TITLES.filter((o) => o.id !== t.id && o.id !== 'demo-unknown' && o.genres.some((g) => t.genres.includes(g))).map(item);
+  return TITLES.filter((o) => o.id !== t.id && o.id !== 'demo-unknown' && o.type === t.type && o.genres.some((g) => t.genres.includes(g))).map(item);
 }
 
 function send(res, status, body) {
@@ -146,8 +152,12 @@ async function answerWeb(url, portal, down) {
   if (m) return [200, { position_sec: 0 }];
   m = /^\/api\/v1\/items\/([^/]+)$/.exec(p);
   if (m) {
-    const t = byId(decodeURIComponent(m[1]));
-    return t ? [200, item(t)] : [404, { error: 'not found' }];
+    const id = decodeURIComponent(m[1]);
+    const t = byId(id);
+    if (t) return [200, item(t)];
+    // An episode, with its show: its page is the show's.
+    const episode = TITLES.flatMap((s) => seasons(s).flatMap((season) => season.episodes)).find((e) => e.id === id);
+    return episode ? [200, episode] : [404, { error: 'not found' }];
   }
   m = /^\/api\/v1\/series\/([^/]+)\/episodes$/.exec(p);
   if (m) {
@@ -181,9 +191,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   http
     .createServer((req, res) => {
       const m = /^\/api\/v1\/items\/([^/?]+)/.exec(req.url ?? '');
-      const t = m ? byId(decodeURIComponent(m[1])) : undefined;
-      if (!t) return send(res, 404, { error: 'not found' });
-      return send(res, 200, catalogTitle(t));
+      const answer = m ? catalogAnswer(decodeURIComponent(m[1])) : null;
+      if (!answer) return send(res, 404, { error: 'not found' });
+      return send(res, 200, answer);
     })
     .listen(port, '127.0.0.1', () => console.log(`catalog stand-in on :${port}`));
 }

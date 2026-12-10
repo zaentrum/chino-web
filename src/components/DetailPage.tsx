@@ -36,6 +36,8 @@ import {
   seriesPlayLabel,
 } from '../lib/titleActions';
 import { MediaRow } from './MediaRow';
+import { TitleSections } from './addons/TitleSections';
+import { sectionTitleId } from '../lib/titleSections';
 import { CouldntLoadPage, StatusPage } from './StatusPage';
 import { CouldntLoad } from './CouldntLoad';
 import { couldntLoad, removedTitle } from '../lib/loadFailure';
@@ -52,7 +54,7 @@ interface DetailPageProps {
  */
 export function DetailPage({ itemId }: DetailPageProps) {
   const auth = useAuth();
-  const { data, loading, status, error, retry } = useItem(itemId);
+  const { data, status, error, retry } = useItem(itemId);
   // Live refresh generation — bumps on catalog changes and on a bfcache
   // Back restore. Wired into the resume-position effect below so the
   // header Resume button refetches alongside the CW-driven row state
@@ -67,7 +69,15 @@ export function DetailPage({ itemId }: DetailPageProps) {
   // "More like this" — up to 12 recommendations scored on shared
   // genre + cast (tracker #115). Hook returns [] when nothing
   // scored above zero; the row below short-circuits in that case.
-  const { items: similar } = useSimilarItems(itemId, 12);
+  const { items: similar, loading: similarLoading } = useSimilarItems(itemId, 12);
+  // The sections of the server's addons stand after "More like this", or
+  // last where the title has none: they are asked once the page's own parts
+  // show, the title and that row answered (docs/chino, addons in the apps,
+  // 19.5.2). Once asked, a later read of the row keeps them.
+  const [partsShownFor, setPartsShownFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!similarLoading) setPartsShownFor(itemId);
+  }, [similarLoading, itemId]);
   // Per-episode resume state for the Episodes accordion. The
   // /series/{id}/episodes payload carries NO per-user progress, so
   // cross-reference the continue-watching feed (it carries
@@ -160,7 +170,10 @@ export function DetailPage({ itemId }: DetailPageProps) {
   if (status === 'not-found') return <StatusPage title={removedTitle('title')} />;
   if (status === 'error' && !data) return <CouldntLoadPage what="this title" thing="title" error={error} onRetry={retry} />;
 
-  if (loading || !data || redirectEpisodeId) {
+  // The spinner until the title is there; a read of it again - the
+  // catalog changed, a new stream token - keeps the page as it is, and the
+  // sections of the server's addons with it (19.5.2), until it is answered.
+  if (!data || redirectEpisodeId) {
     return (
       <div className="min-h-screen bg-chino-bg text-chino-muted flex items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin" aria-label="Loading" />
@@ -203,6 +216,9 @@ export function DetailPage({ itemId }: DetailPageProps) {
   // one online (lib/trailers.ts). A movie's or a series'.
   const trailer = trailerChoice(data);
   const rated = ratingBadge(data);
+  // The title the addons' sections are asked for: this one, or an
+  // episode's show (lib/titleSections.ts).
+  const sectionsFor = partsShownFor === itemId ? sectionTitleId(data, itemId) : null;
 
   return (
     <div className="min-h-screen bg-chino-bg text-white">
@@ -452,8 +468,8 @@ export function DetailPage({ itemId }: DetailPageProps) {
             mount this — the row is for the top-level title only,
             which matches the backend filter (it short-circuits when
             the source is an episode). */}
-        {similar.length > 0 ? (
-          <div className="mt-10">
+        <div className="mt-10 empty:hidden">
+          {similar.length > 0 ? (
             <MediaRow
               title="More like this"
               noLoop
@@ -467,8 +483,15 @@ export function DetailPage({ itemId }: DetailPageProps) {
                 watchedAt: it.watched_at,
               }))}
             />
-          </div>
-        ) : null}
+          ) : null}
+
+          {/* The sections of the server's addons, after "More like this",
+              or last on the page: three at the most, lines of facts or a
+              row of cards, each left out with its heading while it holds
+              nothing (docs/chino, addons in the apps, 19.5.2). Nothing of
+              an addon joins the row of actions above. */}
+          {sectionsFor ? <TitleSections title={sectionsFor} /> : null}
+        </div>
       </div>
     </div>
   );
