@@ -488,3 +488,83 @@ test('19.C7: a read still out when the tab leaves its account, or the browser si
   await t.store.read();
   assert.ok(storedList(t.local, 'anna'));
 });
+
+test("19.C11: what the tab knows of the list: waiting until a read answers, then answered; why where none could be read; an error after keeps it answered", async () => {
+  // Answered with the list, with an unchanged one, or with none.
+  for (const answer of [ok(), { status: 304 }, { status: 404 }] as ListAnswer[]) {
+    const t = setup({ answers: [answer] });
+    assert.equal(t.store.known(), 'waiting', `${answer.status} before`);
+    await t.store.read();
+    assert.equal(t.store.known(), 'answered', `${answer.status} after`);
+  }
+  // A copy kept in the browser shows, but is not yet this tab's answer.
+  {
+    const local = new Local();
+    local.setItem(STORED_PREFIX + 'anna', JSON.stringify({ tag: TAG, list: LIST.body }));
+    const t = setup({ local, answers: [{ status: 502 }] });
+    assert.deepEqual(keys(t.store.state()), SAMPLE);
+    assert.equal(t.store.known(), 'waiting');
+  }
+  // The server out of reach, then answering.
+  {
+    const t = setup({ answers: [new Error('offline'), ok()] });
+    await t.store.read();
+    assert.equal(t.store.known(), 'unreachable');
+    await t.store.read();
+    assert.equal(t.store.known(), 'answered');
+  }
+  // An error before any answer is its case; a list that isn't one is the server's.
+  for (const [answer, known] of [
+    [{ status: 502 }, 'server'],
+    [{ status: 500 }, 'server'],
+    [{ status: 403 }, 'no-access'],
+    [{ status: 429 }, 'busy'],
+    [{ status: 200, tag: '"x"', body: { not: 'a list' } }, 'server'],
+  ] as [ListAnswer, string][]) {
+    const t = setup({ answers: [answer, ok()] });
+    await t.store.read();
+    assert.equal(t.store.known(), known, String(answer.status));
+    await t.store.read();
+    assert.equal(t.store.known(), 'answered', `${answer.status}, then the list`);
+  }
+  // Once answered, an error keeps what shows, and what is known.
+  {
+    const t = setup({ answers: [ok(), { status: 502 }] });
+    await t.store.read();
+    await t.store.read();
+    assert.equal(t.store.known(), 'answered');
+    assert.deepEqual(keys(t.store.state()), SAMPLE);
+  }
+  // Out of reach after an answer: nothing shows until one comes again.
+  {
+    const t = setup({ answers: [ok(), new Error('offline')] });
+    await t.store.read();
+    await t.store.read();
+    assert.equal(t.store.known(), 'unreachable');
+  }
+});
+
+test("19.C11: the list known from another tab of the browser counts; an account that left, a server that offers none, a tab signed out do not", async () => {
+  const t = setup();
+  t.store.heard(STORED_PREFIX + 'anna', JSON.stringify({ tag: TAG, list: LIST.body }));
+  assert.equal(t.store.known(), 'answered');
+  t.store.heard(STORED_PREFIX + 'anna', null);
+  assert.equal(t.store.known(), 'waiting', 'signed out in another tab');
+  await t.store.read();
+  assert.equal(t.store.known(), 'answered');
+  t.store.forget('anna');
+  assert.equal(t.store.known(), 'waiting', 'the account left here');
+  await t.store.read();
+  t.store.heard(null, null);
+  assert.equal(t.store.known(), 'waiting', 'the browser\'s storage cleared');
+  t.setOffered(false);
+  assert.equal(t.store.known(), 'off');
+  t.setOffered(true);
+  t.signIn(null);
+  assert.equal(t.store.known(), 'waiting', 'no account in the tab');
+  // Another account's answer is not this one's.
+  const u = setup();
+  await u.store.read();
+  u.signIn('ben');
+  assert.equal(u.store.known(), 'waiting');
+});

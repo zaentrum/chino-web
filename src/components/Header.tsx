@@ -1,15 +1,18 @@
 import { Search, LogOut, UserCircle } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { useStreamToken } from '../hooks/useStreamToken';
 import { forgetTabAccountData } from '../auth/tabAccount';
 import { forgetWatchlistChoice } from '../hooks/useWatchlistByKind';
-import { forgetContributions } from '../hooks/useContributions';
+import { forgetContributions, useContributions } from '../hooks/useContributions';
 import { FadeImage } from './FadeImage';
 import { Avatar } from './Avatar';
 import { NoticesBell } from './NoticesBell';
+import { SLOT_ICONS } from './ExtensionSlot';
 import { toApp } from '../lib/basepath';
 import { searchIsMissing, searchUrl } from '../lib/search';
+import { addonPagePath, menuItemName, pagesInMenu } from '../lib/addonPages';
+import { MENUS, menuMove } from '../lib/actionMenu';
 
 // Per-suggestion shape from /api/v1/search?q=…. Picks the fields we
 // actually render so we don't carry the whole catalogue payload around.
@@ -35,20 +38,65 @@ export function Header() {
   const [active, setActive] = useState<number>(-1);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   // The account menu under the avatar - "account" (docs/chino, words: not
-  // "profile") and "sign out", in the mono face of a menu's items. Separate
-  // state from the search suggestions popover so the two don't fight each
-  // other.
+  // "profile") and "sign out", in the mono face of a menu's items; between
+  // them, in a group of their own, the pages of the server's addons, four at
+  // the most, while the server offers one (docs/chino, addons in the apps,
+  // 19.5.5): each with its icon of the portal's palette, its title and the
+  // addon's name, quieter, at its end. Separate state from the search
+  // suggestions popover so the two don't fight each other. The menu takes
+  // its keys itself, as an addon's row menu does (lib/actionMenu.ts): the
+  // arrows, Home and End move among its items, Escape closes it back to the
+  // avatar, Tab or the focus going elsewhere closes it; its items are one
+  // stop of Tab.
   const [accountOpen, setAccountOpen] = useState(false);
+  const [accountAt, setAccountAt] = useState(0);
   const accountRef = useRef<HTMLDivElement | null>(null);
+  const accountTrigger = useRef<HTMLButtonElement | null>(null);
+  const accountItems = useRef<(HTMLButtonElement | null)[]>([]);
+  const closeAccount = useCallback(() => setAccountOpen(false), []);
+  const { contributions } = useContributions();
+  const pages = useMemo(() => pagesInMenu(contributions), [contributions]);
 
   useEffect(() => {
     if (!accountOpen) return;
+    MENUS.opened(closeAccount);
     const onClick = (e: MouseEvent) => {
       if (!accountRef.current?.contains(e.target as Node)) setAccountOpen(false);
     };
     window.addEventListener('mousedown', onClick);
-    return () => window.removeEventListener('mousedown', onClick);
-  }, [accountOpen]);
+    return () => {
+      MENUS.closed(closeAccount);
+      window.removeEventListener('mousedown', onClick);
+    };
+  }, [accountOpen, closeAccount]);
+
+  // The item that has the stop of Tab has the focus while the menu is open.
+  useEffect(() => {
+    if (accountOpen) accountItems.current[accountAt]?.focus();
+  }, [accountOpen, accountAt]);
+
+  // account, the pages, sign out: the menu's items in their order.
+  const accountCount = 2 + pages.length;
+  const onAccountKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const move = menuMove(e.key, accountAt, accountCount);
+    if (!move) return;
+    if ('focus' in move) {
+      e.preventDefault();
+      setAccountAt(move.focus);
+      return;
+    }
+    if (move.close === 'back') e.preventDefault();
+    accountTrigger.current?.focus();
+    setAccountOpen(false);
+  };
+  const accountItem = (i: number) => ({
+    ref: (el: HTMLButtonElement | null) => {
+      accountItems.current[i] = el;
+    },
+    role: 'menuitem',
+    tabIndex: i === accountAt ? 0 : -1,
+    onFocus: () => setAccountAt(i),
+  });
 
   // Sync on browser back/forward (the SearchPage reads location.search
   // directly; we mirror it here for the input).
@@ -196,9 +244,21 @@ export function Header() {
 
       <div className="flex items-center gap-4 ml-6">
         <NoticesBell />
-        <div ref={accountRef} className="relative">
+        <div
+          ref={accountRef}
+          className="relative"
+          onBlur={(e) => {
+            // The focus went elsewhere on the page: a click there, or Tab.
+            const to = e.relatedTarget as Node | null;
+            if (accountOpen && to && !accountRef.current?.contains(to)) setAccountOpen(false);
+          }}
+        >
           <button
-            onClick={() => setAccountOpen((v) => !v)}
+            ref={accountTrigger}
+            onClick={() => {
+              setAccountAt(0);
+              setAccountOpen((v) => !v);
+            }}
             className="hover:ring-2 hover:ring-chino-accent/40 transition-shadow"
             title="Account"
             aria-haspopup="menu"
@@ -209,20 +269,48 @@ export function Header() {
           {accountOpen && (
             <div
               role="menu"
-              className="absolute right-0 top-full mt-1 min-w-[180px] bg-chino-surface border border-chino-border rounded-md shadow-2xl py-1 z-50"
+              aria-label="Account"
+              onKeyDown={onAccountKey}
+              className="absolute right-0 top-full mt-1 min-w-[180px] w-max max-w-[calc(100vw-2rem)] bg-chino-surface border border-chino-border rounded-md shadow-2xl py-1 z-50"
             >
               <button
-                role="menuitem"
+                {...accountItem(0)}
                 onClick={() => { setAccountOpen(false); window.location.assign(toApp('/me')); }}
-                className="w-full text-left px-3 py-2 text-sm font-mono text-chino-text hover:bg-chino-surface-2 flex items-center gap-2"
+                className="w-full text-left px-3 py-2 text-sm font-mono text-chino-text hover:bg-chino-surface-2 focus:bg-chino-surface-2 focus:outline-none flex items-center gap-2"
               >
                 <UserCircle className="w-4 h-4" aria-hidden />
                 account
               </button>
+              {pages.length > 0 ? (
+                <>
+                  <div role="separator" className="my-1 border-t border-chino-border" />
+                  {pages.map((c, i) => {
+                    const Icon = SLOT_ICONS[c.icon] ?? SLOT_ICONS.puzzle;
+                    return (
+                      <button
+                        key={`${c.addon}/${c.key}`}
+                        {...accountItem(1 + i)}
+                        aria-label={menuItemName(c)}
+                        onClick={() => { setAccountOpen(false); window.location.assign(toApp(addonPagePath(c.addon, c.key))); }}
+                        className="w-full text-left px-3 py-2 text-sm font-mono text-chino-text hover:bg-chino-surface-2 focus:bg-chino-surface-2 focus:outline-none flex items-center gap-2"
+                      >
+                        <Icon className="w-4 h-4 shrink-0" aria-hidden />
+                        <span className="shrink-0 max-w-[60%] truncate">{c.title}</span>
+                        {/* Its title, then the addon's name (19.13), as
+                            menuItemName says them: the name drawn quieter at
+                            the item's end, and cut first where the menu is
+                            too narrow. */}
+                        <span className="ml-auto pl-6 min-w-[3rem] truncate text-chino-muted">{c.addonTitle}</span>
+                      </button>
+                    );
+                  })}
+                  <div role="separator" className="my-1 border-t border-chino-border" />
+                </>
+              ) : null}
               <button
-                role="menuitem"
+                {...accountItem(1 + pages.length)}
                 onClick={() => { setAccountOpen(false); forgetWatchlistChoice(auth.user?.access_token); forgetContributions(auth.user?.access_token); forgetTabAccountData(); void auth.signoutRedirect(); }}
-                className="w-full text-left px-3 py-2 text-sm font-mono text-chino-text hover:bg-chino-surface-2 flex items-center gap-2"
+                className="w-full text-left px-3 py-2 text-sm font-mono text-chino-text hover:bg-chino-surface-2 focus:bg-chino-surface-2 focus:outline-none flex items-center gap-2"
               >
                 <LogOut className="w-4 h-4" aria-hidden />
                 sign out

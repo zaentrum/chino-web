@@ -157,7 +157,7 @@ const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.i
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 /** A value's name in an open's or an action's with (19.3.2). */
-const VALUE_NAME = /^[a-z][A-Za-z0-9]*$/;
+export const VALUE_NAME = /^[a-z][A-Za-z0-9]*$/;
 
 /** A library title's catalog id, as an open names it: what the app's own
  *  title page takes. */
@@ -169,7 +169,7 @@ const NOT_IN_VALUE = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\
 
 /** A text value an open or an action gives: at most 200 characters, none of
  *  them one that steers the text. */
-function valueText(v: unknown): v is string {
+export function valueText(v: unknown): v is string {
   return typeof v === 'string' && Array.from(v).length <= CONTENT_LIMITS.value && !NOT_IN_VALUE.test(v);
 }
 
@@ -579,6 +579,22 @@ export const NOT_ANSWERED_IN_TIME: ContentRead = Object.freeze({ phase: 'failed'
 export interface Timers {
   setTimeout(run: () => void, ms: number): unknown;
   clearTimeout(timer: unknown): void;
+}
+
+/**
+ * Runs `run` once `ms` have passed - a page's blocks after its first 0.4
+ * seconds - unless the function it returns stopped it first: a page that
+ * went, or is waited for no longer, shows nothing after it.
+ */
+export function blocksAfter(timers: Timers, ms: number, run: () => void): () => void {
+  let open = true;
+  const timer = timers.setTimeout(() => {
+    if (open) run();
+  }, ms);
+  return () => {
+    open = false;
+    timers.clearTimeout(timer);
+  };
 }
 
 /**

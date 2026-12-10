@@ -1,7 +1,10 @@
-import { useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import type { Contribution } from '../../lib/contributions';
-import { cardsShown, type Place } from '../../lib/contributionContent';
+import { cardsShown, type ContentOpen, type Place, type Shown } from '../../lib/contributionContent';
+import { openAddress, reachableOpens } from '../../lib/addonPages';
+import { toApp } from '../../lib/basepath';
 import { useContributionContent } from '../../hooks/useContributionContent';
+import { useContributions } from '../../hooks/useContributions';
 import { AddonBlocks, AddonEmpty, AddonFailed, AddonHeading, type OnAction, type OnOpen } from './AddonParts';
 import { CardsTemplate, DetailTemplate, FactsTemplate, ListTemplate, RowsTemplate } from './AddonTemplates';
 
@@ -11,12 +14,19 @@ import { CardsTemplate, DetailTemplate, FactsTemplate, ListTemplate, RowsTemplat
 // a title's page show nothing until they have something; a page shows
 // nothing for 0.4 seconds, then grey blocks, then its content, "nothing here
 // yet" or "couldn't load this page".
+//
+// In the app a card and a row lead where their open says (`navigates`,
+// 19.C11): a library title to the app's own title page, a page for one thing
+// of the same addon to its page, where the person's list names it; one that
+// leads nowhere opens nothing.
 
 export function AddonContent({
   contribution,
   values = {},
   place,
-  onOpen,
+  navigates = false,
+  inFrame = false,
+  onOpen: onOpenGiven,
   onAction,
   onGone,
   onCount,
@@ -27,6 +37,13 @@ export function AddonContent({
   /** What the place hands over: `words`, `title`, or an open's values. */
   values?: Readonly<Record<string, string>>;
   place: Place;
+  /** A card or a row leads where its open says, in the app (lib/addonPages.ts
+   *  openAddress), and one that leads nowhere opens nothing. */
+  navigates?: boolean;
+  /** A page inside the app's frame, where a phone's bar names it: its
+   *  heading, or the addon's name over a page for one thing, shows from a
+   *  computer's size on. */
+  inFrame?: boolean;
   onOpen?: OnOpen;
   onAction?: OnAction;
   /** The contribution is no longer there for the person: the page goes back
@@ -40,7 +57,22 @@ export function AddonContent({
   /** The cards' width, where the place's posters have another than a row's. */
   cardWidth?: number;
 }) {
-  const { shown, retry } = useContributionContent(contribution, values, place);
+  const { shown: read, retry } = useContributionContent(contribution, values, place);
+  const { contributions } = useContributions();
+  const addon = contribution.addon;
+  const leads = useCallback((open: ContentOpen) => openAddress(open, addon, contributions), [addon, contributions]);
+  // Where it navigates, an open that leads nowhere is taken off its card or
+  // its row, which then opens nothing.
+  const shown: Shown = useMemo(
+    () => (navigates && read.shows === 'content' ? { shows: 'content', content: reachableOpens(read.content, leads) } : read),
+    [navigates, read, leads],
+  );
+  const onOpen: OnOpen | undefined = navigates
+    ? (open) => {
+        const to = leads(open);
+        if (to) window.location.assign(toApp(to));
+      }
+    : onOpenGiven;
   const gone = shown.shows === 'gone';
   useEffect(() => {
     if (gone) onGone?.();
@@ -55,13 +87,17 @@ export function AddonContent({
   const named = { addonTitle: contribution.addonTitle, title: contribution.title };
   // A page of the addon's own is headed by the addon's name and its title in
   // every state; a page for one thing by the addon's name over it.
+  // In the frame a phone's bar names the page in their place.
+  const fromComputer = inFrame ? 'hidden md:block' : '';
   const pageHeading =
     place === 'page' && contribution.template !== 'detail' ? (
-      <AddonHeading addonTitle={named.addonTitle} title={named.title} page level={1} />
+      <div className={fromComputer}>
+        <AddonHeading addonTitle={named.addonTitle} title={named.title} page level={1} />
+      </div>
     ) : null;
   const byline =
     contribution.template === 'detail' && shown.shows !== 'content' && shown.shows !== 'nothing' && shown.shows !== 'gone' ? (
-      <p className="mb-3 font-mono text-[0.8125rem] text-chino-muted">{contribution.addonTitle}</p>
+      <p className={`mb-3 font-mono text-[0.8125rem] text-chino-muted ${fromComputer}`}>{contribution.addonTitle}</p>
     ) : null;
 
   let body: ReactNode = null;
@@ -95,7 +131,9 @@ export function AddonContent({
           body = <ListTemplate items={content.items} onOpen={onOpen} onAction={onAction} />;
           break;
         case 'detail':
-          body = <DetailTemplate addonTitle={contribution.addonTitle} detail={content.detail} onOpen={onOpen} onAction={onAction} />;
+          body = (
+            <DetailTemplate addonTitle={contribution.addonTitle} detail={content.detail} onOpen={onOpen} onAction={onAction} bylineFromComputer={inFrame} />
+          );
           break;
       }
     }

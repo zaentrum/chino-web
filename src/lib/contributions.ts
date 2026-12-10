@@ -37,6 +37,7 @@
 // node --test.
 
 import { slotIconName, type SlotIconName } from './extensions.ts';
+import { failureCase, type FailureCase } from './loadFailure.ts';
 import { subjectOf } from './streamTokenCache.ts';
 
 /** The highest schema of the section the web knows; the list is asked with it. */
@@ -102,7 +103,7 @@ export interface ContributionList {
 }
 
 /** An addon's key: a label of the platform's names. */
-const ADDON_KEY = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+export const ADDON_KEY = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /** A contribution's key (19.3.1), and an action's. */
 export const CONTRIBUTION_KEY = /^[a-z][a-z0-9-]{0,31}$/;
 
@@ -304,6 +305,18 @@ export interface ContributionsState {
 /** What shows where there is nothing to show. */
 export const NO_CONTRIBUTIONS: ContributionsState = Object.freeze({ contributions: Object.freeze([]), readAt: '' });
 
+/**
+ * What the tab knows of the list for its account: `waiting` until a read of
+ * it is answered in this tab, or in another of the browser's; `answered`
+ * once one is with the list, an unchanged one or none, after which an error
+ * keeps what shows; `off` where the server offers no list. Before then, why
+ * it couldn't be read: `unreachable` while the server can't be reached, and
+ * the case of the error a read answered with (loadFailure.ts). A page of an
+ * addon's own that the list doesn't name is gone only once the list is
+ * answered (19.12).
+ */
+export type ListKnown = 'waiting' | 'answered' | 'off' | FailureCase;
+
 export interface ContributionsParts {
   /** The server says `features.extensions`. */
   offered(): boolean;
@@ -328,6 +341,8 @@ export interface ContributionsStore {
   subscribe(listener: () => void): () => void;
   /** Asks for the list again; nothing where the server doesn't offer it. */
   read(): Promise<void>;
+  /** What the tab knows of the list for its account now. */
+  known(): ListKnown;
   /** The account of `subject` left this browser: its list goes, here and kept. */
   forget(subject: string | null): void;
   /** A storage event from another tab of this browser. */
@@ -345,6 +360,10 @@ export function contributionsStore(parts: ContributionsParts): ContributionsStor
   const leftAt = new Map<string, number>();
   // The server didn't answer the last read: nothing shows until one does.
   let unreachable = false;
+  // The subjects whose list was answered in this tab, or heard of from
+  // another of the browser's; and why a read failed before one was.
+  const settled = new Set<string>();
+  const failedAs = new Map<string, FailureCase>();
   const listeners = new Set<() => void>();
   let snapshot: { subject: string | null; list: ContributionList | null; state: ContributionsState } | null = null;
   // The copy last read from the browser, so a render reads it again only
@@ -438,13 +457,18 @@ export function contributionsStore(parts: ContributionsParts): ContributionsStor
       if (lastAsked.get(subject) !== mineAsk || (leftAt.get(subject) ?? 0) >= mineAsk) return;
       if (!parts.mayRead(bearer) || !browserIs(subject)) return;
       unreachable = false;
-      if (answer.status === 200 && 'body' in answer) {
-        const list = contributionListOf(answer.body);
-        if (list) {
-          const kept = { tag: answer.tag, list };
-          answered.set(subject, kept);
-          keepCopy(parts.local, subject, kept);
-        }
+      const list = answer.status === 200 && 'body' in answer ? contributionListOf(answer.body) : null;
+      if (list || answer.status === 304 || answer.status === 404) {
+        settled.add(subject);
+        failedAs.delete(subject);
+      } else if (!settled.has(subject)) {
+        // A body that isn't a list is the server's failure.
+        failedAs.set(subject, failureCase(answer.status === 200 ? 0 : answer.status, 'list'));
+      }
+      if (list && answer.status === 200 && 'tag' in answer) {
+        const kept = { tag: answer.tag, list };
+        answered.set(subject, kept);
+        keepCopy(parts.local, subject, kept);
       } else if (answer.status === 304) {
         // The copy is the list.
         if (copy) answered.set(subject, copy);
@@ -455,9 +479,19 @@ export function contributionsStore(parts: ContributionsParts): ContributionsStor
       }
       changed();
     },
+    known() {
+      if (!parts.offered()) return 'off';
+      const subject = mine()?.subject ?? null;
+      if (!subject) return 'waiting';
+      if (unreachable) return 'unreachable';
+      if (settled.has(subject)) return 'answered';
+      return failedAs.get(subject) ?? 'waiting';
+    },
     forget(subject) {
       if (!subject) return;
       answered.delete(subject);
+      settled.delete(subject);
+      failedAs.delete(subject);
       leftAt.set(subject, ++asks);
       forgetList(parts.local, subject);
       changed();
@@ -466,16 +500,22 @@ export function contributionsStore(parts: ContributionsParts): ContributionsStor
       if (key === null) {
         // Another tab cleared the browser's storage.
         answered.clear();
+        settled.clear();
+        failedAs.clear();
         changed();
         return;
       }
       if (!key.startsWith(STORED_PREFIX)) return;
       const subject = key.slice(STORED_PREFIX.length);
       const copy = parseStored(value);
-      if (copy) answered.set(subject, copy);
-      else {
+      if (copy) {
+        answered.set(subject, copy);
+        settled.add(subject);
+        failedAs.delete(subject);
+      } else {
         // That account left the browser in another tab.
         answered.delete(subject);
+        settled.delete(subject);
         leftAt.set(subject, ++asks);
       }
       changed();

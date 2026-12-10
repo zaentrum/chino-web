@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ChinoSidebar } from './ChinoSidebar';
 import { ChinoMobileNav } from './ChinoMobileNav';
 import { Header } from '../Header';
@@ -10,6 +10,20 @@ import { SearchPage } from '../SearchPage';
 import { ZapSection } from '../sections/ZapSection';
 import { WatchlistSection } from '../sections/WatchlistSection';
 import { toApp, stripBase } from '../../lib/basepath';
+import { ADDON_PAGES } from '../../lib/addonPages';
+
+/** A page inside the frame that is none of the rail's views or the tabs: an
+ *  addon's page (docs/chino, addons in the apps, 19.5.3 and 19.5.4). `bar`
+ *  is what a phone shows in place of its bar while it shows - the back
+ *  arrow and the page's name; the tabs stay. */
+export interface FramePage {
+  bar: ReactNode;
+  body: ReactNode;
+}
+
+/** While a page of the frame shows, no view of the rail or the tabs is
+ *  current, as on a title's page. */
+const NO_VIEW = '';
 
 interface ChinoAppProps {
   /**
@@ -26,12 +40,16 @@ interface ChinoAppProps {
    * 'home'.
    */
   initialSection?: string;
+  /** A page of an addon's, at its own address: shown in the frame until a
+   *  view of the rail or a tab is chosen. */
+  page?: FramePage;
 }
 
-export function ChinoApp({ initialSearchQuery, initialSection }: ChinoAppProps = {}) {
+export function ChinoApp({ initialSearchQuery, initialSection, page }: ChinoAppProps = {}) {
   const [activeSection, setActiveSection] = useState(
-    initialSearchQuery !== undefined ? 'search' : initialSection ?? 'home',
+    page ? NO_VIEW : initialSearchQuery !== undefined ? 'search' : initialSection ?? 'home',
   );
+  const onPage = page && activeSection === NO_VIEW ? page : null;
 
   // Sidebar / mobile-nav navigations always leave the search view —
   // and when they do we strip the /search?q=… off the address bar so a
@@ -52,10 +70,14 @@ export function ChinoApp({ initialSearchQuery, initialSection }: ChinoAppProps =
       window.history.pushState({}, '', toApp('/'));
     } else if (s !== 'search' && path === '/search') {
       window.history.pushState({}, '', toApp('/'));
+    } else if (path.startsWith(ADDON_PAGES)) {
+      // Leaving an addon's page for a view: its address goes with it.
+      window.history.pushState({}, '', toApp('/'));
     }
   };
 
   const renderSection = () => {
+    if (onPage) return onPage.body;
     switch (activeSection) {
       case 'home':
         return <HomeSection onNavigate={changeSection} />;
@@ -81,7 +103,17 @@ export function ChinoApp({ initialSearchQuery, initialSection }: ChinoAppProps =
       <ChinoSidebar activeSection={activeSection} onSectionChange={changeSection} />
 
       <div className="flex-1 flex flex-col overflow-hidden">
-        <Header />
+        {onPage ? (
+          <>
+            {/* A phone shows the page's own bar in place of its bar. */}
+            <div className="hidden md:block">
+              <Header />
+            </div>
+            {onPage.bar}
+          </>
+        ) : (
+          <Header />
+        )}
 
         {/* Below md, the room the phone's bottom bar covers: its 64 px
             and the home indicator's inset under it (index.css). */}

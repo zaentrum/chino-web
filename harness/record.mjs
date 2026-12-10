@@ -116,6 +116,18 @@ await call('title-failed', 'GET', of('title', '?kind=series&id=3'));
 await call('title-bad-value', 'GET', of('title', '?kind=film&id=3'));
 await call('no-such', 'GET', of('nope'));
 
+// A page an admin switched off (19.12): the list no longer names it, and its
+// read answers that it is gone. It is switched on again after.
+if (!only || only.has('list-discover-off') || only.has('discover-off')) {
+  const discover = '/api/portal/addons/sample/contributions/discover';
+  const off = await ask('PATCH', discover, { body: { on: false } });
+  if (!off.res.ok) throw new Error(`switching discover off answered ${off.res.status}`);
+  await call('list-discover-off', 'GET', `${LIST}?schema=1`);
+  await call('discover-off', 'GET', of('discover'));
+  const on = await ask('PATCH', discover, { body: { on: true } });
+  if (!on.res.ok) throw new Error(`switching discover on again answered ${on.res.status}`);
+}
+
 // The buttons of the slot search.empty, which chino-api passes on to the web.
 await call('slots-search-empty', 'GET', '/api/portal/slots/search.empty');
 

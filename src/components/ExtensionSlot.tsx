@@ -31,9 +31,10 @@ interface ExtensionSlotProps {
   vars?: Record<string, string>;
 }
 
-// The portal's icon palette, glyph by glyph (lib/extensions.ts names them).
-// Named imports keep the bundle to these nineteen.
-const SLOT_ICONS: Record<SlotIconName, LucideIcon> = {
+// The portal's icon palette, glyph by glyph (lib/extensions.ts names them):
+// a slot's buttons and the pages in the avatar's menu draw them. Named
+// imports keep the bundle to these nineteen.
+export const SLOT_ICONS: Record<SlotIconName, LucideIcon> = {
   library: Library,
   radar: Radar,
   download: Download,

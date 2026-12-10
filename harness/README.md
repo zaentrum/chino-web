@@ -28,19 +28,28 @@ catalog (`standin-catalog.mjs`, the reference demo's open titles):
 | `/i/demo-sintel` | a movie's page: "More like this", then the sections of the server's addons (19.5.2) |
 | `/i/demo-pioneer-one` | a series' page without "More like this": its episodes, then the sections, last on the page |
 | `/i/demo-coffee-run` | a title the catalog holds no TMDB id for: the sample's sections take one, and none shows |
+| `/addon/sample/discover` | an addon's page with rows of cards, in the frame (19.5.3); the avatar's menu lists the pages (19.5.5) |
+| `/addon/sample/kept` | an addon's page with a list |
+| `/addon/sample/title?id=3&kind=movie` | a page for one thing, with the values that opened it (19.5.4) |
+| `/addon/sample/discover?list=discover-off` | the page an admin switched off: the list is read without it, and the app goes back one step (19.12) |
+| `/addon/sample/gone` | a page the list doesn't name: the app goes back one step |
 
-On these pages `state=` plays the states of the groups and the sections as it
-does of the templates, and `state=catalog-down` a search the catalog couldn't
-answer. `strict=0`, on any page, draws it without React's StrictMode,
-whose effects run twice in development, so a page asks as a build does.
+On these pages `state=` plays the states of the groups, the sections and the
+pages as it does of the templates, and `state=catalog-down` a search the
+catalog couldn't answer. On an addon's page a card or a row leads where its
+open says, as in the app: a library title to its page, a page for one thing
+to its page. `list=discover-off` answers the list recorded after the page
+`discover` was switched off. `strict=0`, on any page, draws it without
+React's StrictMode, whose effects run twice in development, so a page asks as
+a build does.
 
 `kept=1` answers as portal-api did once three titles were kept. `state=`
 plays the other states: `loading` (no answer, ever), `unreachable` (the
 connection closed), `failed` (502, the addon didn't answer), `gone` (404),
 `empty`, `long` (every text as long as its field takes, cut by portal-api with
 "…") and `nopicture` (no picture, one of another host's, and one that isn't
-there). What a card or a row opens and the action a button would run are said
-at the foot of the page: they are the slots' to do. `HARNESS_PORT` moves the
+there). On the views of `/`, what a card or a row opens and the action a
+button would run are said at the foot of the page: they are the slots' to do. `HARNESS_PORT` moves the
 page off its port.
 
 `oidc-stub.tsx` stands in for `react-oidc-context`: one account, signed in,
@@ -88,6 +97,7 @@ own posters (MPL-2.0), by `recorded/pictures.json`.
 | `title-failed.json` | the page for one thing the sample can't answer: `502` |
 | `title-bad-value.json` | a value the page doesn't take: `400` |
 | `no-such.json` | a contribution the person doesn't have: `404` |
+| `list-discover-off.json`, `discover-off.json` | the list after an admin switched the page `discover` off, without it, and the page's read then: `404`; `record.mjs` switches it on again after |
 | `keep-sintel.json`, `keep-tears.json`, `keep-series.json` | the action **keep**, three times: its toast |
 | `keep-bad-value.json`, `keep-refused.json` | the action with a value of the wrong kind (`400`) and one the sample refuses (`409`) |
 | `kept.json` | the list, three titles kept: each with its status, its time and **let go** |

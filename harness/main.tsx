@@ -1,4 +1,4 @@
-import { StrictMode, useState } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../src/index.css';
 import { getRuntimeConfig, loadRuntimeConfig } from '../src/lib/runtimeConfig';
@@ -9,6 +9,8 @@ import { AddonContent } from '../src/components/addons/AddonContent';
 import type { ContentAction, ContentOpen, Place } from '../src/lib/contributionContent';
 import { ChinoApp } from '../src/components/chino/ChinoApp';
 import { DetailPage } from '../src/components/DetailPage';
+import { AddonPageRoute } from '../src/components/addons/AddonPage';
+import { addonPageRoute } from '../src/lib/addonPages';
 
 // The harness's page: one template at a time, in the place a slot will put
 // it, as the app draws it - read through the app's own hooks, from the list
@@ -21,20 +23,24 @@ import { DetailPage } from '../src/components/DetailPage';
 //   ?view=detail  a page for one thing (?kind=movie&id=3)
 //   &kept=1       the answers recorded after three titles were kept
 //   &state=       loading, unreachable, failed, gone, empty, long or nopicture (recorded-portal.mjs)
+//   &list=        a list recorded as list-<name>: discover-off, after the page discover was switched off
 //   &strict=0     without React's StrictMode, whose effects run twice in development: as a build runs
 //
 // The app's own pages that place them, on a stand-in catalog (standin-catalog.mjs):
 //
 //   /search?q=el  the search page, with the groups of the server's addons after the library's results
 //   /i/<id>       a title's page, with the sections of the server's addons after "More like this"
+//   /addon/<addon>/<key>[?values]  an addon's page, or its page for one thing, in the frame
 //
-// What a card or a row opens, and the action a button would run, are the
-// slots' (19.C11, 19.C12): the harness says them at the foot of the page.
+// On the app's pages a card or a row leads where its open says (19.C11). On
+// the templates' own views above, what a card or a row opens, and the action
+// a button would run, are said at the foot of the page.
 
 const params = new URLSearchParams(location.search);
 const view = params.get('view') ?? '';
 document.cookie = `harness-state=${encodeURIComponent(params.get('state') ?? '')}; path=/`;
 document.cookie = `harness-kept=${params.get('kept') === '1' ? '1' : '0'}; path=/`;
+document.cookie = `harness-list=${encodeURIComponent(params.get('list') ?? '')}; path=/`;
 
 function first(list: readonly Contribution[], slot: Slot, template: Template): Contribution | null {
   return list.find((c) => c.slot === slot && c.template === template) ?? null;
@@ -79,6 +85,11 @@ const PAGES: [string, string][] = [
   ['/i/demo-sintel?', 'a movie\'s page: "More like this", then the sections of the addons'],
   ['/i/demo-pioneer-one?', 'a series\' page without "More like this": its episodes, then the sections, last'],
   ['/i/demo-coffee-run?', 'a title without a TMDB id: the sample\'s sections take one, and none shows'],
+  ['/addon/sample/discover?', 'an addon\'s page with rows of cards, in the frame; the avatar\'s menu has the pages'],
+  ['/addon/sample/kept?', 'an addon\'s page with a list'],
+  ['/addon/sample/title?id=3&kind=movie', 'a page for one thing, with the values that opened it'],
+  ['/addon/sample/discover?list=discover-off', 'a page an admin switched off: the list read without it, the app goes back one step'],
+  ['/addon/sample/gone?', 'a page the server doesn\'t offer: the app goes back one step'],
 ];
 
 function Index() {
@@ -92,7 +103,7 @@ function Index() {
               <a className="text-chino-accent hover:underline" href={`${href}&kept=1`}>{href.replace(/\?$/, '')}</a> - {what}
             </p>
             <p className="mt-1 font-mono text-xs text-chino-muted space-x-3">
-              {(href.startsWith('/search') ? ['loading', 'failed', 'empty', 'catalog-down'] : ['loading', 'failed', 'empty', 'gone']).map((s) => (
+              {(href.startsWith('/search') ? ['loading', 'failed', 'empty', 'catalog-down'] : ['loading', 'unreachable', 'failed', 'empty', 'gone']).map((s) => (
                 <a key={s} className="hover:text-chino-fg" href={`${href}&kept=1&state=${s}`}>{s}</a>
               ))}
             </p>
@@ -172,12 +183,38 @@ function AppPage() {
       </div>
     );
   }
+  // An addon's page: the harness's own words taken off its address.
+  const own = new URLSearchParams(location.search);
+  for (const word of HARNESS_WORDS) own.delete(word);
+  const addonPage = addonPageRoute(location.pathname, own.toString());
+  if (addonPage) {
+    return (
+      <div className="h-full">
+        <AddonPageRoute route={addonPage} />
+      </div>
+    );
+  }
   return <p className="p-4 text-chino-muted">No such page.</p>;
 }
+
+/** The app's page at the address, mounted again at each step back or
+ *  forward, as App.tsx does. */
+function Routed() {
+  const [pops, setPops] = useState(0);
+  useEffect(() => {
+    const onPop = () => setPops((n) => n + 1);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  return <AppPage key={pops} />;
+}
+
+/** The words of the harness's own in an address: never a value of a page's. */
+const HARNESS_WORDS = ['kept', 'state', 'list', 'strict'];
 
 void loadRuntimeConfig().then(() => {
   const cfg = getRuntimeConfig();
   if (cfg) keepStoredSignIn(cfg.oidcIssuer, cfg.oidcClientId.web);
-  const page = location.pathname === '/' ? <Harness /> : <AppPage />;
+  const page = location.pathname === '/' ? <Harness /> : <Routed />;
   createRoot(document.getElementById('root')!).render(params.get('strict') === '0' ? page : <StrictMode>{page}</StrictMode>);
 });

@@ -7,6 +7,7 @@ import {
   listHeaders,
   type ContributionsState,
   type ListAnswer,
+  type ListKnown,
 } from '../lib/contributions';
 import { acceptLanguage } from '../lib/people';
 import { subjectOf } from '../lib/streamTokenCache';
@@ -104,6 +105,18 @@ export function useContributionsReading(): void {
  *  once from the copy, and corrected by each answer. */
 export function useContributions(): ContributionsState {
   return useSyncExternalStore(store.subscribe, store.state);
+}
+
+/** What the tab knows of the list now: waiting for its first answer,
+ *  answered, the server out of reach, or no list offered. */
+export function useContributionsKnown(): ListKnown {
+  return useSyncExternalStore(store.subscribe, store.known);
+}
+
+/** Asks for the list again now: a page of an addon's that is gone leaves
+ *  the menu (19.12). */
+export function readContributionsAgain(): void {
+  void store.read();
 }
 
 /** The account of `accessToken` leaves this browser - signed out, or

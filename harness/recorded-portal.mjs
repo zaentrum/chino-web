@@ -5,8 +5,10 @@
 // /api/portal goes to that portal-api instead, and only /api/config is
 // answered here.
 //
-// Two cookies the page sets choose what is answered:
+// Three cookies the page sets choose what is answered:
 //   harness-kept=1    the answers recorded after three titles were kept
+//   harness-list=     the list recorded as list-<name>: discover-off, the
+//                     list after an admin switched the page discover off
 //   harness-state=    loading   no answer, ever
 //                     unreachable  the connection closed, as a server out of reach
 //                     failed    502, the addon didn't answer
@@ -167,7 +169,7 @@ export function recordedPortal({ live }) {
 
         // The list, with its tag.
         if (url === `${LIST}?schema=1`) {
-          const list = answers.find((a) => a.name === 'list');
+          const list = answers.find((a) => a.name === `list-${jar['harness-list']}`) ?? answers.find((a) => a.name === 'list');
           if (req.headers['if-none-match'] === list.headers.etag) return send(res, 304, undefined, { ETag: list.headers.etag });
           return send(res, 200, list.body, { ETag: list.headers.etag });
         }

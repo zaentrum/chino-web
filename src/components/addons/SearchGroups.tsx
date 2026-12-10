@@ -10,8 +10,9 @@ import { AddonContent } from './AddonContent';
 // title - one line of up to 20 cards at the width of the library's posters,
 // scrolling sideways. A group shows when it is answered and holds something;
 // one that waits, holds nothing, failed or wasn't answered within 3 seconds
-// is left out with its heading. What a card opens is the pages' (19.C11):
-// here a card opens nothing.
+// is left out with its heading. A card leads where its open says: a library
+// title to the app's own title page, any other to the addon's page for it
+// (19.5.1, 19.5.4).
 
 /**
  * The groups of the server's addons for `words`, the words of the library's
@@ -69,7 +70,7 @@ function SearchGroup({
   useEffect(() => () => count(key, null), [count, key]);
   return (
     <div className="mt-8 empty:hidden">
-      <AddonContent contribution={contribution} place="group" values={values} level={2} cardWidth={cardWidth} onCount={onCount} />
+      <AddonContent contribution={contribution} place="group" values={values} level={2} cardWidth={cardWidth} onCount={onCount} navigates />
     </div>
   );
 }

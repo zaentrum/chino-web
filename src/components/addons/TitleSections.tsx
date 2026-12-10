@@ -8,8 +8,8 @@ import { AddonContent } from './AddonContent';
 // contribution to `title.section`, three at the most - lines of facts, or a
 // row of cards as a row of the page. A section shows when it is answered and
 // holds something; one that waits, holds nothing or failed is left out with
-// its heading. What a card opens is the pages' (19.C11): here a card opens
-// nothing.
+// its heading. A card leads where its open says: a library title to the
+// app's own title page, any other to the addon's page for it (19.5.4).
 
 /**
  * The sections of the server's addons for the title of catalog id `title`,
@@ -22,7 +22,7 @@ export function TitleSections({ title }: { title: string }) {
   return (
     <>
       {sections.map((c) => (
-        <AddonContent key={`${c.addon}/${c.key} ${title}`} contribution={c} place="section" values={values} level={2} />
+        <AddonContent key={`${c.addon}/${c.key} ${title}`} contribution={c} place="section" values={values} level={2} navigates />
       ))}
     </>
   );

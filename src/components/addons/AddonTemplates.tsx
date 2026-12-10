@@ -210,17 +210,21 @@ export function DetailTemplate({
   onOpen,
   onAction,
   now = Date.now(),
+  bylineFromComputer = false,
 }: {
   addonTitle: string;
   detail: Detail;
   onOpen?: OnOpen;
   onAction?: OnAction;
   now?: number;
+  /** The addon's name over the page from a computer's size on: in the
+   *  app's frame a phone's bar names it. */
+  bylineFromComputer?: boolean;
 }) {
   const facts = detail.facts.map((f) => ({ label: f.label, value: factValue(f, now) }));
   return (
     <article>
-      <p className="mb-3 font-mono text-[0.8125rem] text-chino-muted">{addonTitle}</p>
+      <p className={`mb-3 font-mono text-[0.8125rem] text-chino-muted ${bylineFromComputer ? 'hidden md:block' : ''}`}>{addonTitle}</p>
       <div className="grid grid-cols-[6rem_minmax(0,1fr)] md:grid-cols-[200px_minmax(0,1fr)] md:grid-rows-[auto_1fr] gap-x-4 md:gap-x-8 gap-y-4">
         <div className="md:row-span-2 aspect-[2/3] overflow-hidden">
           <AddonPicture src={detail.picture} title={detail.title} />
