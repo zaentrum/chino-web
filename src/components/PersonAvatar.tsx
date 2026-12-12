@@ -20,9 +20,8 @@ interface PersonAvatarProps {
 
 /**
  * A catalogue person's picture: their portrait when the catalog has one,
- * otherwise a token-coloured box with their initials — the same visual
- * language as the account Avatar's initials fallback, but driven by an
- * arbitrary name string rather than OIDC claims. Shared by the search
+ * otherwise a token-coloured box with their initials. Not an account: the
+ * account's Avatar is the one with a colour of its own. Shared by the search
  * "Cast & crew" section and the Person surface header.
  *
  * The portrait is an <img alt={name}> laid over the initials, so they show

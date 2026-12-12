@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import { useAuth } from 'react-oidc-context';
+import { accountAvatar } from '../lib/accountAvatar';
 
 interface AvatarProps {
   /** Pixel size. Defaults to 36 — matches the Header's icon hit target. */
@@ -9,58 +9,25 @@ interface AvatarProps {
 }
 
 /**
- * Circular user avatar driven by OIDC userinfo claims.
- *   - Prefers the `picture` URL claim (Keycloak emits this when an
- *     account has an uploaded photo or a federated identity that
- *     carries one).
- *   - Falls back to a token-coloured circle with the user's initials
- *     (from `name` / `preferred_username` / `email`).
- *   - On image load error, swaps to the initials fallback so a broken
- *     picture URL never leaves an empty box.
+ * The signed-in account's avatar: a square with its initials in the mono
+ * face, dark on the account's own colour, as in chino's other apps
+ * (lib/accountAvatar.ts). It shows no picture and asks nobody for one: the
+ * sign-in's `picture` claim is left alone (3.C13).
  *
- * Shared by the Header dropdown trigger + the ProfilePage identity
- * card so both surfaces look consistent.
+ * An image to a screen reader, named after the account, so nobody hears its
+ * letters. Shared by the Header dropdown trigger + the ProfilePage identity
+ * card so both surfaces look the same.
  */
 export function Avatar({ size = 36, className = '' }: AvatarProps) {
-  const auth = useAuth();
-  const [imgFailed, setImgFailed] = useState(false);
-
-  const profile = auth.user?.profile;
-  const picture = (profile?.picture as string | undefined) ?? '';
-  const name = (profile?.name as string | undefined)
-    || (profile?.preferred_username as string | undefined)
-    || (profile?.email as string | undefined)
-    || '';
-
-  // Initials: first letter of the first two words, uppercased. Falls
-  // back to '?' so the circle is never empty.
-  const initials = name
-    .split(/[\s._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('') || '?';
-
+  const { name, initials, colour } = accountAvatar(useAuth().user?.profile);
   const dim = { width: `${size}px`, height: `${size}px` };
   const fontSize = `${Math.max(11, Math.round(size * 0.42))}px`;
 
-  if (picture && !imgFailed) {
-    return (
-      <img
-        src={picture}
-        alt={name || 'Account'}
-        style={dim}
-        className={`object-cover bg-chino-surface-2 ${className}`}
-        onError={() => setImgFailed(true)}
-        referrerPolicy="no-referrer"
-      />
-    );
-  }
-
   return (
     <div
-      style={{ ...dim, fontSize }}
-      className={`bg-chino-surface-2 text-chino-accent font-semibold flex items-center justify-center select-none ${className}`}
+      style={{ ...dim, fontSize, backgroundColor: colour }}
+      className={`text-chino-bg font-mono font-semibold flex items-center justify-center select-none ${className}`}
+      role="img"
       aria-label={name || 'Account'}
       title={name || 'Account'}
     >

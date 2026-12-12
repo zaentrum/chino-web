@@ -22,7 +22,7 @@ interface ArtworkPlaceholderProps {
  */
 export function ArtworkPlaceholder({ title = '', className = '', as: Tag = 'div' }: ArtworkPlaceholderProps) {
   // First letter of the first two words, uppercased — mirrors the
-  // PersonAvatar / Avatar initials idiom.
+  // PersonAvatar initials idiom.
   const initials = title
     .split(/[\s._-]+/)
     .filter(Boolean)
