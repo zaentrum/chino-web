@@ -7,6 +7,10 @@ import { useZapAppStartWarm } from '../../hooks/useZapPrefetch';
 import { CouldntLoad } from '../CouldntLoad';
 import { couldntLoad } from '../../lib/loadFailure';
 import { HOME_ROWS } from '../../lib/chromeWords';
+import { HOME_SWITCHED_OFF, homeSwitchedOff, rowShown, type HomeRowId } from '../../lib/homeRows';
+import { openSettingsAt } from '../../lib/settingsTarget';
+import { NothingYetWith } from '../addons/AddonParts';
+import { useHomeRows } from '../../hooks/useHomeRows';
 import { continueLine, nextUpLine, stillPictures } from '../../lib/homeStills';
 
 // cwToCard maps a continue-watching / next-up row to the MediaCard
@@ -60,7 +64,7 @@ interface HomeSectionProps {
   /** Lifted from ChinoApp so each "see all" button can switch the
       active section without going through URL routing (the SPA shell
       manages section selection in component state). */
-  onNavigate?: (section: 'home' | 'movies' | 'series') => void;
+  onNavigate?: (section: 'home' | 'movies' | 'series' | 'settings') => void;
 }
 
 /**
@@ -95,6 +99,10 @@ export function HomeSection({ onNavigate }: HomeSectionProps) {
   // the user's likely highlights even when the catalogue is large.
   const topRated = useItems(undefined, 20, 'movie', { sort: 'rating', ratingMin: 8, unwatched: true });
   const { items: cw, dismiss: dismissCW } = useContinueWatching();
+  // The rows the person switched off in settings are left out as a row with
+  // nothing in it is (docs/chino, home 4.C26); the hero stays.
+  const { hidden } = useHomeRows(true);
+  const shows = (id: HomeRowId) => rowShown(hidden, id);
 
   // A catalog outage: every rail of titles failed and none has anything
   // to show. Home says so, instead of a page with only the rails that
@@ -127,6 +135,32 @@ export function HomeSection({ onNavigate }: HomeSectionProps) {
   // top-rated hasn't resolved yet.
   useZapAppStartWarm(topRatedMovies[0] ?? recentMovies[0]);
 
+  // The hero has gone and every row with titles is switched off: the
+  // empty state, with the way to the switches (docs/chino, home 4.C26).
+  const loaded = !recent.loading && !recentSeries.loading && !topRated.loading && cw !== null;
+  const switchedOff =
+    loaded &&
+    homeSwitchedOff(
+      !!hero,
+      {
+        'continue-watching': cw.filter((it) => !it.up_next).length,
+        'next-up': cw.filter((it) => it.up_next).length,
+        'recently-added-movies': recentMovies.length,
+        'recently-added-shows': recentShows.length,
+        'top-rated': topRatedMovies.length,
+      },
+      hidden,
+    );
+  if (switchedOff) {
+    return (
+      <NothingYetWith
+        title={HOME_SWITCHED_OFF.title}
+        sentence={HOME_SWITCHED_OFF.sentence}
+        action={onNavigate ? { label: HOME_SWITCHED_OFF.action, onPress: () => { openSettingsAt('home'); onNavigate('settings'); } } : undefined}
+      />
+    );
+  }
+
   return (
     <>
       {catalogDown ? (
@@ -153,7 +187,7 @@ export function HomeSection({ onNavigate }: HomeSectionProps) {
               (server stamps `up_next: true`; no progress bar).
           Standard continue-watching home layout. Same MediaCard mapper for
           both rails — only the title + filter predicate differ. */}
-      {cw && cw.some((it) => !it.up_next) ? (
+      {shows('continue-watching') && cw && cw.some((it) => !it.up_next) ? (
         <MediaRow
           title={HOME_ROWS.continueWatching}
           noLoop
@@ -162,7 +196,7 @@ export function HomeSection({ onNavigate }: HomeSectionProps) {
         />
       ) : null}
 
-      {cw && cw.some((it) => it.up_next) ? (
+      {shows('next-up') && cw && cw.some((it) => it.up_next) ? (
         <MediaRow
           title={HOME_ROWS.nextUp}
           noLoop
@@ -171,7 +205,7 @@ export function HomeSection({ onNavigate }: HomeSectionProps) {
         />
       ) : null}
 
-      {recentMovies.length > 0 ? (
+      {shows('recently-added-movies') && recentMovies.length > 0 ? (
         <MediaRow
           title={HOME_ROWS.recentMovies}
           onSeeAll={onNavigate ? () => onNavigate('movies') : undefined}
@@ -188,7 +222,7 @@ export function HomeSection({ onNavigate }: HomeSectionProps) {
         />
       ) : null}
 
-      {recentShows.length > 0 ? (
+      {shows('recently-added-shows') && recentShows.length > 0 ? (
         <MediaRow
           title={HOME_ROWS.recentShows}
           onSeeAll={onNavigate ? () => onNavigate('series') : undefined}
@@ -205,7 +239,7 @@ export function HomeSection({ onNavigate }: HomeSectionProps) {
         />
       ) : null}
 
-      {topRatedMovies.length > 0 ? (
+      {shows('top-rated') && topRatedMovies.length > 0 ? (
         <MediaRow
           title={HOME_ROWS.topRated}
           onSeeAll={onNavigate ? () => onNavigate('movies') : undefined}

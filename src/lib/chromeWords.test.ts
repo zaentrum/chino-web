@@ -284,12 +284,12 @@ test("8.7.1: the dialog of create list - Name, cancel the quiet button, create l
   assert.match(source('addons/AddonActions.tsx'), /<Dialog\s+title=\{question\.title\}/);
 });
 
-test("16.C1: settings' groups in their order - language, binge watching, watchlist, feedback, then the addons - each the design system's card titled with its name", () => {
+test("16.C1: settings' groups in their order - language, binge watching, watchlist, home, feedback, then the addons - each the design system's card titled with its name", () => {
   const page = source('sections/SettingsPage.tsx');
-  const order = [...page.matchAll(/<Group title=\{([\w.]+)\}>/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['SETTINGS_WORDS.language', 'SETTINGS_WORDS.binge', 'BY_KIND_GROUP', 'SETTINGS_WORDS.feedback', 'SETTINGS_WORDS.addons']);
+  const order = [...page.matchAll(/<Group title=\{([\w.]+)\}[^>]*>/g)].map((m) => m[1]);
+  assert.deepEqual(order, ['SETTINGS_WORDS.language', 'SETTINGS_WORDS.binge', 'BY_KIND_GROUP', 'HOME_ROWS_GROUP', 'SETTINGS_WORDS.feedback', 'SETTINGS_WORDS.addons']);
   // A card, its name as the title in its head; no line of a group's own.
-  assert.match(page, /<section className=\{CARD\}>\s*<div className=\{CARD_HEAD\}>\s*<h2 className=\{CARD_TITLE\}>\{title\}<\/h2>/);
+  assert.match(page, /<section className=\{CARD\}>\s*<div className=\{CARD_HEAD\}>\s*<h2 className=\{CARD_TITLE\}[^>]*>\s*\{title\}\s*<\/h2>/);
   assert.doesNotMatch(page, /subtitle=|function Section\(/);
   for (const c of ['font-mono', 'font-semibold', 'text-chino-fg']) assert.ok(classes(CARD_TITLE).includes(c), c);
   for (const c of ['bg-chino-surface', 'border', 'border-chino-border']) assert.ok(classes(CARD).includes(c), c);

@@ -8,6 +8,7 @@ import { WatchedToggle } from './TitleActions';
 import { LoadingState } from './LoadingState';
 import { forgetTabAccountData } from '../auth/tabAccount';
 import { forgetWatchlistChoice } from '../hooks/useWatchlistByKind';
+import { forgetHomeRowsChoice } from '../hooks/useHomeRows';
 import { forgetContributions } from '../hooks/useContributions';
 import { useWatchHistory, type WatchHistoryEntry } from '../hooks/useWatchHistory';
 import { toApp } from '../lib/basepath';
@@ -111,6 +112,7 @@ export function ProfilePage() {
   // of what the server's addons add (hooks/useContributions.ts).
   const signOut = () => {
     forgetWatchlistChoice(auth.user?.access_token);
+    forgetHomeRowsChoice(auth.user?.access_token);
     forgetContributions(auth.user?.access_token);
     forgetTabAccountData();
     void auth.signoutRedirect();

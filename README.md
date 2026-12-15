@@ -118,6 +118,29 @@ and saves only for the account it was loaded for, so one person's choice is
 never shown, kept or sent as another's. Without the feature nothing is read, and lists are drawn
 whole.
 
+## Rows of home
+
+Where `/api/config` says `features.home_rows`, settings have the group **home**,
+after watchlist, with one line under its heading and one switch for each row
+of home: **continue watching**, **next up**, **recently added movies**,
+**recently added shows** and **top rated**, all on at first. The account keeps
+the rows that are switched off as `home_rows_hidden` (the ids
+`continue-watching`, `next-up`, `recently-added-movies`,
+`recently-added-shows`, `top-rated`): `GET /api/v1/me/settings` answers the
+list, and a switch sends only its row, `PATCH` with `{"home_rows_hidden":
+{"add": [...], "remove": [...]}}`, one request at a time and in the order of
+the changes (`src/lib/homeRows.ts`). A switch changes at once and home follows
+without a reload; the server's answer is the saved choice, and after a failed
+save the switches and home go back to it, with "Couldn't save the setting.".
+The choice is read again as settings or home open and as the app comes back to
+the front. Home leaves out a row that is switched off, as it does a row with
+nothing in it; the hero stays, and with the hero gone and every row that has
+titles switched off home says "nothing on home" with **manage home**, which
+opens settings at the group. The browser keeps a copy of the last answer by the
+account's subject (`chino:homeRowsHidden:<subject>`), forgotten at a sign-out
+and once the account is deleted. Without the feature the group is left out and
+every row shows.
+
 ## What the server's addons add
 
 Where `/api/config` says `features.extensions`, the app asks portal-api which

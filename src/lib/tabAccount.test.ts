@@ -239,7 +239,7 @@ test("every sign-in a tab loads is checked; the gate gives way; the player's, th
     assert.match(source, /forgetTabAccountData\(\);\s*void auth\.signoutRedirect\(\);/, file.join('/'));
     // The browser's copy of the account's Separate movies and shows goes too,
     // and its list of what the server's addons add (19.C7).
-    assert.match(source, /forgetWatchlistChoice\(auth\.user\?\.access_token\);\s*forgetContributions\(auth\.user\?\.access_token\);\s*forgetTabAccountData\(\);/, file.join('/'));
+    assert.match(source, /forgetWatchlistChoice\(auth\.user\?\.access_token\);\s*forgetHomeRowsChoice\(auth\.user\?\.access_token\);\s*forgetContributions\(auth\.user\?\.access_token\);\s*forgetTabAccountData\(\);/, file.join('/'));
     assert.doesNotMatch(source, /forgetStreamToken/, file.join('/'));
   }
   // The Zap's events and prewarm, and the bug reports, check too.

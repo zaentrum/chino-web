@@ -32,6 +32,9 @@ export interface RuntimeConfig {
     /** The server keeps an account's Separate movies and shows and answers
      *  a list by kind (docs/chino, watchlist 8.8.1, settings 16.4.7). */
     watchlistKinds: boolean;
+    /** The server keeps the rows of home an account switched off
+     *  (`home_rows_hidden`, docs/chino, settings 16.C28). */
+    homeRows: boolean;
     /** The platform serves what the server's addons add to the apps, at
      *  portal-api's /api/portal/contributions/chino (docs/chino, addons in
      *  the apps 19.4.1): without it the app asks nothing of them. */
@@ -45,11 +48,12 @@ export interface RuntimeConfig {
  * gets the feature hidden rather than offered and then failing.
  */
 export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
-  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; extensions?: unknown } } | null)
+  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown } } | null)
     ?.features;
   return {
     feedback: features?.feedback === true,
     watchlistKinds: features?.watchlist_kinds === true,
+    homeRows: features?.home_rows === true,
     extensions: features?.extensions === true,
   };
 }
@@ -72,6 +76,12 @@ export function feedbackAvailable(): boolean {
  *  kind, so settings may offer it and the watchlist follow it. */
 export function watchlistKindsOffered(): boolean {
   return RUNTIME?.features.watchlistKinds === true;
+}
+
+/** Whether this server keeps the rows of home an account switched off, so
+ *  settings may offer the group home and home follow it. */
+export function homeRowsOffered(): boolean {
+  return RUNTIME?.features.homeRows === true;
 }
 
 /** Whether this server serves what its addons add to the apps, so the app

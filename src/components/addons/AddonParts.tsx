@@ -656,10 +656,30 @@ function StateBlock({
 /** The design system's empty state of the nothing-yet kind with its
  *  sentence: at its usual size, or at its small size in place of a row's
  *  cards (docs/chino, watchlist 8.10). */
-export function NothingYetWith({ title, sentence, small = false }: { title: string; sentence: string; small?: boolean }) {
+export function NothingYetWith({
+  title,
+  sentence,
+  small = false,
+  action,
+}: {
+  title: string;
+  sentence: string;
+  small?: boolean;
+  /** A button under the sentence, which has the focus as the state shows. */
+  action?: { label: string; onPress: () => void };
+}) {
   return (
     <StateBlock kind="empty" title={title} small={small} level={small ? 3 : 2}>
       <p className="mt-2 max-w-[46ch] text-sm text-chino-muted">{sentence}</p>
+      {action ? (
+        <button
+          type="button"
+          onClick={action.onPress}
+          className="mt-5 h-12 px-6 inline-flex items-center justify-center border border-chino-border-2 bg-chino-surface text-chino-fg font-mono font-semibold text-sm hover:bg-chino-surface-2 hover:border-chino-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan"
+        >
+          {action.label}
+        </button>
+      ) : null}
     </StateBlock>
   );
 }

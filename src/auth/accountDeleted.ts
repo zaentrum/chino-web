@@ -8,6 +8,7 @@
 import { watchingForDeletedAccount } from '../lib/deletedAccountWatch';
 import { bearerToken, deletedAccountSignOut } from '../lib/deletedAccountSignOut';
 import { forgetWatchlistChoice } from '../hooks/useWatchlistByKind';
+import { forgetHomeRowsChoice } from '../hooks/useHomeRows';
 import { forgetContributions } from '../hooks/useContributions';
 import { forgetBrowserData } from '../lib/accountData';
 import { toApp } from '../lib/basepath';
@@ -116,6 +117,7 @@ export function signOutDeletedAccount(authorization: string | null): Promise<voi
   // every tab, whoever is signed in by now; and so does its list of what
   // the server's addons add.
   forgetWatchlistChoice(bearerToken(authorization));
+  forgetHomeRowsChoice(bearerToken(authorization));
   forgetContributions(bearerToken(authorization));
   return signOut.signOut(authorization);
 }

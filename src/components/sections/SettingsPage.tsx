@@ -9,6 +9,9 @@ import { feedbackAvailable } from '../../lib/runtimeConfig';
 import { SUBTITLE_SETTING_TEXT, settingsSubtitleLanguages } from '../../lib/subtitles';
 import { caseOf, couldntLoad, failureReason } from '../../lib/loadFailure';
 import { useWatchlistByKind } from '../../hooks/useWatchlistByKind';
+import { takeSettingsTarget } from '../../lib/settingsTarget';
+import { useHomeRows } from '../../hooks/useHomeRows';
+import { HOME_GROUP_LINE, HOME_ROWS_GROUP, HOME_ROW_CHOICES } from '../../lib/homeRows';
 import { useContributions } from '../../hooks/useContributions';
 import { ADDONS_SENTENCE, addonsGroup, addsText } from '../../lib/serverAdds';
 import { BY_KIND_GROUP, BY_KIND_HINT, BY_KIND_LABEL, BY_KIND_SAVE_FAILED } from '../../lib/watchlistKinds';
@@ -64,7 +67,7 @@ function useSubtitleLanguages() {
  * scope for playback ergonomics like binge auto-skip behaviour.
  *
  * Its groups, in their order (docs/chino, settings 16.3, 16.4; 16.C1):
- * language, binge watching, watchlist, feedback, then the server's addons
+ * language, binge watching, watchlist, home, feedback, then the server's addons
  * (19.10); each the design system's card with its name as the title, in
  * two columns from a computer's width on - language alone in the first.
  * On a phone the bar shows the back arrow and "settings" in place of the
@@ -76,6 +79,17 @@ export function SettingsPage() {
   const subtitleLanguages = useSubtitleLanguages();
   // The account's Separate movies and shows, read again as settings open.
   const byKind = useWatchlistByKind(true);
+  // The account's rows of home that are switched off, read again as well.
+  const homeRows = useHomeRows(true);
+  // Opened by manage home on home: the group home is brought into view and
+  // takes the focus (docs/chino, home 4.C26).
+  useEffect(() => {
+    const id = takeSettingsTarget();
+    if (!id) return;
+    const heading = document.getElementById(`settings-group-${id}`);
+    heading?.scrollIntoView({ block: 'start' });
+    heading?.focus({ preventScroll: true });
+  }, []);
   const binge = settings.binge;
 
   const updateBinge = (patch: Partial<typeof binge>) =>
@@ -170,6 +184,31 @@ export function SettingsPage() {
             </Group>
           )}
 
+          {/* The account's, kept by the server (docs/chino, settings 16.C28):
+              a switch for each row of home, all on at first. */}
+          {homeRows.offered && (
+          <Group title={HOME_ROWS_GROUP} id={HOME_ROWS_GROUP} line={HOME_GROUP_LINE}>
+            {HOME_ROW_CHOICES.map((row) => (
+              <Toggle
+                key={row.id}
+                label={row.label}
+                value={!homeRows.hidden.includes(row.id)}
+                busy={homeRows.reading}
+                onChange={(v) => homeRows.press(row.id, v)}
+              />
+            ))}
+            {homeRows.saveFailed ? (
+              <div role="alert" className="flex items-start gap-2 bg-chino-red/10 border border-chino-red/30 px-3 py-2 m-4 text-sm">
+                <AlertTriangle className="w-4 h-4 text-chino-red mt-0.5 shrink-0" aria-hidden="true" />
+                <p>
+                  <span className="text-white font-medium">{BY_KIND_SAVE_FAILED}</span>{' '}
+                  <span className="text-chino-text">{failureReason(caseOf(homeRows.saveFailed, 'list'))}</span>
+                </p>
+              </div>
+            ) : null}
+          </Group>
+          )}
+
           {/* Offered only when this server files reports; otherwise the form would fail. */}
           {feedbackAvailable() && (
             <Group title={SETTINGS_WORDS.feedback}>
@@ -226,12 +265,16 @@ function AddonsGroup() {
 
 /** A group: the design system's card, its name as the title in its head
  *  (16.3.1), its settings one under the other. */
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function Group({ title, id, line, children }: { title: string; id?: string; line?: string; children: React.ReactNode }) {
   return (
     <section className={CARD}>
       <div className={CARD_HEAD}>
-        <h2 className={CARD_TITLE}>{title}</h2>
+        <h2 className={CARD_TITLE} id={id ? `settings-group-${id}` : undefined} tabIndex={id ? -1 : undefined}>
+          {title}
+        </h2>
       </div>
+      {/* One line under the heading for the whole group (16.4.8). */}
+      {line ? <p className="px-4 pt-4 text-xs text-chino-muted leading-relaxed">{line}</p> : null}
       <div className="divide-y divide-chino-border">{children}</div>
     </section>
   );
