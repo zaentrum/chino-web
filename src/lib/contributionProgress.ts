@@ -34,6 +34,8 @@ export const PROGRESS_LIMITS = {
   /** 30 days, in seconds. */
   left: 30 * 24 * 60 * 60,
   episodes: 9_999,
+  /** The failed count of a progress and a row's "more". */
+  counts: 9_999,
 } as const;
 
 export interface Progress {
@@ -71,9 +73,9 @@ function count(v: unknown): number | null {
   return n !== null && Number.isInteger(n) ? n : null;
 }
 
-/** A count of anything: a whole number from 0 on, else null. 0 stays 0. */
+/** A count of anything: a whole number from 0 to 9,999, else null. 0 stays 0. */
 export function wholeCount(v: unknown): number | null {
-  const n = amount(v);
+  const n = amount(v, PROGRESS_LIMITS.counts);
   return n !== null && Number.isInteger(n) ? n : null;
 }
 

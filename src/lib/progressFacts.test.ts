@@ -173,3 +173,20 @@ test('the same recorded answers without the values read as they did (E)', () => 
     assert.deepEqual(progressFacts(item.progress, EN, ago), [], item.title);
   }
 });
+
+// ─── the limit of a count ────────────────────────────────────────────────────
+
+test('failed: 9,999 is kept, 10,000 is left out', () => {
+  const failed = (v: unknown) => progressOf({ share: 10, failed: v })!.failed;
+  assert.equal(failed(9_999), 9_999);
+  assert.equal(failed(10_000), null);
+});
+
+test("a row's more: 9,999 is kept, 10,000 is left out", () => {
+  const more = (v: unknown) => {
+    const c = contentOf({ addon: 'sample', key: 'kept', template: 'list', items: [{ title: 'Example', more: v }] }, KEPT);
+    return c && c.template === 'list' ? c.items[0].more : 'no content';
+  };
+  assert.equal(more(9_999), 9_999);
+  assert.equal(more(10_000), null);
+});
