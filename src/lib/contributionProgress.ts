@@ -129,6 +129,9 @@ export interface ProgressFact {
 /** How long ago a time was, as the app writes it (agoText). */
 export type Ago = (time: string) => string;
 
+/** A fact as a screen reader hears it, a name and a value: "failed: 1". */
+export const factSpoken = (f: Pick<ProgressFact, 'label' | 'value'>): string => `${f.label}: ${f.value}`;
+
 /**
  * The facts a progress holds beside its value line, each its own, label then
  * value: how many failed (0 as 0) and the time since the last report. One
@@ -270,8 +273,9 @@ export function spokenValue(p: Progress, locale: string | undefined, ago?: Ago):
   const amountPart = amountText(p, locale);
   if (amountPart) parts.push(amountPart);
   if (p.text) parts.push(p.text);
-  // Each fact as a name and a value: "failed: 1, last report: 21m".
-  for (const f of progressFacts(p, locale, ago)) parts.push(`${f.label}: ${f.value}`);
+  // Each fact as a name and a value: "failed: 1, last report: 21m". A progress
+  // that draws nothing shows no fact, so it says none.
+  if (drawsSomething(p, locale)) for (const f of progressFacts(p, locale, ago)) parts.push(factSpoken(f));
   return parts.join(', ');
 }
 
@@ -291,6 +295,13 @@ export type ProgressLook =
 export function progressLook(p: Progress): ProgressLook {
   if (p.share !== null) return { bar: true, state: p.state, share: p.share };
   return { bar: false, loader: p.state === 'active' };
+}
+
+/** Whether a progress draws anything: a bar, the loader or a value line. One
+ *  that doesn't shows none of its facts either, and says none. */
+export function drawsSomething(p: Progress, locale: string | undefined): boolean {
+  const look = progressLook(p);
+  return look.bar || look.loader || valueLine(p, locale) !== '';
 }
 
 // ─── reading again ───────────────────────────────────────────────────────────

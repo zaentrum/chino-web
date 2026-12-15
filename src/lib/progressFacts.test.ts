@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { progressFacts, progressOf, spokenProgress, spokenValue, valueLine, type Ago } from './contributionProgress.ts';
+import { drawsSomething, progressFacts, progressOf, spokenProgress, spokenValue, valueLine, type Ago } from './contributionProgress.ts';
 import { agoText, contentOf, type ListItem } from './contributionContent.ts';
 import { contributionListOf, findContribution } from './contributions.ts';
 
@@ -172,6 +172,17 @@ test('the same recorded answers without the values read as they did (E)', () => 
     assert.equal(item.more, null, item.title);
     assert.deepEqual(progressFacts(item.progress, EN, ago), [], item.title);
   }
+});
+
+test('a progress that draws nothing says none of its facts: what is not shown is not read out', () => {
+  const silent = progressOf({ state: 'waiting', left: 120, failed: 4, lastReport: LAST })!;
+  assert.equal(drawsSomething(silent, EN), false);
+  assert.equal(spokenValue(silent, EN, ago), '');
+  assert.equal(spokenProgress('Example', silent, EN, ago), 'Example');
+  // With a text, a share, or on its way, it draws and its facts are spoken.
+  assert.equal(spokenValue(progressOf({ state: 'waiting', text: 'queued', failed: 4 })!, EN, ago), 'queued, failed: 4');
+  assert.equal(spokenValue(progressOf({ state: 'waiting', share: 5, failed: 4 })!, EN, ago), '5%, failed: 4');
+  assert.equal(spokenValue(progressOf({ state: 'active', left: 120, failed: 4 })!, EN, ago), 'failed: 4');
 });
 
 test('lastReport: a zone is needed and the day must exist', () => {

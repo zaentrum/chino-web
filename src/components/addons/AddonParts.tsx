@@ -19,7 +19,7 @@ import {
   type Status,
   type Tone,
 } from '../../lib/contributionContent';
-import { progressFacts, progressLook, spokenValue, valueLine, type Ago, type Progress, type ProgressState } from '../../lib/contributionProgress';
+import { drawsSomething, progressFacts, progressLook, spokenValue, valueLine, type Ago, type Progress, type ProgressState } from '../../lib/contributionProgress';
 
 // The parts an addon's templates are drawn with (docs/chino, addons in the
 // apps, 19.5 and 19.6): the heading that names the addon, chino's own card
@@ -171,10 +171,10 @@ export function AddonProgress({
   /** What the last report's time since is counted from. */
   now?: number;
 }) {
+  if (!drawsSomething(progress, locale)) return null;
   const look = progressLook(progress);
   const line = valueLine(progress, locale);
   const facts = progressFacts(progress, locale, agoOf(now, locale));
-  if (!look.bar && !look.loader && !line) return null;
   return (
     <span aria-hidden className={`flex flex-col gap-2 min-w-0 ${className}`} data-progress={progress.state}>
       {look.bar ? (
