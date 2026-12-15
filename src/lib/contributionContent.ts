@@ -25,7 +25,10 @@
 import { CONTRIBUTIONS_PATH, CONTRIBUTION_KEY, plainText, type Contribution } from './contributions.ts';
 import { failureReason } from './loadFailure.ts';
 import { AGE_AS_DAY_FROM, ageText } from './notices.ts';
-import { progressOf, type Progress } from './contributionProgress.ts';
+import { progressOf, wholeCount, type Progress } from './contributionProgress.ts';
+
+/** The label of the count of how many more asked, on a list's row. */
+export const MORE_LABEL = 'more';
 
 // ─── the limits ──────────────────────────────────────────────────────────────
 
@@ -126,6 +129,9 @@ export interface ListItem {
   title: string;
   line: string;
   note: string;
+  /** How many more people asked, beside the note's names: a whole number, 0
+   *  kept; null where the answer has none (only an admin's has it). */
+  more: number | null;
   picture: string;
   status: Status | null;
   /** RFC 3339; '' for none. */
@@ -362,6 +368,7 @@ function listItemOf(v: unknown, addon: string): ListItem | null {
     title,
     line: plainText(v.line, CONTENT_LIMITS.itemLine),
     note: plainText(v.note, CONTENT_LIMITS.itemNote),
+    more: wholeCount(v.more),
     picture: pictureOf(v.picture, addon),
     status: statusOf(v.status),
     time: timeOf(v.time),

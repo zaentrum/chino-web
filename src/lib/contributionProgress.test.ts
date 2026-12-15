@@ -52,7 +52,7 @@ const keysOf = (items: readonly WithProgress[]) => rowKeys(items as unknown as L
 const things = (c: Content) => thingsOf(c, keysOf);
 
 const EN = 'en';
-const base: Progress = { state: 'active', share: null, done: null, total: null, episodes: null, speed: null, left: null, text: '' };
+const base: Progress = { state: 'active', share: null, done: null, total: null, episodes: null, speed: null, left: null, text: '', failed: null, lastReport: '' };
 const p = (over: Partial<Progress>): Progress => ({ ...base, ...over });
 
 /** A clock moved by hand: timers run when it passes their time, never by waiting. */
