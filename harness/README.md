@@ -38,6 +38,9 @@ catalog (`standin-catalog.mjs`, the reference demo's open titles):
 | `/addon/sample/kept?progress=play` | the list, all eight titles kept, each on its way in a state of its own (19.C21): it reads itself again every 5 seconds, each read answered by the next recording, then every 30 once only what waits and what failed is left |
 | `/addon/sample/title?id=3&kind=movie&progress=play` | a page for one thing on its way: the bar moves, then the title is ready and the page reads no more |
 | `/addon/sample/title?id=1&kind=movie&progress=start` | `id=1` a share not known (the small loader), `id=2` stalled (grey, every 30 seconds), `id=4` failed (red, read no more), `kind=series&id=8` a show partly there |
+| `/addon/sample/kept?progress=facts-admin` | four requests as an admin's answer had them: a series on its way with a failed count, a film whose client stopped reporting with its last report, a series with a failed count of 0, a request with no progress; each row's names and how many more asked |
+| `/addon/sample/kept?progress=facts-person` | the same four as a person's answer had them: no names, no "more" |
+| `/addon/sample/title?id=11&kind=movie&progress=facts-admin` | the film that stopped reporting; `id=12&kind=series` the series with a part failed |
 | `/addon/sample/discover?list=discover-off` | the page an admin switched off: the list is read without it, and the app goes back one step (19.12) |
 | `/addon/sample/gone` | a page the list doesn't name: the app goes back one step |
 | `/search?q=sin` | the bell in the header, as on each of these pages: the person's notices (19.5.6). Two open the sample's page for one thing, under **open page**; one about a library title names it too, and opens the title; one has a link, one leads nowhere |
@@ -141,6 +144,7 @@ own posters (MPL-2.0), by `recorded/pictures.json`.
 | `let-go-sintel.json`, `let-go-tears.json`, `let-go-series.json` | the action **let go**, three times: its toast |
 | `kept-progress.json`, `kept-progress-moving.json`, `kept-progress-sintel-ready.json`, `kept-progress-waiting.json` | the list with all eight titles kept, recorded with zaentrum/sample-addon#11 and zaentrum/zaentrum-portal#45 (19.C21): 5 seconds on - Sintel's share known, Big Buck Bunny's not, Elephants Dream stalled, Tears of Steel failed, Pioneer One partly there, the others kept - then 20 seconds on, once Sintel was ready (195), and once only what waits and what failed was left (375) |
 | `title-progress-sintel.json`, `-sintel-moving`, `-sintel-ready`, `-bunny`, `-dream`, `-tears`, `-series` | the page for one thing of each of them, 5 seconds on; Sintel's also 20 and 195 seconds on |
+| `facts-admin-list.json`, `facts-person-list.json`, `facts-all-title-no-report.json`, `facts-all-title-some-failed.json` | written by hand, in the shape portal-api passes on (invented titles and names): a list of four requests as an admin's and as a person's answer has them, and the page for one thing of the first two; not recorded by `record.mjs` |
 | `let-go-too-many.json` | an action past ten in a minute: `429`, with `Retry-After` |
 
 ## Recording them again

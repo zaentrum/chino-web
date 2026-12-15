@@ -29,6 +29,10 @@
 //                     once only what waits and what failed was left - and
 //                     then the last again; start, moving, sintel-ready or
 //                     waiting answers that one alone
+//                     facts-admin, facts-person   the list as an admin's and
+//                     as a person's answer was, with the failed count, the
+//                     last report and "more"; with either, a title's page
+//                     (kind=movie&id=11, kind=series&id=12) as recorded
 //   harness-action=   how an action is answered, else as recorded for its
 //                     route and its values:
 //                     slow       as recorded, 3 seconds late
@@ -301,9 +305,18 @@ export function recordedPortal({ live }) {
         if (state === 'failed') return send(res, 502, { code: 'addon_failed' });
         if (state === 'gone') return send(res, 404, { code: 'no_such_contribution' });
 
-        const progress = jar['harness-progress'] ? progressAnswer(answers, url, jar['harness-progress']) : null;
+        // A request's failed count, last report and "more", as an admin's
+        // list and a person's list were answered; a page for one thing as
+        // any caller's.
+        const role = /^facts-(admin|person)$/.exec(jar['harness-progress'] || '')?.[1];
+        if (role) {
+          const found = answers.filter((a) => a.name.startsWith('facts-') && a.request.method === 'GET' && same(a.request.path, url) && a.status === 200);
+          const facts = found.find((a) => a.name.startsWith(`facts-${role}-`)) ?? found.find((a) => a.name.startsWith('facts-all-'));
+          if (facts) return send(res, 200, facts.body);
+        }
+        const progress = jar['harness-progress'] && !role ? progressAnswer(answers, url, jar['harness-progress']) : null;
         if (progress) return send(res, 200, progress.body);
-        const recordedFor = answers.filter((a) => !/-progress(-|$)/.test(a.name) && a.request.method === 'GET' && same(a.request.path, url) && a.status === 200);
+        const recordedFor = answers.filter((a) => !a.name.startsWith('facts-') && !/-progress(-|$)/.test(a.name) && a.request.method === 'GET' && same(a.request.path, url) && a.status === 200);
         let answer = recordedFor.find((a) => afterKeeping(a.name) === kept) ?? recordedFor[0];
         // Words the sample found nothing for, as it answers them.
         if (!answer && url.startsWith(`${LIST}/sample/find?`)) answer = answers.find((a) => a.name === 'find-none');
