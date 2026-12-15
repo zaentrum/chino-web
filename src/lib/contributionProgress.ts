@@ -79,10 +79,14 @@ export function wholeCount(v: unknown): number | null {
   return n !== null && Number.isInteger(n) ? n : null;
 }
 
-/** A time as RFC 3339 gives it, else ''. */
+/** A time as RFC 3339 gives it - date, time and a zone (Z or an offset), on a day that exists - else ''. */
 function timeOf(v: unknown): string {
-  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(v)) return '';
-  return Number.isNaN(Date.parse(v)) ? '' : v;
+  if (typeof v !== 'string') return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.exec(v);
+  if (!m || Number.isNaN(Date.parse(v))) return '';
+  // Date.parse rolls a day that doesn't exist ("02-30") over to the next month.
+  const day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return day.getUTCMonth() === Number(m[2]) - 1 && day.getUTCDate() === Number(m[3]) ? v : '';
 }
 
 /**

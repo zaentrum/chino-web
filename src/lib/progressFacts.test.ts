@@ -174,6 +174,16 @@ test('the same recorded answers without the values read as they did (E)', () => 
   }
 });
 
+test('lastReport: a zone is needed and the day must exist', () => {
+  const last = (v: unknown) => progressOf({ share: 10, lastReport: v })!.lastReport;
+  assert.equal(last('2026-12-15T13:38'), '');
+  assert.equal(last('2026-12-15T13:38:52'), '');
+  assert.equal(last('2026-02-30T10:00:00Z'), '');
+  assert.equal(last('2026-12-01T10:00:00Z'), '2026-12-01T10:00:00Z');
+  assert.equal(last('2026-12-01T10:00:00+01:00'), '2026-12-01T10:00:00+01:00');
+  assert.equal(last('2026-12-01T10:00:00.250Z'), '2026-12-01T10:00:00.250Z');
+});
+
 // ─── the limit of a count ────────────────────────────────────────────────────
 
 test('failed: 9,999 is kept, 10,000 is left out', () => {
