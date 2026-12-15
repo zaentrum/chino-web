@@ -1,9 +1,9 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ROW_HEADING } from '../MediaRow';
-import { MORE_LABEL, agoText, dayText, type Card, type CardRow, type Detail, type Fact, type ListItem } from '../../lib/contributionContent';
+import { agoText, dayText, type Card, type CardRow, type Detail, type Fact, type ListItem } from '../../lib/contributionContent';
 import { rowKeys } from '../../lib/contributionActions';
 import { cardPlaces, type CardPlaces } from '../../lib/addonCards';
-import { focusOnRead } from '../../lib/contributionProgress';
+import { focusOnRead, moreFact } from '../../lib/contributionProgress';
 import {
   AddonActionButton,
   AddonActionMenu,
@@ -131,6 +131,7 @@ function ListRow({ item, rowKey, onOpen, onAction, busy, now }: { item: ListItem
     </time>
   ) : null;
   const status = item.status ? <AddonStatus status={item.status} /> : null;
+  const more = moreFact(item.more, personsLocale());
   const body = (
     <>
       <span className="block shrink-0 w-10 h-[3.75rem] md:w-12 md:h-[4.5rem] overflow-hidden">
@@ -159,7 +160,7 @@ function ListRow({ item, rowKey, onOpen, onAction, busy, now }: { item: ListItem
               </span>
             ) : null}
             <span className="shrink-0 font-mono text-xs">
-              <AddonFact id={`${id}-more`} label={MORE_LABEL} value={new Intl.NumberFormat(personsLocale()).format(item.more)} />
+              {more ? <AddonFact id={`${id}-more`} label={more.label} value={more.value} /> : null}
             </span>
           </span>
         )}

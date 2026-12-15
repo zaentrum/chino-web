@@ -27,9 +27,6 @@ import { failureReason } from './loadFailure.ts';
 import { AGE_AS_DAY_FROM, ageText } from './notices.ts';
 import { progressOf, wholeCount, type Progress } from './contributionProgress.ts';
 
-/** The label of the count of how many more asked, on a list's row. */
-export const MORE_LABEL = 'more';
-
 // ─── the limits ──────────────────────────────────────────────────────────────
 
 /** The limits of a content's values, as schema 1 sets them (19.3.5) and

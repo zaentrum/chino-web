@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { drawsSomething, progressFacts, progressOf, spokenProgress, spokenValue, valueLine, type Ago } from './contributionProgress.ts';
+import { drawsSomething, factSpoken, moreFact, progressFacts, progressOf, spokenProgress, spokenValue, valueLine, type Ago } from './contributionProgress.ts';
 import { agoText, contentOf, type ListItem } from './contributionContent.ts';
 import { contributionListOf, findContribution } from './contributions.ts';
 
@@ -183,6 +183,16 @@ test('a progress that draws nothing says none of its facts: what is not shown is
   assert.equal(spokenValue(progressOf({ state: 'waiting', text: 'queued', failed: 4 })!, EN, ago), 'queued, failed: 4');
   assert.equal(spokenValue(progressOf({ state: 'waiting', share: 5, failed: 4 })!, EN, ago), '5%, failed: 4');
   assert.equal(spokenValue(progressOf({ state: 'active', left: 120, failed: 4 })!, EN, ago), 'failed: 4');
+});
+
+test("a row's more as a fact: label and value text; 0 kept; absent gives none; spoken as \"more: 3\"", () => {
+  assert.deepEqual(moreFact(3, EN), { label: 'more', value: '3' });
+  assert.deepEqual(moreFact(0, EN), { label: 'more', value: '0' });
+  assert.deepEqual(moreFact(9_999, EN), { label: 'more', value: '9,999' });
+  assert.equal(moreFact(null, EN), null);
+  assert.deepEqual(moreFact(3, 'not a locale!'), { label: 'more', value: '3' });
+  assert.equal(factSpoken(moreFact(3, EN)!), 'more: 3');
+  assert.equal(factSpoken({ label: 'failed', value: '1' }), 'failed: 1');
 });
 
 test('lastReport: a zone is needed and the day must exist', () => {

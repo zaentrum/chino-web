@@ -19,7 +19,7 @@ import {
   type Status,
   type Tone,
 } from '../../lib/contributionContent';
-import { drawsSomething, progressFacts, progressLook, spokenValue, valueLine, type Ago, type Progress, type ProgressState } from '../../lib/contributionProgress';
+import { drawsSomething, factSpoken, progressFacts, progressLook, spokenValue, valueLine, type Ago, type Progress, type ProgressState } from '../../lib/contributionProgress';
 
 // The parts an addon's templates are drawn with (docs/chino, addons in the
 // apps, 19.5 and 19.6): the heading that names the addon, chino's own card
@@ -210,10 +210,9 @@ export function AddonProgress({
  *  progress it stands in what a screen reader doesn't read (the control says
  *  it); with `id` it is read, as a name and a value: "more: 3". */
 export function AddonFact({ label, value, time, id }: { label: string; value: string; time?: string; id?: string }) {
-  return (
-    <span id={id} className="inline-flex items-baseline gap-1.5 min-w-0 max-w-full">
+  const shown = (
+    <span aria-hidden={id ? true : undefined} className="inline-flex items-baseline gap-1.5 min-w-0 max-w-full">
       <span className="text-chino-dim whitespace-nowrap">{label}</span>
-      {id ? <span className="sr-only">: </span> : null}
       {time ? (
         <time dateTime={time} className="text-chino-fg whitespace-nowrap">
           {value}
@@ -221,6 +220,14 @@ export function AddonFact({ label, value, time, id }: { label: string; value: st
       ) : (
         <span className="text-chino-fg break-words min-w-0">{value}</span>
       )}
+    </span>
+  );
+  if (!id) return shown;
+  // Read as one text, "more: 3", not as the flex items it is drawn in.
+  return (
+    <span id={id} className="inline-flex min-w-0 max-w-full">
+      {shown}
+      <span className="sr-only">{factSpoken({ label, value })}</span>
     </span>
   );
 }

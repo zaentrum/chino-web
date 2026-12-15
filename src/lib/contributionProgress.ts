@@ -132,6 +132,14 @@ export type Ago = (time: string) => string;
 /** A fact as a screen reader hears it, a name and a value: "failed: 1". */
 export const factSpoken = (f: Pick<ProgressFact, 'label' | 'value'>): string => `${f.label}: ${f.value}`;
 
+/** The label of the count of how many more asked, on a list's row. */
+export const MORE_LABEL = 'more';
+
+/** A list row's "more" as a fact, label and value text (0 as 0); null where the row has none. */
+export function moreFact(more: number | null, locale: string | undefined): ProgressFact | null {
+  return typeof more === 'number' ? { label: MORE_LABEL, value: numbers(locale, {}).format(more) } : null;
+}
+
 /**
  * The facts a progress holds beside its value line, each its own, label then
  * value: how many failed (0 as 0) and the time since the last report. One
