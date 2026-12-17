@@ -16,9 +16,10 @@
 import type { AvatarClaims } from './accountAvatar.ts';
 import { menuMove } from './actionMenu.ts';
 
-/** The menu's words (2.8): account · settings · sign out. */
+/** The menu's words (2.8, 16.9): account · watch history · settings · sign out. */
 export const USER_MENU_WORDS = {
   account: 'account',
+  history: 'watch history',
   settings: 'settings',
   signOut: 'sign out',
 } as const;
@@ -44,14 +45,15 @@ export function avatarButton(name: string, open: boolean) {
  *  index into the pages the menu shows. */
 export type UserMenuItem =
   | { kind: 'account' }
+  | { kind: 'history' }
   | { kind: 'settings' }
   | { kind: 'page'; page: number }
   | { kind: 'signOut' };
 
-/** The menu's items in their groups, in their order: account and settings;
+/** The menu's items in their groups, in their order: account, watch history and settings;
  *  the pages, where there are any; sign out. A group has a rule above it. */
 export function userMenuGroups(pages: number): UserMenuItem[][] {
-  const groups: UserMenuItem[][] = [[{ kind: 'account' }, { kind: 'settings' }]];
+  const groups: UserMenuItem[][] = [[{ kind: 'account' }, { kind: 'history' }, { kind: 'settings' }]];
   if (pages > 0) groups.push(Array.from({ length: pages }, (_, page) => ({ kind: 'page' as const, page })));
   groups.push([{ kind: 'signOut' }]);
   return groups;

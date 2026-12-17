@@ -48,8 +48,8 @@ test('"account", not "profile": nothing a viewer reads says Profile', () => {
   assert.deepEqual(found, []);
 });
 
-test("the header's account menu says account, settings and sign out", () => {
-  assert.deepEqual(Object.values(USER_MENU_WORDS), ['account', 'settings', 'sign out']);
+test("the header's account menu says account, watch history, settings and sign out", () => {
+  assert.deepEqual(Object.values(USER_MENU_WORDS), ['account', 'watch history', 'settings', 'sign out']);
 });
 
 test('"shows", as the grid says: the nav\'s tab, the search box, its suggestions and a show\'s page never say Series', () => {

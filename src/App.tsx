@@ -7,6 +7,8 @@ import { ExtraPlayerPage, PlayerPage } from './components/PlayerPage';
 import { DetailPage } from './components/DetailPage';
 import { PersonPage } from './components/PersonPage';
 import { ProfilePage } from './components/ProfilePage';
+import { WatchHistoryRoute } from './components/WatchHistoryPage';
+import { isHistoryPath } from './lib/historyMonths';
 import { InstallHint } from './components/InstallHint';
 import { UpdateAvailable } from './components/UpdateAvailable';
 import { AddonPageRoute } from './components/addons/AddonPage';
@@ -21,6 +23,7 @@ import { browserNoticesHistory } from './lib/noticesScreen';
 //   /i/:id         movie / show detail page
 //   /person/:id    person / filmography surface
 //   /search?q=…    search results
+//   /me/history    the watch history, a page in the shell (16.C29)
 //   /movies /shows /watchlist /zap /settings  a view, in the shell (2.C6)
 //   /addon/:addon/:key?…  an addon's page, or its page for one thing with the values that opened it, in the shell
 //   *              the ChinoApp shell (home / movies / shows / etc.)
@@ -40,6 +43,8 @@ function pickRoute(path: string, search: string) {
   if (personM) return <PersonPage personId={decodeURIComponent(personM[1])} />;
 
   if (path === '/me' || path === '/me/') return <ProfilePage />;
+  // The watch history, a page of its own in the shell, opened from the avatar's menu.
+  if (isHistoryPath(path)) return <WatchHistoryRoute />;
 
   // A view's own address (2.C6, lib/viewAddress.ts): movies, shows,
   // watchlist, zap and settings inside the shell, so a reload, a link or

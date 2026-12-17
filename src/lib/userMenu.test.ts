@@ -20,14 +20,14 @@ const rem = (look: string, prefix: string) => {
   return m ? Number(m.match(/([\d.]+)rem/)?.[1]) : NaN;
 };
 
-test('2.C1: the menu says account, settings and sign out, in the words of 2.8', () => {
-  assert.deepEqual(USER_MENU_WORDS, { account: 'account', settings: 'settings', signOut: 'sign out' });
+test('2.C1, 16.C29: the menu says account, watch history, settings and sign out, in the words of 2.8 and 16.9', () => {
+  assert.deepEqual(USER_MENU_WORDS, { account: 'account', history: 'watch history', settings: 'settings', signOut: 'sign out' });
 });
 
-test('2.C1: account and settings, then the pages in a group of their own, then sign out apart under a rule', () => {
-  assert.deepEqual(userMenuGroups(0), [[{ kind: 'account' }, { kind: 'settings' }], [{ kind: 'signOut' }]]);
+test('2.C1, 16.C29: account, watch history and settings, then the pages in a group of their own, then sign out apart under a rule', () => {
+  assert.deepEqual(userMenuGroups(0), [[{ kind: 'account' }, { kind: 'history' }, { kind: 'settings' }], [{ kind: 'signOut' }]]);
   assert.deepEqual(userMenuGroups(2), [
-    [{ kind: 'account' }, { kind: 'settings' }],
+    [{ kind: 'account' }, { kind: 'history' }, { kind: 'settings' }],
     [{ kind: 'page', page: 0 }, { kind: 'page', page: 1 }],
     [{ kind: 'signOut' }],
   ]);
@@ -53,14 +53,14 @@ test('2.C1: the avatar opens the menu on its first item, and a second press clos
 });
 
 test('2.C1: the arrow keys go round all its items, settings among them; Home and End to the ends', () => {
-  // account, settings, two pages, sign out.
+  // account, watch history, settings, two pages, sign out.
   const n = userMenuGroups(2).flat().length;
-  assert.equal(n, 5);
+  assert.equal(n, 6);
   assert.deepEqual(userMenuKey('ArrowDown', 0, n), { focus: 1 });
-  assert.deepEqual(userMenuKey('ArrowDown', 4, n), { focus: 0 });
-  assert.deepEqual(userMenuKey('ArrowUp', 0, n), { focus: 4 });
+  assert.deepEqual(userMenuKey('ArrowDown', 5, n), { focus: 0 });
+  assert.deepEqual(userMenuKey('ArrowUp', 0, n), { focus: 5 });
   assert.deepEqual(userMenuKey('Home', 3, n), { focus: 0 });
-  assert.deepEqual(userMenuKey('End', 0, n), { focus: 4 });
+  assert.deepEqual(userMenuKey('End', 0, n), { focus: 5 });
   // Letters and Enter are the items' own.
   assert.equal(userMenuKey('a', 0, n), null);
   assert.equal(userMenuKey('Enter', 0, n), null);

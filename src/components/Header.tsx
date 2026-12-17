@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, Search, LogOut, Settings, User } from 'lucide-react';
+import { ArrowLeft, ChevronRight, History, Search, LogOut, Settings, User } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { useStreamToken } from '../hooks/useStreamToken';
@@ -11,6 +11,7 @@ import { Avatar } from './Avatar';
 import { NoticesBell } from './NoticesBell';
 import { SLOT_ICONS } from './ExtensionSlot';
 import { stripBase, toApp } from '../lib/basepath';
+import { HISTORY_PATH } from '../lib/historyMonths';
 import { searchIsMissing, searchUrl } from '../lib/search';
 import { addonPagePath, menuItemName, pagesInMenu } from '../lib/addonPages';
 import { MENUS } from '../lib/actionMenu';
@@ -317,6 +318,13 @@ export function Header({ onSettings, onHome, view }: HeaderProps = {}) {
           <button key="account" type="button" {...accountItem(i)} onClick={() => go('/me')} className={USER_MENU_LOOK.item}>
             <User className={USER_MENU_LOOK.icon} aria-hidden />
             {USER_MENU_WORDS.account}
+          </button>
+        );
+      case 'history':
+        return (
+          <button key="history" type="button" {...accountItem(i)} onClick={() => go(HISTORY_PATH)} className={USER_MENU_LOOK.item}>
+            <History className={USER_MENU_LOOK.icon} aria-hidden />
+            {USER_MENU_WORDS.history}
           </button>
         );
       case 'settings':
