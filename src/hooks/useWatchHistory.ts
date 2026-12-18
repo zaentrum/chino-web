@@ -11,6 +11,9 @@ import {
   monthItems,
   monthsFailed,
   monthsLoaded,
+  monthsToRefresh,
+  refreshOffsets,
+  softLoaded,
   monthsPath,
   nextOffset,
   pageFailed,
@@ -26,6 +29,8 @@ import {
 /** One viewing, as chino-api lists it: the catalogue item and when it was
  *  finished. */
 export interface WatchHistoryEntry extends KatalogItem {
+  // This viewing's own id (16.C31): what a change of day or a delete names.
+  viewing_id?: number;
   // RFC3339 stamp of the viewing, in the offset of the zone the page sent
   // ("2026-11-05T21:30:00+01:00"): its date is the day shown. A title watched
   // again is listed again, once for each viewing, so `id` is not unique here.
@@ -109,6 +114,36 @@ export function useWatchHistoryByMonth(kind: HistoryKind, openFor: (months: Mont
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, view, openFor]);
 
+  // A soft reload (16.C31): reads the months with their counts and the open
+  // months' viewings again and puts them in together - no skeleton, nothing
+  // collapsed. A failure leaves the page as it is.
+  const latest = useRef({ view, openFor });
+  latest.current = { view, openFor };
+  const reload = useCallback(async () => {
+    const gen = generation.current;
+    const headers = { Authorization: `Bearer ${token}` };
+    try {
+      const months = ((await okOrThrow(await fetch(monthsPath(kind, zone), { headers })).json()).months ?? []) as MonthCount[];
+      const { view: v, openFor: open } = latest.current;
+      const refreshed: Record<string, WatchHistoryEntry[]> = {};
+      await Promise.all(
+        monthsToRefresh(v, open(months)).map(async (month) => {
+          const items: WatchHistoryEntry[] = [];
+          for (const offset of refreshOffsets(v.rows[month]?.items.length ?? 0, HISTORY_PAGE)) {
+            const page = ((await okOrThrow(await fetch(monthItemsPath(kind, zone, month, HISTORY_PAGE, offset), { headers })).json()).items ?? []) as WatchHistoryEntry[];
+            items.push(...page);
+            if (page.length < HISTORY_PAGE) break;
+          }
+          refreshed[month] = items;
+        }),
+      );
+      setState((s) => softLoaded(s, key, gen, months, refreshed));
+    } catch {
+      /* the page stays as it was */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, zone, key, token]);
+
   const retryMonthAgain = useCallback((month: string) => setState((s) => retryMonth(s, month)), []);
   const retryAll = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -137,5 +172,9 @@ export function useWatchHistoryByMonth(kind: HistoryKind, openFor: (months: Mont
     failure: (month: string) => view.rows[month]?.failed ?? null,
     retryMonth: retryMonthAgain,
     retry: retryAll,
+    /** Reads it again without starting over (16.C31). */
+    reload,
+    /** The months as this start first got them: what the expansion is kept for. */
+    base: view.base ?? view.months,
   };
 }

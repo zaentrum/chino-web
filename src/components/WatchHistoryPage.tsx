@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
+import { Dialog } from './Dialog';
+import { MarkDayDialog } from './MarkDayDialog';
+import { BUTTON_LOOK } from './addons/AddonParts';
+import { BUTTON_LG_MD } from '../lib/chromeWords';
+import { ROW_IDLE, actionsShown, VIEWING_WORDS, changeViewingDay, deleteViewing, rowAfter, type RowState } from '../lib/viewingChange';
 import { ScreenBar } from './chino/ScreenBar';
 import { ChinoApp } from './chino/ChinoApp';
 import { CouldntLoad } from './CouldntLoad';
@@ -27,6 +32,7 @@ import {
   type MonthCount,
   type StoredExpansion,
 } from '../lib/historyMonths';
+import { dayOf } from '../lib/markDay';
 import { toApp } from '../lib/basepath';
 import { episodeCode } from '../lib/episodeFiles';
 import { LOADING_NAME } from '../lib/playerStatus';
@@ -73,15 +79,17 @@ function WatchHistoryBody() {
   // start (another choice, a retry of the months) opens as by default.
   const [stored, setStored] = useState<StoredExpansion | null>(null);
   // What is open is worked out in one place, for the hook and for the page.
-  const openFor = useCallback((months: MonthCount[]) => expansionFor(months, stored, current).open, [stored, current]);
+  const base = useRef<MonthCount[] | null>(null);
+  const openFor = useCallback((months: MonthCount[]) => expansionFor(months, stored, current, base.current).open, [stored, current]);
   const history = useWatchHistoryByMonth(kind, openFor);
+  base.current = history.base;
   const allMonths = history.months;
-  const shown = useMemo(() => (allMonths ? expansionFor(allMonths, stored, current) : null), [allMonths, stored, current]);
+  const shown = useMemo(() => (allMonths ? expansionFor(allMonths, stored, current, history.base) : null), [allMonths, stored, current, history.base]);
   const expansion = shown?.expansion ?? null;
   const wanted = useMemo(() => shown?.open ?? [], [shown]);
 
   const change = (next: Expansion) => {
-    if (allMonths) setStored({ for: allMonths, expansion: next });
+    if (allMonths) setStored({ for: history.base ?? allMonths, expansion: next });
   };
 
   const years = useMemo(() => (allMonths ? yearGroups(allMonths) : []), [allMonths]);
@@ -182,9 +190,10 @@ function WatchHistoryBody() {
                                 {rows.length > 0 ? (
                                   <ul className="bg-chino-surface border-x border-b border-chino-border-2 divide-y divide-chino-border-2">
                                     {rows.map((it, i) => (
-                                      <li key={`${it.id}|${it.watched_at ?? ''}|${i}`}>
+                                      <li key={it.viewing_id ?? `${it.id}|${it.watched_at ?? ''}|${i}`}>
                                         <HistoryRow
                                           entry={it}
+                                          onChanged={history.reload}
                                           seriesTitle={it.parent_id ? seriesTitles[it.parent_id] : undefined}
                                         />
                                       </li>
@@ -241,7 +250,31 @@ function HistorySkeleton({ rows = 3 }: { rows?: number }) {
  * for episodes, 2:3 poster otherwise), the title with its year (an episode:
  * the show, then code and name). The whole entry opens the title page.
  */
-function HistoryRow({ entry, seriesTitle }: { entry: WatchHistoryEntry; seriesTitle?: string }) {
+const dayOfToday = () => dayOf(new Date(), viewerZone());
+
+function HistoryRow({ entry, seriesTitle, onChanged }: { entry: WatchHistoryEntry; seriesTitle?: string; onChanged: () => void }) {
+  const auth = useAuth();
+  const [row, setRow] = useState<RowState>(ROW_IDLE);
+  const [asking, setAsking] = useState<'day' | 'delete' | null>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
+  const viewingId = entry.viewing_id;
+  const token = auth.user?.access_token ?? '';
+
+  // Sends the change; a later day stays under the day control, anything else
+  // closes the question and either reloads the history or says why not.
+  const run = async (action: 'change' | 'delete', send: () => ReturnType<typeof deleteViewing>) => {
+    setRow({ busy: true, failure: null });
+    const outcome = await send();
+    if (outcome === 'future') {
+      setRow(ROW_IDLE);
+      return outcome;
+    }
+    const next = rowAfter(action, outcome);
+    setRow(next.row);
+    if (next.reload) onChanged();
+    return outcome;
+  };
+
   const isEpisode = entry.type === 'episode';
   const epLabel = !isEpisode
     ? ''
@@ -254,10 +287,18 @@ function HistoryRow({ entry, seriesTitle }: { entry: WatchHistoryEntry; seriesTi
   const day = dayOfMonth(entry.watched_at);
   const thumb = isEpisode ? entry.backdrop_url || entry.poster_url : entry.poster_url || entry.backdrop_url;
 
+  const open = (which: 'day' | 'delete') => (e: { currentTarget: HTMLElement }) => {
+    returnTo.current = e.currentTarget;
+    setAsking(which);
+  };
+  const actionLook = `shrink-0 w-11 h-11 flex items-center justify-center text-chino-muted hover:text-chino-fg disabled:opacity-50 ${ACTION_FOCUS}`;
+
   return (
+    <div>
+    <div className="flex items-center hover:bg-chino-surface-2 transition-colors">
     <a
       href={toApp(`/i/${encodeURIComponent(entry.id)}`)}
-      className="flex items-center gap-3 px-3 py-2 hover:bg-chino-surface-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chino-cyan"
+      className="flex-1 min-w-0 flex items-center gap-3 px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chino-cyan"
     >
       <div className="shrink-0 w-11 h-11 flex items-center justify-center border border-chino-border-2 text-lg tabular-nums text-chino-fg">
         {day !== null ? day : null}
@@ -295,6 +336,77 @@ function HistoryRow({ entry, seriesTitle }: { entry: WatchHistoryEntry; seriesTi
         ) : null}
       </div>
     </a>
+    {actionsShown(viewingId) ? (
+      <>
+        <button
+          type="button"
+          aria-label={VIEWING_WORDS.changeDay}
+          title={VIEWING_WORDS.changeDay}
+          disabled={row.busy}
+          aria-busy={row.busy || undefined}
+          onClick={open('day')}
+          className={actionLook}
+        >
+          <CalendarDays className="w-5 h-5" aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label={VIEWING_WORDS.delete}
+          title={VIEWING_WORDS.delete}
+          disabled={row.busy}
+          aria-busy={row.busy || undefined}
+          onClick={open('delete')}
+          className={`${actionLook} mr-1`}
+        >
+          <Trash2 className="w-5 h-5" aria-hidden />
+        </button>
+      </>
+    ) : null}
+    </div>
+    {row.failure ? (
+      <p role="alert" className="m-0 px-3 pb-2 text-sm text-chino-fg">
+        {row.failure}
+      </p>
+    ) : null}
+    {asking === 'day' && viewingId !== undefined ? (
+      <MarkDayDialog
+        confirmLabel={VIEWING_WORDS.changeDay}
+        returnTo={returnTo.current}
+        onClose={() => setAsking(null)}
+        mark={async (day) => {
+          if (!day) day = dayOfToday();
+          const outcome = await run('change', () => changeViewingDay(fetch, token, viewingId, day, viewerZone()));
+          return outcome === 'future' ? 'future' : 'marked';
+        }}
+      />
+    ) : null}
+    {asking === 'delete' && viewingId !== undefined ? (
+      <Dialog
+        title={VIEWING_WORDS.question}
+        returnTo={returnTo.current}
+        onCancel={() => setAsking(null)}
+        footer={
+          <>
+            <button type="button" onClick={() => setAsking(null)} className={`${BUTTON_LG_MD} ${BUTTON_LOOK.quiet}`}>
+              {VIEWING_WORDS.cancel}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAsking(null);
+                void run('delete', () => deleteViewing(fetch, token, viewingId));
+              }}
+              className={`${BUTTON_LG_MD} ${BUTTON_LOOK.danger}`}
+            >
+              {VIEWING_WORDS.delete}
+            </button>
+          </>
+        }
+      >
+        <p className="m-0 text-[0.9375rem] text-chino-text">{VIEWING_WORDS.hint}</p>
+      </Dialog>
+    ) : null}
+    </div>
   );
 }
 

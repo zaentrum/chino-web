@@ -105,3 +105,9 @@ export function markedAfter(wasMarked: boolean, outcome: MarkOutcome): boolean {
 export function askClosed(watched: boolean): { sent: false; watched: boolean } {
   return { sent: false, watched };
 }
+
+/** The confirming button of the day question: a first mark says "mark as
+ *  watched"; a viewing's change of day (16.C31) names its own words. */
+export function confirmLabel(label?: string): string {
+  return label ?? MARK_DAY_WORDS.mark;
+}

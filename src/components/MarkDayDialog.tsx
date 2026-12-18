@@ -3,7 +3,7 @@ import { AlertTriangle } from 'lucide-react';
 import { Dialog } from './Dialog';
 import { BUTTON_LOOK } from './addons/AddonParts';
 import { BUTTON_LG_MD } from '../lib/chromeWords';
-import { MARK_DAY_WORDS, dayOf, isFuture, validDay, viewerZone, type MarkOutcome } from '../lib/markDay';
+import { MARK_DAY_WORDS, confirmLabel, dayOf, isFuture, validDay, viewerZone, type MarkOutcome } from '../lib/markDay';
 
 /**
  * Marking as watched asks for a day (docs/chino, 16.C30): the design
@@ -16,11 +16,14 @@ export function MarkDayDialog({
   mark,
   returnTo,
   onClose,
+  confirmLabel: label,
 }: {
   /** Marks the item: no day is Today. Answers whether the server took the day. */
   mark: (day: string | null) => Promise<MarkOutcome>;
   returnTo: HTMLElement | null;
   onClose: () => void;
+  /** The confirming button's words; a viewing's change of day (16.C31) says "change day". */
+  confirmLabel?: string;
 }) {
   const [choice, setChoice] = useState<'today' | 'day'>('today');
   const [typed, setTyped] = useState('');
@@ -67,7 +70,7 @@ export function MarkDayDialog({
             aria-busy={busy || undefined}
             className={`${BUTTON_LG_MD} ${BUTTON_LOOK.primary} disabled:opacity-50`}
           >
-            {MARK_DAY_WORDS.mark}
+            {confirmLabel(label)}
           </button>
         </>
       }

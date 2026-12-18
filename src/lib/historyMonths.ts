@@ -158,8 +158,11 @@ export function expansionFor(
   months: MonthCount[],
   stored: StoredExpansion | null,
   current: string,
+  base: MonthCount[] | null = null,
 ): { expansion: Expansion; open: string[] } {
-  const expansion = stored && stored.for === months ? stored.expansion : defaultExpansion(months, current);
+  // `base` is the months of the start the page is in: a soft reload (16.C31)
+  // gives a new list of months with the same base, and keeps what was stored.
+  const expansion = stored && stored.for === (base ?? months) ? stored.expansion : defaultExpansion(months, current);
   return { expansion, open: visibleMonths(months, expansion) };
 }
 
@@ -190,6 +193,9 @@ export interface HistoryState<T> {
   generation: number;
   /** The months newest first, or null until chino-api has answered. */
   months: MonthCount[] | null;
+  /** The months as the start of the page first got them: a soft reload
+   *  changes `months` and leaves this, so the expansion is kept. */
+  base?: MonthCount[] | null;
   /** Why the months couldn't load. */
   error: Error | null;
   rows: Record<string, MonthRows<T>>;
@@ -208,7 +214,38 @@ const rowsOf = <T>(s: HistoryState<T>, month: string): MonthRows<T> =>
   s.rows[month] ?? { items: [], loading: false, failed: null, complete: false };
 
 export function monthsLoaded<T>(s: HistoryState<T>, key: string, generation: number, months: MonthCount[]): HistoryState<T> {
-  return mine(s, key, generation) ? { ...s, months, error: null } : s;
+  return mine(s, key, generation) ? { ...s, months, base: months, error: null } : s;
+}
+
+/** The pages to read again for a month that holds `loaded` entries: as many
+ *  as it has taken, at least one. */
+export function refreshOffsets(loaded: number, pageSize: number): number[] {
+  return Array.from({ length: Math.max(1, Math.ceil(loaded / pageSize)) }, (_, i) => i * pageSize);
+}
+
+/** The months to read again with their viewings: the open ones that hold entries. */
+export function monthsToRefresh<T>(s: HistoryState<T>, open: string[]): string[] {
+  return open.filter((m) => (s.rows[m]?.items.length ?? 0) > 0);
+}
+
+/** A soft reload (16.C31) came back: the months with their counts and the
+ *  viewings of the months read again, put in at once - no skeleton, the
+ *  months' expansion untouched. A month that has gone is dropped; one not
+ *  read again is asked for afresh when it is opened. */
+export function softLoaded<T>(
+  s: HistoryState<T>,
+  key: string,
+  generation: number,
+  months: MonthCount[],
+  refreshed: Record<string, T[]>,
+): HistoryState<T> {
+  if (!mine(s, key, generation)) return s;
+  const rows: Record<string, MonthRows<T>> = {};
+  for (const { month } of months) {
+    const items = refreshed[month];
+    if (items) rows[month] = { items, loading: false, failed: null, complete: false };
+  }
+  return { ...s, months, base: s.base ?? s.months, error: null, rows };
 }
 
 export function monthsFailed<T>(s: HistoryState<T>, key: string, generation: number, error: Error): HistoryState<T> {
