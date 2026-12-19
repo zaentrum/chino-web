@@ -3,11 +3,12 @@ import { ROW_HEADING } from '../MediaRow';
 import { agoText, dayText, type Card, type CardRow, type Detail, type Fact, type ListItem } from '../../lib/contributionContent';
 import { rowKeys } from '../../lib/contributionActions';
 import { cardPlaces, type CardPlaces } from '../../lib/addonCards';
-import { focusOnRead } from '../../lib/contributionProgress';
+import { focusOnRead, moreFact } from '../../lib/contributionProgress';
 import {
   AddonActionButton,
   AddonActionMenu,
   AddonCardLine,
+  AddonFact,
   AddonHeading,
   AddonPicture,
   AddonProgress,
@@ -130,6 +131,7 @@ function ListRow({ item, rowKey, onOpen, onAction, busy, now }: { item: ListItem
     </time>
   ) : null;
   const status = item.status ? <AddonStatus status={item.status} /> : null;
+  const more = moreFact(item.more, personsLocale());
   const body = (
     <>
       <span className="block shrink-0 w-10 h-[3.75rem] md:w-12 md:h-[4.5rem] overflow-hidden">
@@ -144,18 +146,31 @@ function ListRow({ item, rowKey, onOpen, onAction, busy, now }: { item: ListItem
             {item.line}
           </span>
         ) : null}
-        {item.note ? (
-          <span id={`${id}-note`} className="block mt-1 text-[0.8125rem] text-chino-muted line-clamp-2 md:line-clamp-1">
-            {item.note}
+        {item.more === null ? (
+          item.note ? (
+            <span id={`${id}-note`} className="block mt-1 text-[0.8125rem] text-chino-muted line-clamp-2 md:line-clamp-1">
+              {item.note}
+            </span>
+          ) : null
+        ) : (
+          <span className="flex items-baseline gap-x-4 mt-1 min-w-0">
+            {item.note ? (
+              <span id={`${id}-note`} className="min-w-0 text-[0.8125rem] text-chino-muted line-clamp-2 md:line-clamp-1">
+                {item.note}
+              </span>
+            ) : null}
+            <span className="shrink-0 font-mono text-xs">
+              {more ? <AddonFact id={`${id}-more`} label={more.label} value={more.value} /> : null}
+            </span>
           </span>
-        ) : null}
+        )}
         {status || when ? (
           <span className="flex md:hidden items-center gap-3 mt-2 min-w-0">
             {status}
             {when}
           </span>
         ) : null}
-        {item.progress ? <AddonProgress progress={item.progress} locale={personsLocale()} className="mt-3 md:mt-2 md:max-w-[26rem]" /> : null}
+        {item.progress ? <AddonProgress progress={item.progress} locale={personsLocale()} className="mt-3 md:mt-2 md:max-w-[26rem]" now={now} /> : null}
       </span>
       {status || when ? (
         <span id={`${id}-state`} className="hidden md:flex items-center gap-6 shrink-0 max-w-[40%]">
@@ -169,7 +184,7 @@ function ListRow({ item, rowKey, onOpen, onAction, busy, now }: { item: ListItem
   const look = 'flex-1 min-w-0 flex items-start md:items-center gap-4 py-3 min-h-16 md:min-h-14 text-left';
   // The status and the time once, from their computer's place, at any size.
   const described =
-    [item.line ? `${id}-line` : '', item.note ? `${id}-note` : '', status || when ? `${id}-state` : ''].filter(Boolean).join(' ') || undefined;
+    [item.line ? `${id}-line` : '', item.note ? `${id}-note` : '', item.more !== null ? `${id}-more` : '', status || when ? `${id}-state` : ''].filter(Boolean).join(' ') || undefined;
   return (
     <li data-row={rowKey} className="flex items-start md:items-center gap-1 border-b border-chino-border">
       {open && onOpen ? (
@@ -192,7 +207,7 @@ function ListRow({ item, rowKey, onOpen, onAction, busy, now }: { item: ListItem
       ) : (
         <span className="w-12 shrink-0" aria-hidden />
       )}
-      {item.progress ? <ProgressControl progress={item.progress} labelledBy={`${id}-title`} locale={personsLocale()} /> : null}
+      {item.progress ? <ProgressControl progress={item.progress} labelledBy={`${id}-title`} locale={personsLocale()} now={now} /> : null}
     </li>
   );
 }
@@ -338,8 +353,8 @@ export function DetailTemplate({
           ) : null}
           {detail.progress ? (
             <div className="mt-4 max-w-3xl">
-              <ProgressControl progress={detail.progress} labelledBy={titleId} locale={personsLocale()} />
-              <AddonProgress progress={detail.progress} locale={personsLocale()} />
+              <ProgressControl progress={detail.progress} labelledBy={titleId} locale={personsLocale()} now={now} />
+              <AddonProgress progress={detail.progress} locale={personsLocale()} now={now} />
             </div>
           ) : null}
           {detail.actions.length > 0 ? (

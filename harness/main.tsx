@@ -30,6 +30,8 @@ import { browserNoticesHistory } from '../src/lib/noticesScreen';
 //                 switched off
 //   &progress=    the progresses recorded with all eight titles kept (19.C21): play, read again one after
 //                 the other; or one step: start, moving, sintel-ready, waiting
+//                 facts-admin, facts-person: four requests with a failed count, a last
+//                 report and "more", as an admin's and as a person's list was answered
 //   &action=      how an action is answered: slow, refused, too-many, gone, failed, timeout, unreachable, hang, signed-out, signed-out-same or renewal-unreachable
 //   &strict=0     without React's StrictMode, whose effects run twice in development: as a build runs
 //
@@ -115,6 +117,10 @@ const PAGES: [string, string][] = [
   ['/addon/sample/title?id=2&kind=movie&progress=start', 'Elephants Dream: stalled, the bar grey; read every 30 seconds'],
   ['/addon/sample/title?id=4&kind=movie&progress=start', 'Tears of Steel: failed, the bar red; read no more'],
   ['/addon/sample/title?id=8&kind=series&progress=start', 'Pioneer One: a show partly there, the episodes'],
+  ['/addon/sample/kept?progress=facts-admin', 'four requests as an admin sees them: the failed count, the last report and how many more asked'],
+  ['/addon/sample/kept?progress=facts-person', 'the same four as a person who is not an admin sees them: no names, no "more"'],
+  ['/addon/sample/title?id=11&kind=movie&progress=facts-admin', 'a request whose client stopped reporting: the term "no report" and its last report'],
+  ['/addon/sample/title?id=12&kind=series&progress=facts-admin', 'a series on its way with one part failed: the term "some failed" and its failed count'],
   ['/addon/sample/discover?list=discover-off', 'a page an admin switched off: the list read without it, the app goes back one step'],
   ['/addon/sample/gone?', 'a page the server doesn\'t offer: the app goes back one step'],
   ['/settings?', 'settings, further down: the group addons, each addon with what it adds; none with list=none'],

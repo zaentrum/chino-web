@@ -10,6 +10,7 @@ import { OWN_PLACES, cardFace, cardPlaces, type CardPlaces } from '../../lib/add
 import {
   COULDNT_LOAD_PAGE,
   NOTHING_HERE_YET,
+  agoText,
   type Badge,
   type Card,
   type ContentAction,
@@ -18,7 +19,7 @@ import {
   type Status,
   type Tone,
 } from '../../lib/contributionContent';
-import { progressLook, spokenValue, valueLine, type Progress, type ProgressState } from '../../lib/contributionProgress';
+import { drawsSomething, factSpoken, progressFacts, progressLook, spokenValue, valueLine, type Ago, type Progress, type ProgressState } from '../../lib/contributionProgress';
 
 // The parts an addon's templates are drawn with (docs/chino, addons in the
 // apps, 19.5 and 19.6): the heading that names the addon, chino's own card
@@ -158,10 +159,22 @@ const PROGRESS_TONE: Readonly<Record<ProgressState, string>> = {
  * here says nothing to a screen reader: the control does (ProgressControl),
  * named by the row's or the page's title.
  */
-export function AddonProgress({ progress, locale, className = '' }: { progress: Progress; locale: string | undefined; className?: string }) {
+export function AddonProgress({
+  progress,
+  locale,
+  className = '',
+  now = Date.now(),
+}: {
+  progress: Progress;
+  locale: string | undefined;
+  className?: string;
+  /** What the last report's time since is counted from. */
+  now?: number;
+}) {
+  if (!drawsSomething(progress, locale)) return null;
   const look = progressLook(progress);
   const line = valueLine(progress, locale);
-  if (!look.bar && !look.loader && !line) return null;
+  const facts = progressFacts(progress, locale, agoOf(now, locale));
   return (
     <span aria-hidden className={`flex flex-col gap-2 min-w-0 ${className}`} data-progress={progress.state}>
       {look.bar ? (
@@ -182,9 +195,45 @@ export function AddonProgress({ progress, locale, className = '' }: { progress: 
           <span className="min-w-0 font-mono text-xs leading-[1.4] text-chino-fg break-words">{line}</span>
         </span>
       ) : null}
+      {facts.length > 0 ? (
+        <span className="flex flex-wrap gap-x-4 gap-y-1 min-w-0 font-mono text-xs leading-[1.4]">
+          {facts.map((f) => (
+            <AddonFact key={f.label} label={f.label} value={f.value} time={f.time} />
+          ))}
+        </span>
+      ) : null}
     </span>
   );
 }
+
+/** A fact of a row or a progress: its label, quieter, then its value. In a
+ *  progress it stands in what a screen reader doesn't read (the control says
+ *  it); with `id` it is read, as a name and a value: "more: 3". */
+export function AddonFact({ label, value, time, id }: { label: string; value: string; time?: string; id?: string }) {
+  const shown = (
+    <span aria-hidden={id ? true : undefined} className="inline-flex items-baseline gap-1.5 min-w-0 max-w-full">
+      <span className="text-chino-dim whitespace-nowrap">{label}</span>
+      {time ? (
+        <time dateTime={time} className="text-chino-fg whitespace-nowrap">
+          {value}
+        </time>
+      ) : (
+        <span className="text-chino-fg break-words min-w-0">{value}</span>
+      )}
+    </span>
+  );
+  if (!id) return shown;
+  // Read as one text, "more: 3", not as the flex items it is drawn in.
+  return (
+    <span id={id} className="inline-flex min-w-0 max-w-full">
+      {shown}
+      <span className="sr-only">{factSpoken({ label, value })}</span>
+    </span>
+  );
+}
+
+/** The time since a report, as the app writes a time since (agoText). */
+const agoOf = (now: number, locale: string | undefined): Ago => (time) => agoText(time, now, locale);
 
 /**
  * The progress as the platform's own control, for a screen reader alone:
@@ -192,8 +241,18 @@ export function AddonProgress({ progress, locale, className = '' }: { progress: 
  * page's title - with its value in words, "62%, 1.4 of 2.2 GB". Without a
  * share it has no value, as a progress whose end isn't known.
  */
-export function ProgressControl({ progress, labelledBy, locale }: { progress: Progress; labelledBy: string; locale: string | undefined }) {
-  const text = spokenValue(progress, locale);
+export function ProgressControl({
+  progress,
+  labelledBy,
+  locale,
+  now = Date.now(),
+}: {
+  progress: Progress;
+  labelledBy: string;
+  locale: string | undefined;
+  now?: number;
+}) {
+  const text = spokenValue(progress, locale, agoOf(now, locale));
   return progress.share !== null ? (
     <progress className="sr-only" max={100} value={progress.share} aria-labelledby={labelledBy} aria-valuetext={text} />
   ) : (

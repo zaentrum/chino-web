@@ -34,6 +34,8 @@ export const PROGRESS_LIMITS = {
   /** 30 days, in seconds. */
   left: 30 * 24 * 60 * 60,
   episodes: 9_999,
+  /** The failed count of a progress and a row's "more". */
+  counts: 9_999,
 } as const;
 
 export interface Progress {
@@ -51,6 +53,10 @@ export interface Progress {
   left: number | null;
   /** The addon's own words after the numbers; '' for none. */
   text: string;
+  /** How many parts failed: a whole number, 0 kept; null where not given. */
+  failed: number | null;
+  /** When the client last reported, RFC 3339; '' where not given. */
+  lastReport: string;
 }
 
 type Obj = Record<string, unknown>;
@@ -65,6 +71,22 @@ function amount(v: unknown, most = Number.MAX_SAFE_INTEGER): number | null {
 function count(v: unknown): number | null {
   const n = amount(v, PROGRESS_LIMITS.episodes);
   return n !== null && Number.isInteger(n) ? n : null;
+}
+
+/** A count of anything: a whole number from 0 to 9,999, else null. 0 stays 0. */
+export function wholeCount(v: unknown): number | null {
+  const n = amount(v, PROGRESS_LIMITS.counts);
+  return n !== null && Number.isInteger(n) ? n : null;
+}
+
+/** A time as RFC 3339 gives it - date, time and a zone (Z or an offset), on a day that exists - else ''. */
+function timeOf(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.exec(v);
+  if (!m || Number.isNaN(Date.parse(v))) return '';
+  // Date.parse rolls a day that doesn't exist ("02-30") over to the next month.
+  const day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return day.getUTCMonth() === Number(m[2]) - 1 && day.getUTCDate() === Number(m[3]) ? v : '';
 }
 
 /**
@@ -88,7 +110,49 @@ export function progressOf(v: unknown): Progress | null {
   const left = amount(v.left, PROGRESS_LIMITS.left);
   const text = plainText(v.text, PROGRESS_LIMITS.text);
   if (share === null && done === null && total === null && !episodes && speed === null && left === null && !text) return null;
-  return { state, share, done, total, episodes, speed, left, text };
+  return { state, share, done, total, episodes, speed, left, text, failed: wholeCount(v.failed), lastReport: timeOf(v.lastReport) };
+}
+
+// ─── the facts of a progress, each of its own ────────────────────────────────
+
+/** The labels of the facts a progress has beside its value line. */
+export const FAILED_LABEL = 'failed';
+export const LAST_REPORT_LABEL = 'last report';
+
+/** A fact of a progress: its label, then its value; `time` for a value that is a time. */
+export interface ProgressFact {
+  label: string;
+  value: string;
+  time?: string;
+}
+
+/** How long ago a time was, as the app writes it (agoText). */
+export type Ago = (time: string) => string;
+
+/** A fact as a screen reader hears it, a name and a value: "failed: 1". */
+export const factSpoken = (f: Pick<ProgressFact, 'label' | 'value'>): string => `${f.label}: ${f.value}`;
+
+/** The label of the count of how many more asked, on a list's row. */
+export const MORE_LABEL = 'more';
+
+/** A list row's "more" as a fact, label and value text (0 as 0); null where the row has none. */
+export function moreFact(more: number | null, locale: string | undefined): ProgressFact | null {
+  return typeof more === 'number' ? { label: MORE_LABEL, value: numbers(locale, {}).format(more) } : null;
+}
+
+/**
+ * The facts a progress holds beside its value line, each its own, label then
+ * value: how many failed (0 as 0) and the time since the last report. One
+ * that isn't given is left out; so is a last report when no `ago` is.
+ */
+export function progressFacts(p: Progress, locale: string | undefined, ago?: Ago): ProgressFact[] {
+  const facts: ProgressFact[] = [];
+  if (typeof p.failed === 'number') facts.push({ label: FAILED_LABEL, value: numbers(locale, {}).format(p.failed) });
+  if (p.lastReport && ago) {
+    const value = ago(p.lastReport);
+    if (value) facts.push({ label: LAST_REPORT_LABEL, value, time: p.lastReport });
+  }
+  return facts;
 }
 
 // ─── the value line, in the person's language ────────────────────────────────
@@ -211,18 +275,21 @@ export function valueLine(p: Progress, locale: string | undefined): string {
  * amount and the addon's words, "62%, 1.4 of 2.2 GB" - not the speed and
  * the time left, which change at every read.
  */
-export function spokenValue(p: Progress, locale: string | undefined): string {
+export function spokenValue(p: Progress, locale: string | undefined, ago?: Ago): string {
   const parts: string[] = [];
   if (p.share !== null) parts.push(shareText(p.share, locale));
   const amountPart = amountText(p, locale);
   if (amountPart) parts.push(amountPart);
   if (p.text) parts.push(p.text);
+  // Each fact as a name and a value: "failed: 1, last report: 21m". A progress
+  // that draws nothing shows no fact, so it says none.
+  if (drawsSomething(p, locale)) for (const f of progressFacts(p, locale, ago)) parts.push(factSpoken(f));
   return parts.join(', ');
 }
 
 /** What a screen reader hears of the control, named by the title: "Sintel, 62%, 1.4 of 2.2 GB". */
-export function spokenProgress(title: string, p: Progress, locale: string | undefined): string {
-  const value = spokenValue(p, locale);
+export function spokenProgress(title: string, p: Progress, locale: string | undefined, ago?: Ago): string {
+  const value = spokenValue(p, locale, ago);
   return title && value ? `${title}, ${value}` : title || value;
 }
 
@@ -236,6 +303,13 @@ export type ProgressLook =
 export function progressLook(p: Progress): ProgressLook {
   if (p.share !== null) return { bar: true, state: p.state, share: p.share };
   return { bar: false, loader: p.state === 'active' };
+}
+
+/** Whether a progress draws anything: a bar, the loader or a value line. One
+ *  that doesn't shows none of its facts either, and says none. */
+export function drawsSomething(p: Progress, locale: string | undefined): boolean {
+  const look = progressLook(p);
+  return look.bar || look.loader || valueLine(p, locale) !== '';
 }
 
 // ─── reading again ───────────────────────────────────────────────────────────
