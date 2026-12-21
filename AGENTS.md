@@ -31,12 +31,15 @@ As `.github/workflows/ci.yml` runs them, in its jobs `build` and `docker`:
 
 ```sh
 npm ci
-npm test                      # node --test src/lib/*.test.ts
+npm test                      # node --test src/lib/*.test.ts && vitest run
 npm run build
 docker build -t chino-web:ci .
 ```
 
-Node runs the tests' TypeScript itself; they need nothing else and skip nothing.
+The rules' tests (`src/lib/*.test.ts`) run under Node, which strips their types itself. The
+tests of hooks and components (`src/**/*.test.tsx`) run under Vitest in a jsdom DOM
+(`vitest.config.ts`), with Vitest's fake timers and a stand-in for `fetch` and the sign-in
+(`src/test/`), never a real wait. Neither needs anything else or skips anything.
 
 ## Run it
 
@@ -68,11 +71,14 @@ platform the image serves the app beside chino-api on one origin, as in the refe
 
 ## What the tests leave unchecked
 
-- The tests cover the functions in `src/lib`; the components, hooks and pages have none,
-  beyond tests that read the components' source for their words. The templates of addons,
-  the search page and the title's page that place them, an addon's pages in the frame
-  with the avatar's menu, an action's question, toast and warning banner, and the bell's
-  notices that open an addon's page, are looked at in the harness, by hand.
+- The tests cover the functions in `src/lib`; of the components, hooks and pages, the
+  ones with a test in a DOM are a progress on an addon's page (its reading again, after
+  an action too, and its bar) and what the search page shows under its results. Others
+  have only tests that read their source. The templates of addons, the title's page that
+  places them, an addon's pages in the frame with the avatar's menu, an action's toast
+  and warning banner, and the bell's notices that open an addon's page, are looked at in
+  the harness, by hand. jsdom lays nothing out and applies no stylesheet: a size, a
+  place or a colour as drawn is checked there too.
 - Playback: nothing plays a stream. hls.js, the browser's own HLS, the PGS subtitles' worker
   and the service worker (`public/sw.js`) are tried in browsers, by hand.
 - No test meets a sign-in service, a chino-api or a portal-api: what the server's addons
