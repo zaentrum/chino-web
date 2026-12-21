@@ -50,6 +50,15 @@ npm run build      # type-check + Vite production build → dist/
 
 The build emits a static SPA in `dist/` that any web server can host.
 
+## Design system
+
+`@nalet/design-system` is a release's tarball in `vendor/`, which `package.json`
+installs by its path and the `Dockerfile` copies before `npm ci`. The app takes
+its components from `src/components/designSystem.ts` alone, which brings their
+stylesheet: a build holds neither until a page uses one. A newer release is
+taken in by putting its tarball in `vendor/` in place of the old one, then
+`npm install file:vendor/<tarball>` and `npm test`.
+
 ## Docker
 
 A two-stage `Dockerfile` builds the SPA and serves it with unprivileged Nginx
@@ -286,6 +295,7 @@ src/components/        UI components (shared + product sections)
 src/hooks/            data-fetching + playback hooks
 src/lib/              client utilities
 src/imports/          brand pictogram + wordmark SVGs
+vendor/               the design system's release
 tailwind.config.ts    design tokens
 vite.config.ts        dev proxy + build config
 Dockerfile            node build → nginx serve
