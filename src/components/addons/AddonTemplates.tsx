@@ -178,7 +178,7 @@ function ListRow({ item, rowKey, onOpen, onAction, busy, now }: { item: ListItem
           onClick={() => onOpen(open)}
           aria-labelledby={`${id}-title`}
           aria-describedby={described}
-          className={`${look} hover:bg-chino-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chino-cyan`}
+          className={`${look} hover:bg-chino-surface chino-focus-inset`}
         >
           {body}
         </button>

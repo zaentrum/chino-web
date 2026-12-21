@@ -232,7 +232,7 @@ function EpisodeRow({
       // and they went into it.
       className={`relative flex items-stretch gap-4 text-left hover:bg-chino-bg-2 focus-within:bg-chino-bg-2 transition-colors group ${
         several ? 'px-3 py-3 border border-chino-accent/50 bg-chino-bg/60' : 'w-full px-4 py-3'
-      } ${focused ? 'bg-chino-bg-2 ring-1 ring-inset ring-chino-accent' : ''}`}
+      } ${focused ? 'bg-chino-bg-2 outline outline-2 -outline-offset-2 outline-chino-cyan' : ''}`}
     >
       {/* The still (160 px, 128 on a phone, as the app's row) keeps its
           16:9 at the row's top where the text beside it is the taller (a
@@ -278,7 +278,7 @@ function EpisodeRow({
             type="button"
             onClick={open}
             aria-current={focused ? 'true' : undefined}
-            className="min-w-0 w-full sm:w-auto flex flex-wrap sm:flex-nowrap items-baseline gap-x-3 text-left focus:outline-none after:absolute after:inset-0"
+            className="min-w-0 w-full sm:w-auto flex flex-wrap sm:flex-nowrap items-baseline gap-x-3 text-left chino-focus-cover after:absolute after:inset-0"
           >
             <span className="sr-only">Play </span>
             <span className="text-chino-accent text-sm font-medium shrink-0">{epLabel}</span>{' '}

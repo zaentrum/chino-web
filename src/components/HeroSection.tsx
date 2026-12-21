@@ -316,7 +316,7 @@ export function HeroSection(props: HeroSectionProps) {
     <div
       ref={heroRef}
       className={`relative h-[280px] sm:h-[360px] md:h-[460px] lg:h-[500px] rounded-xl overflow-hidden mb-8 bg-black ${
-        carousel ? 'touch-pan-y touch-pinch-zoom focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-accent' : ''
+        carousel ? 'touch-pan-y touch-pinch-zoom focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan' : ''
       }`}
       {...(carousel ? { tabIndex: 0, role: 'region', 'aria-roledescription': 'carousel', 'aria-label': 'Featured titles' } : {})}
       onMouseEnter={() => setPaused(true)}

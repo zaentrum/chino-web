@@ -298,7 +298,7 @@ function HistoryRow({ entry, seriesTitle, onChanged }: { entry: WatchHistoryEntr
     <div className="flex items-center hover:bg-chino-surface-2 transition-colors">
     <a
       href={toApp(`/i/${encodeURIComponent(entry.id)}`)}
-      className="flex-1 min-w-0 flex items-center gap-3 px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-chino-cyan"
+      className="flex-1 min-w-0 flex items-center gap-3 px-3 py-2 chino-focus-inset"
     >
       <div className="shrink-0 w-11 h-11 flex items-center justify-center border border-chino-border-2 text-lg tabular-nums text-chino-fg">
         {day !== null ? day : null}

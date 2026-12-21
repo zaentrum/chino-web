@@ -418,7 +418,7 @@ function NoticeRow({
       <button
         type="button"
         onClick={onOpen}
-        className="flex-1 min-w-0 text-left pl-2.5 pr-1 py-2.5 hover:bg-chino-surface-2 focus:outline-none focus-visible:bg-chino-surface-2"
+        className="flex-1 min-w-0 text-left pl-2.5 pr-1 py-2.5 hover:bg-chino-surface-2 focus-visible:bg-chino-surface-2 chino-focus-inset"
       >
         <span className="flex items-baseline justify-between gap-2 text-xs text-chino-dim">
           <span className="truncate">{fromText(n)}</span>
