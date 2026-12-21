@@ -501,7 +501,7 @@ export function AddonActionMenu({
                 trigger.current?.focus();
                 onAction?.(a, trigger.current);
               }}
-              className={`w-full flex items-center min-h-12 md:min-h-8 px-3 py-1 font-mono text-[0.8125rem] text-left whitespace-nowrap hover:bg-chino-surface-2 focus:bg-chino-surface-2 focus:outline-none ${
+              className={`w-full flex items-center min-h-12 md:min-h-8 px-3 py-1 font-mono text-[0.8125rem] text-left whitespace-nowrap hover:bg-chino-surface-2 focus-visible:bg-chino-surface-2 chino-focus-inset ${
                 a.danger ? 'text-chino-amber' : 'text-chino-text hover:text-chino-fg focus:text-chino-fg'
               }`}
             >

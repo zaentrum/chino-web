@@ -33,6 +33,30 @@
     }
   }
 
+  /* One keyboard focus ring for every control of chino's own: 2px chino-cyan
+     (#00A4DC), 1px outside. :focus-visible only, so a mouse click draws
+     nothing. :where() keeps the specificity at zero, so a component that
+     draws its own focus (the rail's 2px-gap ring, a field's border, the menu
+     item's bar) says so with a utility and wins; do not put outline-none on
+     a control that has nothing else. A row drawn inside its box (a list row,
+     a menu item) opts in with .chino-focus-inset, which draws it 2px
+     inward so the box does not clip it; .chino-focus-cover does the same
+     on a ::after that stretches over the row from a button inside it. */
+  :where(button, a[href], summary, [role='button'], [role='menuitem'], [role='tab'], [role='link'], [tabindex]:not([tabindex='-1']), input[type='checkbox'], input[type='radio'], input[type='range']):focus-visible {
+    outline: 2px solid theme('colors.chino.cyan');
+    outline-offset: 1px;
+  }
+  .chino-focus-inset:focus-visible {
+    outline-offset: -2px;
+  }
+  .chino-focus-cover:focus-visible {
+    outline: none;
+  }
+  .chino-focus-cover:focus-visible::after {
+    outline: 2px solid theme('colors.chino.cyan');
+    outline-offset: -2px;
+  }
+
   html, body, #root {
     height: 100%;
     background-color: #0B0F19;
