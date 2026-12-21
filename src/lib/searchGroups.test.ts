@@ -301,24 +301,8 @@ test('19.C9: the library\'s search is never held back: the group is asked beside
 
 // ─── where it stands, and how many ───────────────────────────────────────────
 
-test('19.C9: the groups stand after the library\'s titles and cast & crew, and where nothing matched under it, before an addon\'s buttons', () => {
-  const page = source('components', 'SearchPage.tsx');
-  const at = (s: string) => {
-    const i = page.indexOf(s);
-    assert.ok(i >= 0, s);
-    return i;
-  };
-  const headline = at('{headline}</h1>');
-  const library = at("group === 'titles' ? (");
-  const people = at('Cast &amp; crew');
-  const failed = at('<SearchFailed error={catalogError}');
-  const groups = at('<SearchGroups ');
-  const buttons = at('<ExtensionSlot slot="search.empty"');
-  assert.ok(headline < library && library < people && people < failed && failed < groups && groups < buttons);
-  // An addon's buttons show where the library could be searched and found
-  // nothing, and no addon adds a group to search (19.C22, oldButtonsShow).
-  assert.match(page, /\{!loading && !catalogError && total === 0 && peopleList\.length === 0 && oldButtons \? \(\s*<ExtensionSlot slot="search\.empty" vars=\{\{ q: query \}\} \/>/);
-});
+// Where the groups stand on the page, and when an addon's buttons show there:
+// components/SearchPage.test.tsx.
 
 test('19.C9: a group for each contribution to search.group, two at the most, in the order of the list', () => {
   assert.deepEqual(searchGroupsOf(LIST.contributions).map((c) => c.key), ['find']);
