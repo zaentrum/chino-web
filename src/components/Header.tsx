@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, History, Search, LogOut, Settings, User } from 'lucide-react';
+import { ArrowLeft, History, Search, LogOut, Settings, User } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { useStreamToken } from '../hooks/useStreamToken';
@@ -29,7 +29,8 @@ import {
   type MenuClose,
   type UserMenuItem,
 } from '../lib/userMenu';
-import { AVATAR_SIZE, PHONE_LOOK, PRODUCT_NAME, SEARCH_WORDS, phoneSearchStep, searchOpenAtStart } from '../lib/phoneFrame';
+import { PhoneProductMark } from './chino/PhoneProductMark';
+import { AVATAR_SIZE, PHONE_LOOK, SEARCH_WORDS, phoneSearchStep, searchOpenAtStart } from '../lib/phoneFrame';
 import { leavePage, markEntry } from './leavePage';
 import { flushSync } from 'react-dom';
 
@@ -372,10 +373,7 @@ export function Header({ onSettings, onHome, view }: HeaderProps = {}) {
     <header className="relative h-[var(--chino-header)] pt-[var(--chino-safe-top)] bg-chino-bg border-b border-chino-border flex items-center justify-between px-1 md:px-4">
       {/* A phone's bar: chino, led by the chevron; it leads home. */}
       {!searchOpen ? (
-        <button type="button" onClick={onHome} className={`md:hidden ${PHONE_LOOK.product}`}>
-          <ChevronRight className={PHONE_LOOK.chevron} strokeWidth={3} aria-hidden="true" />
-          {PRODUCT_NAME}
-        </button>
+        <PhoneProductMark onHome={onHome} />
       ) : (
         <button type="button" onClick={() => searchPress('back')} aria-label={SEARCH_WORDS.close} title={SEARCH_WORDS.close} className={`md:hidden shrink-0 text-chino-text ${PHONE_LOOK.touch}`}>
           <ArrowLeft className="w-5 h-5" aria-hidden="true" />

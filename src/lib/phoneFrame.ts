@@ -46,7 +46,7 @@ export const PHONE_LOOK = {
   touch: 'min-w-[3rem] min-h-[3rem] flex items-center justify-center',
   /** chino, led by the chevron in blue: the design system's product name,
    *  in the mono face, bold, lowercase. */
-  product: 'min-h-[3rem] pl-3.5 pr-2 flex items-center gap-2 font-mono font-bold text-[0.9375rem] text-chino-text hover:text-chino-fg',
+  product: 'min-h-[3rem] pl-3.5 pr-2 flex items-center gap-1.5 font-mono font-bold text-[1.125rem] text-chino-text hover:text-chino-fg',
   chevron: 'w-4 h-4 text-chino-accent',
   /** A tab: the bar's height and an equal share of its width. */
   tab: 'relative flex-1 min-h-[3rem] flex items-center justify-center transition-colors',

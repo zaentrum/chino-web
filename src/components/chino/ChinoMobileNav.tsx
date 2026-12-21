@@ -46,7 +46,7 @@ export function ChinoMobileNav({ activeSection, onSectionChange }: ChinoMobileNa
             aria-current={isActive ? 'page' : undefined}
             className={`${PHONE_LOOK.tab} ${isActive ? PHONE_LOOK.tabCurrent : PHONE_LOOK.tabOther}`}
           >
-            <Icon className="w-[1.375rem] h-[1.375rem]" aria-hidden="true" />
+            <Icon className="w-6 h-6" aria-hidden="true" />
           </button>
         );
       })}
