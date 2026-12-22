@@ -23,6 +23,7 @@ import { tabMayWrite } from '../auth/tabAccount';
 import { readContributionsAgain } from './useContributions';
 import { useSignInAgain } from '../components/CouldntLoad';
 import { ACTION_TOASTS } from '../components/addons/AddonActions';
+import type { Offered, OnAction } from '../components/addons/AddonParts';
 
 // The actions of a page of an addon's (docs/chino, addons in the apps,
 // 19.7; lib/contributionActions.ts): an action asks first where the addon
@@ -37,7 +38,8 @@ import { ACTION_TOASTS } from '../components/addons/AddonActions';
 // token refused; where none comes within 15 seconds, the addon didn't answer
 // (resendRenewed). Its button rests meanwhile, and no other action goes with
 // the token refused. What an action comes to after the page went settles
-// nothing.
+// nothing. A question holds only while the row or page it was asked on still
+// offers its action, by key and values: else it closes and nothing is sent.
 //
 // The focus: a button that rests takes none, so once the action came to
 // something - and its content was read again - the focus goes back to the
@@ -49,7 +51,7 @@ import { ACTION_TOASTS } from '../components/addons/AddonActions';
 
 export interface PageActions {
   /** An action pressed, with the button that sent it. */
-  onAction: (action: ContentAction, from: HTMLElement | null) => void;
+  onAction: OnAction;
   /** Whether its button rests. */
   busy: (action: ContentAction) => boolean;
   /** The question that shows, null for none, and the button that asked. */
@@ -127,7 +129,7 @@ export function useContributionActions(
   bearerNow.current = bearer;
   const [, changed] = useState(0);
   const runs = useRef<ActionRuns | null>(null);
-  const [asking, setAsking] = useState<{ action: ContentAction; from: HTMLElement | null; sent: SentFrom } | null>(null);
+  const [asking, setAsking] = useState<{ action: ContentAction; from: HTMLElement | null; sent: SentFrom; offered: Offered } | null>(null);
   const [failure, setFailure] = useState<{ sentence: string; at: number } | null>(null);
   // Where the focus goes back to once an action came to something, and
   // whether that is now - or once the content was read again.
@@ -157,10 +159,12 @@ export function useContributionActions(
     focusBack(b.from);
   });
 
-  // The question of a row that left goes with it, and nothing is sent. After
-  // the effect above: the focus goes back once the dialog is gone.
+  // The question of an action no longer offered goes, and nothing is sent: a
+  // read draws the row or page anew, and its effects run before this one, so
+  // the dialog is gone before anybody can confirm it. After the effect above:
+  // the focus goes back once the dialog is gone.
   useLayoutEffect(() => {
-    if (!asking || asking.sent.row === null || !asking.from || asking.from.isConnected) return;
+    if (!asking || asking.offered(asking.action)) return;
     back.current = { from: asking.sent, now: true };
     setAsking(null);
   });
@@ -244,10 +248,10 @@ export function useContributionActions(
   const busy = (action: ContentAction) => (runs.current?.busy(action) ?? false) || (again.current !== null && actionId(again.current.action) === actionId(action));
 
   return {
-    onAction: (action, from) => {
+    onAction: (action, from, offered) => {
       if (busy(action)) return;
       if (questionOf(action)) {
-        setAsking({ action, from, sent: sentFrom(from) });
+        setAsking({ action, from, sent: sentFrom(from), offered });
         return;
       }
       send(action, from);

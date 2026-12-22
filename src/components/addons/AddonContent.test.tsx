@@ -123,6 +123,58 @@ test('19.C12: after an action the page reads its content again, and on at the pa
   expect(asked).toEqual([TITLE_READ, action, TITLE_READ, TITLE_READ]);
 });
 
+const TITLE_ACTION = `POST ${contentPath(TITLE)}/actions/let-go`;
+const LET_GO = title.body.actions[0];
+
+/** The page for one thing on its way, so that it reads itself again; `next`
+ *  reads it with `fields` in place of the recorded ones. */
+async function thingPage(fields: object = {}) {
+  const onItsWay = { ...title.body, progress: { ...title.body.progress, state: 'active' } };
+  let body: object = { ...onItsWay, ...fields };
+  const asked = serve((method, path) => {
+    if (`${method} ${path}` === TITLE_READ) return { body };
+    return `${method} ${path}` === TITLE_ACTION ? { body: keep.body } : undefined;
+  });
+  const page = render(<AddonContent contribution={TITLE} place="page" values={{ kind: 'movie', id: '4' }} acts />);
+  await pass();
+  return {
+    page,
+    sent: () => asked.filter((a) => a.startsWith('POST')),
+    async next(after: object) {
+      body = { ...onItsWay, ...after };
+      await pass(5_000);
+    },
+  };
+}
+
+async function ask() {
+  fireEvent.click(screen.getByRole('button', { name: 'let go' }));
+  await pass();
+  expect(screen.getByRole('dialog')).toBeTruthy();
+}
+
+test('19.7: the question of a page for one thing closes and nothing is sent once a read offers that action no more', async () => {
+  // None; another in its place; the same for other values.
+  for (const actions of [[], [{ ...LET_GO, key: 'retry', label: 'try again' }], [{ ...LET_GO, with: { id: 9 } }]]) {
+    const thing = await thingPage();
+    await ask();
+    await thing.next({ actions });
+
+    expect(screen.queryByRole('dialog'), JSON.stringify(actions)).toBeNull();
+    expect(thing.sent()).toEqual([]);
+    cleanup();
+  }
+});
+
+test('19.7: the question of a page for one thing stays while its action does, and confirming sends it', async () => {
+  const thing = await thingPage();
+  await ask();
+  await thing.next({ actions: [{ ...LET_GO, key: 'retry', label: 'try again' }, LET_GO] });
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'let go' }));
+  await pass();
+  expect(thing.sent()).toEqual([TITLE_ACTION]);
+});
+
 /** A row of the list, by its title. */
 function row(page: ReturnType<typeof render>, name: string): HTMLElement {
   return within(page.container).getByText(name, { selector: 'li span' }).closest('li')!;

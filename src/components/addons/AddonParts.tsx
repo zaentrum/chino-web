@@ -7,6 +7,7 @@ import { LOADING_NAME } from '../../lib/playerStatus';
 import { TRY_AGAIN } from '../../lib/loadFailure';
 import { MENUS, menuMove } from '../../lib/actionMenu';
 import { OWN_PLACES, cardFace, cardPlaces, type CardPlaces } from '../../lib/addonCards';
+import { actionId } from '../../lib/contributionActions';
 import {
   COULDNT_LOAD_PAGE,
   NOTHING_HERE_YET,
@@ -29,10 +30,27 @@ import { drawsSomething, factSpoken, progressFacts, progressLook, spokenValue, v
 /** Where a card or a row leads, for the slot to say. */
 export type OnOpen = (open: ContentOpen) => void;
 
+/** Whether what an action was pressed on - a row, a page for one thing -
+ *  offers it now, by its key and values: asked for as long as its question
+ *  shows (19.7). No longer once that row or page isn't drawn. */
+export type Offered = (action: ContentAction) => boolean;
+
+/** Offered, for a row or a page whose actions are `actions` as they are drawn. */
+export function useOffered(actions: readonly ContentAction[]): Offered {
+  const drawn = useRef(actions);
+  useLayoutEffect(() => {
+    drawn.current = actions;
+    return () => {
+      drawn.current = [];
+    };
+  });
+  return useCallback((action) => drawn.current.some((a) => actionId(a) === actionId(action)), []);
+}
+
 /** An action pressed, for the slot to run (19.7), with the button that sent
  *  it: a browser that doesn't focus a button on a click (Safari) still says
  *  which, for the question and the focus to go back to. */
-export type OnAction = (action: ContentAction, from: HTMLElement | null) => void;
+export type OnAction = (action: ContentAction, from: HTMLElement | null, offered: Offered) => void;
 
 /** Whether an action is sent now: its button rests (19.7). */
 export type Busy = (action: ContentAction) => boolean;
@@ -453,18 +471,21 @@ function Ellipsis() {
  * Home and End move among its items, Escape closes it back to its trigger,
  * and Tab, or the focus going anywhere else, closes it; its items are one
  * stop of Tab. It shows, and a press sends, the actions there were when it
- * was opened, whatever a read brings meanwhile.
+ * was opened, whatever a read brings meanwhile; one that asks first is sent
+ * only while `offered` still says so (19.7).
  */
 export function AddonActionMenu({
   title,
   actions,
   onAction,
+  offered,
   busy = false,
   closes = 0,
 }: {
   title: string;
   actions: readonly ContentAction[];
   onAction?: OnAction;
+  offered: Offered;
   /** An open menu closes when this changes (followRows). */
   closes?: number;
   /** One of the row's actions is sent: the menu's button rests, as the
@@ -573,7 +594,7 @@ export function AddonActionMenu({
                 // the action asks first, and what it came to, return there.
                 setOpen(false);
                 trigger.current?.focus();
-                onAction?.(a, trigger.current);
+                onAction?.(a, trigger.current, offered);
               }}
               className={`w-full flex items-center min-h-12 md:min-h-8 px-3 py-1 font-mono text-[0.8125rem] text-left whitespace-nowrap hover:bg-chino-surface-2 focus-visible:bg-chino-surface-2 chino-focus-inset ${
                 a.danger ? 'text-chino-amber' : 'text-chino-text hover:text-chino-fg focus:text-chino-fg'
@@ -614,11 +635,13 @@ export function AddonActionButton({
   action,
   first,
   onAction,
+  offered,
   busy = false,
 }: {
   action: ContentAction;
   first: boolean;
   onAction?: OnAction;
+  offered: Offered;
   busy?: boolean;
 }) {
   const look = action.danger ? BUTTON_LOOK.danger : first ? BUTTON_LOOK.primary : BUTTON_LOOK.default;
@@ -627,7 +650,7 @@ export function AddonActionButton({
       type="button"
       disabled={busy}
       aria-busy={busy || undefined}
-      onClick={(e) => onAction?.(action, e.currentTarget)}
+      onClick={(e) => onAction?.(action, e.currentTarget, offered)}
       className={`${BUTTON_SHAPE} w-full md:w-auto ${look}`}
     >
       {busy ? (

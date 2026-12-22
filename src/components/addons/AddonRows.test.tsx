@@ -157,6 +157,33 @@ test('the question of a row that left closes, and nothing is sent', async () => 
   expect(document.activeElement).toBe(triggers('Second')[0]);
 });
 
+test('19.7: the question closes and nothing is sent once its row, which stays, offers that action no more', async () => {
+  const asks = letGo(1, { confirm: 'Sure?' });
+  // Another button in its place; the same button for other values; none left but another.
+  const afterwards = [[action('retry', { id: 1 })], [letGo(2, { confirm: 'Sure?' })], []];
+  for (const actions of afterwards) {
+    const page = await listPage([row('Film', { open: PAGE, actions: [asks] })]);
+    await openMenu('Film');
+    await press('let-go');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    await page.next(row('Film', { open: PAGE, actions }));
+
+    expect(screen.queryByRole('dialog'), JSON.stringify(actions)).toBeNull();
+    expect(page.sent).toEqual([]);
+    cleanup();
+  }
+});
+
+test('19.7: an open menu still shows an action withdrawn meanwhile; one that asks first is then not sent', async () => {
+  const page = await listPage([row('Film', { open: PAGE, actions: [letGo(1, { confirm: 'Sure?' })] })]);
+  await openMenu('Film');
+  await page.next(row('Film', { open: PAGE, actions: [action('retry', { id: 1 })] }));
+  await press('let-go');
+
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(page.sent).toEqual([]);
+});
+
 test('the question of a row that stays is kept, and sends what was pressed', async () => {
   const asks = (id: number) => letGo(id, { confirm: 'Sure?' });
   const second = row('Second', { open: PAGE, actions: [asks(2)] });

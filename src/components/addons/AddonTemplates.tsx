@@ -14,6 +14,7 @@ import {
   AddonProgress,
   AddonStatus,
   ProgressControl,
+  useOffered,
   type Busy,
   type OnAction,
   type OnOpen,
@@ -124,6 +125,7 @@ export function RowsTemplate({ rows, onOpen }: { rows: readonly CardRow[]; onOpe
  *  and described by the rest. */
 function ListRow({ item, rowKey, closes, onOpen, onAction, busy, now }: { item: ListItem; rowKey: string; closes: number; onOpen?: OnOpen; onAction?: OnAction; busy?: Busy; now: number }) {
   const id = useId();
+  const offered = useOffered(item.actions);
   const ago = item.time ? agoText(item.time, now, personsLocale()) : '';
   const when = ago ? (
     <time dateTime={item.time} className="font-mono text-xs text-chino-dim whitespace-nowrap">
@@ -202,7 +204,7 @@ function ListRow({ item, rowKey, closes, onOpen, onAction, busy, now }: { item: 
       )}
       {item.actions.length > 0 ? (
         <span className="pt-2 md:pt-0">
-          <AddonActionMenu title={item.title} actions={item.actions} closes={closes} onAction={onAction} busy={!!busy && item.actions.some(busy)} />
+          <AddonActionMenu title={item.title} actions={item.actions} closes={closes} onAction={onAction} offered={offered} busy={!!busy && item.actions.some(busy)} />
         </span>
       ) : (
         <span className="w-12 shrink-0" aria-hidden />
@@ -325,6 +327,7 @@ export function DetailTemplate({
 }) {
   const facts = detail.facts.map((f) => ({ label: f.label, value: factValue(f, now) }));
   const titleId = useId();
+  const offered = useOffered(detail.actions);
   return (
     <article>
       <p className={`mb-3 font-mono text-[0.8125rem] text-chino-muted ${bylineFromComputer ? 'hidden md:block' : ''}`}>{addonTitle}</p>
@@ -366,7 +369,7 @@ export function DetailTemplate({
           {detail.actions.length > 0 ? (
             <div className="mt-5 flex flex-col md:flex-row gap-3">
               {detail.actions.map((a, i) => (
-                <AddonActionButton key={a.key} action={a} first={i === 0} onAction={onAction} busy={!!busy && busy(a)} />
+                <AddonActionButton key={a.key} action={a} first={i === 0} onAction={onAction} offered={offered} busy={!!busy && busy(a)} />
               ))}
             </div>
           ) : null}
