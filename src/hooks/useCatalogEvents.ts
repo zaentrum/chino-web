@@ -9,13 +9,19 @@ import { useAuth } from 'react-oidc-context';
 //
 // Implemented over fetch-streaming (EventSource can't send the bearer header).
 // Reconnects with backoff; a successful reconnect also dispatches once, since
-// events may have been missed while disconnected.
+// events may have been missed while disconnected - also when it is a renewed
+// sign-in that reconnects. A renewal that finds the stream open dispatches
+// nothing: the grids would start at their first page again every few minutes.
+// A token the server refuses is not tried again.
 
 export const CATALOG_UPDATED = 'chino:catalog-updated';
 const DEBOUNCE_MS = 1500;
 
 /** Mount once (AuthGate). Connects the SSE bridge and dispatches CATALOG_UPDATED. */
 export function useCatalogEvents() {
+  // True while events may have been missed: from a stream that was lost,
+  // refused or closed with a dispatch still pending, until one opens.
+  const missed = useRef(false);
   const auth = useAuth();
   // Not with one that has run out, while the start renews it (AuthGate).
   const token = auth.isAuthenticated ? auth.user?.access_token : undefined;
@@ -29,10 +35,10 @@ export function useCatalogEvents() {
 
     const dispatch = () => {
       if (debounce) window.clearTimeout(debounce);
-      debounce = window.setTimeout(
-        () => window.dispatchEvent(new Event(CATALOG_UPDATED)),
-        DEBOUNCE_MS,
-      );
+      debounce = window.setTimeout(() => {
+        debounce = null;
+        window.dispatchEvent(new Event(CATALOG_UPDATED));
+      }, DEBOUNCE_MS);
     };
 
     async function connect() {
@@ -43,8 +49,14 @@ export function useCatalogEvents() {
             headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
             signal: abort.signal,
           });
+          // Refused: this token stays refused. A renewed one starts anew.
+          if (res.status === 401) {
+            missed.current = true;
+            return;
+          }
           if (!res.ok || !res.body) throw new Error(`events ${res.status}`);
-          if (attempt > 0) dispatch(); // may have missed events while away
+          if (missed.current) dispatch(); // may have missed events while away
+          missed.current = false;
           attempt = 0;
           const reader = res.body.getReader();
           const dec = new TextDecoder();
@@ -63,6 +75,7 @@ export function useCatalogEvents() {
           throw new Error('stream ended');
         } catch {
           if (stopped) return;
+          missed.current = true;
           attempt += 1;
           await new Promise((r) => setTimeout(r, Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5))));
         }
@@ -72,7 +85,10 @@ export function useCatalogEvents() {
     return () => {
       stopped = true;
       abort.abort();
-      if (debounce) window.clearTimeout(debounce);
+      if (debounce) {
+        window.clearTimeout(debounce);
+        missed.current = true;
+      }
     };
   }, [token]);
 }
