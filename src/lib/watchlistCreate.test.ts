@@ -71,6 +71,37 @@ test('listError: a 409 "name exists" in plain text, as chino-api writes it - the
   noBody(text, other);
 });
 
+/** A refusal as chino-api answers it with a code (16.C24, ADR-0023 part 4):
+ *  its detail is the server's own line, which the app does not read. */
+const coded = (error: string, values: object, detail: string) =>
+  new Response(JSON.stringify({ error, values, detail }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+
+const takenCode = () => coded('list_name_taken', { name: 'Friday' }, 'name exists');
+const limitCode = () => coded('list_limit', { limit: 50 }, 'too many lists');
+
+test('16.C24: the code list_name_taken, on creating and on renaming - the spec\'s sentence, never the code', async () => {
+  for (const action of ['create', 'rename'] as const) {
+    const text = await shown(takenCode(), action, ' Friday ');
+    assert.equal(text, 'You already have a list called Friday.');
+  }
+  // Under the name's field, as the old line's answer is.
+  assert.deepEqual(createFailure(await listError(takenCode()), 'Friday'), { field: 'You already have a list called Friday.' });
+});
+
+test('16.C24: the code list_limit on creating - the limit\'s sentence, never the code', async () => {
+  assert.deepEqual(createFailure(await listError(limitCode()), 'Friday'), {
+    banner: 'You have as many lists as an account can have. Delete one first.',
+  });
+});
+
+test('16.C24: a code where it is no case of the request, or one the app does not know, never shows', async () => {
+  // Deleting makes no name and no list; renaming meets no limit.
+  assert.equal(await shown(takenCode(), 'delete'), "Couldn't delete the list. The server didn't accept the request.");
+  assert.equal(await shown(limitCode(), 'rename'), "Couldn't rename the list. The server didn't accept the request.");
+  const unknown = await shown(coded('list_something_new', {}, 'a line of the server'), 'create');
+  assert.equal(unknown, "Couldn't create the list. The server didn't accept the request.");
+});
+
 test('listError: the "too many lists" refusal', async () => {
   const body = 'too many lists';
   const text = await shown(new Response(body, { status: 409 }), 'create');

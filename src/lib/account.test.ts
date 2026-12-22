@@ -117,6 +117,19 @@ test('any other answer is a failure too, and only a JSON message is shown', asyn
   });
 });
 
+test("16.C24: a code and a detail without a message - the app's own sentence, neither the code nor the detail", async () => {
+  for (const [status, error, message] of [
+    [409, 'account_last_admin', "This server won't delete your account."],
+    [409, 'account_identity_admin', "This server won't delete your account."],
+    [501, 'account_deletion_unavailable', ACCOUNT_DELETION_UNAVAILABLE],
+    [401, 'token_audience', 'This server no longer accepts your sign-in. Sign in again, then try once more.'],
+  ] as const) {
+    const server = fakeServer(status, { error, detail: 'a line of the server' });
+    const answer = await deleteAccount({ token: 't', fetch: server.fetch });
+    assert.equal(answer.kind !== 'deleted' && answer.message, message, error);
+  }
+});
+
 test('only a 200 signs out: another 2xx is no proof the account is gone', () => {
   for (const status of [201, 202, 204]) {
     assert.equal(accountDeletionAnswer(status, null).kind, 'failed', String(status));

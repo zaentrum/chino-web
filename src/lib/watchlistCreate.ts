@@ -52,10 +52,15 @@ export const LIST_FAILED = {
 
 export type ListAction = keyof typeof LIST_FAILED;
 
-/** The short answers chino-api gives for a list it won't take
- *  (internal/http/watchlists.go): the only words of an answer the app
- *  keeps, and only as a code, never to show. */
-const LIST_CODES = ['name exists', 'too many lists'] as const;
+/** chino-api's answers for a list it won't take
+ *  (internal/http/watchlists.go): the code in `error` (16.C24), or the
+ *  line a server without codes writes. */
+const NAME_TAKEN = ['list_name_taken', 'name exists'];
+const AT_LIMIT = ['list_limit', 'too many lists'];
+
+/** The only words of an answer the app keeps, and only to tell the cases
+ *  apart, never to show. */
+const LIST_CODES = [...NAME_TAKEN, ...AT_LIMIT];
 
 /**
  * The error a list request's failed answer becomes: its status, and as its
@@ -85,17 +90,18 @@ export async function listError(r: Response): Promise<Error & { status: number }
 
 /**
  * What the app says when the server refused a list's save or couldn't make
- * it (8.7.4). chino-api answers 409 with "name exists" for a name the
+ * it (8.7.4). chino-api answers 409 with list_name_taken for a name the
  * account already has - a list made on another device since - and with
- * "too many lists" at the account's limit; anything else couldn't create,
- * rename or delete the list, with the cause's sentence of chapter 17. The
- * error's own words are never shown.
+ * list_limit at the account's limit (before the codes: "name exists" and
+ * "too many lists"); anything else couldn't create, rename or delete the
+ * list, with the cause's sentence of chapter 17. The error's own words are
+ * never shown.
  */
 export function listFailure(error: unknown, action: ListAction, typed = ''): CreateProblem {
   const status = (error as { status?: unknown } | null)?.status;
   const said = error instanceof Error ? error.message.trim().toLowerCase() : '';
-  if (action !== 'delete' && status === 409 && said === 'name exists') return { field: nameTaken(listName(typed)) };
-  if (action === 'create' && status === 409 && said === 'too many lists') return { banner: CREATE_WORDS.tooMany };
+  if (action !== 'delete' && status === 409 && NAME_TAKEN.includes(said)) return { field: nameTaken(listName(typed)) };
+  if (action === 'create' && status === 409 && AT_LIMIT.includes(said)) return { banner: CREATE_WORDS.tooMany };
   const reason = failureReason(caseOf(error, 'list'));
   return { banner: reason ? `${LIST_FAILED[action]} ${reason}` : LIST_FAILED[action] };
 }
