@@ -175,6 +175,14 @@ test('19.7: the question of a page for one thing stays while its action does, an
   expect(thing.sent()).toEqual([TITLE_ACTION]);
 });
 
+test('19.C21: the progress of a page for one thing is named by its title, and without one by the addon', async () => {
+  await thingPage();
+  expect(screen.getByRole('progressbar', { name: 'Tears of Steel' })).toBeTruthy();
+  cleanup();
+  await thingPage({ title: '' });
+  expect(screen.getByRole('progressbar', { name: TITLE.addonTitle })).toBeTruthy();
+});
+
 /** A row of the list, by its title. */
 function row(page: ReturnType<typeof render>, name: string): HTMLElement {
   return within(page.container).getByText(name, { selector: 'li span' }).closest('li')!;

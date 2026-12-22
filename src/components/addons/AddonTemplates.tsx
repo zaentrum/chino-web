@@ -327,10 +327,11 @@ export function DetailTemplate({
 }) {
   const facts = detail.facts.map((f) => ({ label: f.label, value: factValue(f, now) }));
   const titleId = useId();
+  const bylineId = useId();
   const offered = useOffered(detail.actions);
   return (
     <article>
-      <p className={`mb-3 font-mono text-[0.8125rem] text-chino-muted ${bylineFromComputer ? 'hidden md:block' : ''}`}>{addonTitle}</p>
+      <p id={bylineId} className={`mb-3 font-mono text-[0.8125rem] text-chino-muted ${bylineFromComputer ? 'hidden md:block' : ''}`}>{addonTitle}</p>
       {notice}
       <div className="grid grid-cols-[6rem_minmax(0,1fr)] md:grid-cols-[200px_minmax(0,1fr)] md:grid-rows-[auto_1fr] gap-x-4 md:gap-x-8 gap-y-4">
         <div className="md:row-span-2 aspect-[2/3] overflow-hidden">
@@ -362,7 +363,7 @@ export function DetailTemplate({
           ) : null}
           {detail.progress ? (
             <div className="mt-4 max-w-3xl">
-              <ProgressControl progress={detail.progress} labelledBy={titleId} locale={personsLocale()} now={now} />
+              <ProgressControl progress={detail.progress} labelledBy={detail.title ? titleId : bylineId} locale={personsLocale()} now={now} />
               <AddonProgress progress={detail.progress} locale={personsLocale()} now={now} />
             </div>
           ) : null}
