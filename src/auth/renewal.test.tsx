@@ -448,13 +448,14 @@ describe('a renewal that never ends', () => {
 });
 
 describe('two tabs that send the same refresh token', () => {
-  /** A service that takes a refresh token once; the tokens come after `slow`. */
-  const takenOnce = (slow: number) => {
+  /** A service that takes a refresh token once: the tokens come after
+   *  `tokensIn`, the second use's refusal after `refusalIn`. */
+  const takenOnce = (tokensIn: number, refusalIn: number) => {
     let taken = false;
     return () => {
-      if (taken) return refused();
+      const [what, ms] = taken ? [refused, refusalIn] : [renewed, tokensIn];
       taken = true;
-      return new Promise<Response>((resolve) => setTimeout(() => resolve(renewed()), slow));
+      return new Promise<Response>((resolve) => setTimeout(() => resolve(what()), ms));
     };
   };
 
@@ -469,10 +470,10 @@ describe('two tabs that send the same refresh token', () => {
 
   // The refusal costs less than new tokens, so it may well come first.
   it.each([
-    ['before', 0],
-    ['after', 300],
-  ])('the other tab’s tokens stored %s this one’s refusal: both stay signed in', async (_, slow) => {
-    answer = takenOnce(slow);
+    ['before', 0, 300],
+    ['after', 300, 0],
+  ])('the other tab’s tokens stored %s this one’s refusal: both stay signed in', async (_, tokensIn, refusalIn) => {
+    answer = takenOnce(tokensIn, refusalIn);
     const { manager } = await open(3600);
     const other = await otherTab();
     const winner = other.signinSilent();
