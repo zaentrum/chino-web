@@ -10,7 +10,7 @@ import {
   type Shown,
 } from '../lib/contributionContent';
 import type { Contribution } from '../lib/contributions';
-import { afterReread, rowKeys } from '../lib/contributionActions';
+import { afterReread, followRows, type FollowedRows } from '../lib/contributionActions';
 import { readsAgain, thingsOf, toldOnRead, type ReadsAgain, type WithProgress } from '../lib/contributionProgress';
 import { acceptLanguage } from '../lib/people';
 import { tabMayWrite } from '../auth/tabAccount';
@@ -23,9 +23,14 @@ import { tabMayWrite } from '../auth/tabAccount';
 
 const LOADING: ContentRead = { phase: 'loading' };
 
+/** The rows a read shows, followed from `before`; none for any other content. */
+function rowsOf(read: ContentRead, before: FollowedRows | null): FollowedRows {
+  return followRows(before, read.phase === 'answered' && read.content.template === 'list' ? read.content.items : []);
+}
+
 /** The rows or the page a read shows, with their progresses; null for none. */
-function thingsShown(read: ContentRead) {
-  return read.phase === 'answered' ? thingsOf(read.content, (items: readonly WithProgress[]) => rowKeys(items as unknown as Parameters<typeof rowKeys>[0])) : null;
+function thingsShown(read: ContentRead, rows: FollowedRows) {
+  return read.phase === 'answered' ? thingsOf(read.content, () => [...rows.keys]) : null;
 }
 
 /** Whether the page is seen: not a tab in the background, not minimised. */
@@ -160,9 +165,10 @@ export function useContributionContent(
   // What shows sets the pace, from now; and what changed is told.
   const before = useRef<ContentRead>(LOADING);
   useEffect(() => {
-    const now = thingsShown(read);
+    const rowsBefore = rowsOf(before.current, null);
+    const now = thingsShown(read, rowsOf(read, rowsBefore));
     pacer.current?.shown(now);
-    const was = thingsShown(before.current);
+    const was = thingsShown(before.current, rowsBefore);
     before.current = read;
     if (place !== 'page' || !was || !now) return;
     const locale = typeof navigator === 'undefined' ? undefined : navigator.languages?.[0] ?? navigator.language;

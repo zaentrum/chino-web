@@ -127,7 +127,7 @@ export function useContributionActions(
   bearerNow.current = bearer;
   const [, changed] = useState(0);
   const runs = useRef<ActionRuns | null>(null);
-  const [asking, setAsking] = useState<{ action: ContentAction; from: HTMLElement | null } | null>(null);
+  const [asking, setAsking] = useState<{ action: ContentAction; from: HTMLElement | null; sent: SentFrom } | null>(null);
   const [failure, setFailure] = useState<{ sentence: string; at: number } | null>(null);
   // Where the focus goes back to once an action came to something, and
   // whether that is now - or once the content was read again.
@@ -155,6 +155,14 @@ export function useContributionActions(
     if (!b || !b.now) return;
     back.current = null;
     focusBack(b.from);
+  });
+
+  // The question of a row that left goes with it, and nothing is sent. After
+  // the effect above: the focus goes back once the dialog is gone.
+  useLayoutEffect(() => {
+    if (!asking || asking.sent.row === null || !asking.from || asking.from.isConnected) return;
+    back.current = { from: asking.sent, now: true };
+    setAsking(null);
   });
 
   const failed = useCallback(
@@ -239,7 +247,7 @@ export function useContributionActions(
     onAction: (action, from) => {
       if (busy(action)) return;
       if (questionOf(action)) {
-        setAsking({ action, from });
+        setAsking({ action, from, sent: sentFrom(from) });
         return;
       }
       send(action, from);

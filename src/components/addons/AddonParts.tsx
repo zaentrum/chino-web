@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { FadeImage } from '../FadeImage';
 import { ROW_CARD_WIDTH, ROW_HEADING } from '../MediaRow';
@@ -452,22 +452,27 @@ function Ellipsis() {
  * open at a time. It takes its keys itself (lib/actionMenu.ts): the arrows,
  * Home and End move among its items, Escape closes it back to its trigger,
  * and Tab, or the focus going anywhere else, closes it; its items are one
- * stop of Tab.
+ * stop of Tab. It shows, and a press sends, the actions there were when it
+ * was opened, whatever a read brings meanwhile.
  */
 export function AddonActionMenu({
   title,
   actions,
   onAction,
   busy = false,
+  closes = 0,
 }: {
   title: string;
   actions: readonly ContentAction[];
   onAction?: OnAction;
+  /** An open menu closes when this changes (followRows). */
+  closes?: number;
   /** One of the row's actions is sent: the menu's button rests, as the
    *  design system's busy button does, until it came to something. */
   busy?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(actions);
   const [at, setAt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -488,13 +493,22 @@ export function AddonActionMenu({
     };
   }, [open, close]);
 
+  const closed = useRef(closes);
+  useLayoutEffect(() => {
+    if (closed.current === closes) return;
+    closed.current = closes;
+    if (!open) return;
+    if (box.current?.contains(document.activeElement)) trigger.current?.focus();
+    setOpen(false);
+  }, [closes, open]);
+
   // The item that has the stop of Tab has the focus while the menu is open.
   useEffect(() => {
     if (open) items.current[at]?.focus();
   }, [open, at]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const move = menuMove(e.key, at, actions.length);
+    const move = menuMove(e.key, at, shown.length);
     if (!move) return;
     if ('focus' in move) {
       e.preventDefault();
@@ -529,6 +543,7 @@ export function AddonActionMenu({
         aria-busy={busy || undefined}
         onClick={() => {
           setAt(0);
+          setShown(actions);
           setOpen((v) => !v);
         }}
         className="w-12 h-12 flex items-center justify-center text-chino-muted hover:text-chino-fg hover:bg-chino-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan disabled:opacity-[0.45] disabled:hover:bg-transparent disabled:hover:text-chino-muted aria-busy:cursor-progress"
@@ -543,7 +558,7 @@ export function AddonActionMenu({
           onKeyDown={onKeyDown}
           className="absolute right-0 top-full z-50 min-w-[10rem] py-1 border border-chino-border-2 bg-chino-surface shadow-[0_8px_24px_#00000073]"
         >
-          {actions.map((a, i) => (
+          {shown.map((a, i) => (
             <button
               key={a.key}
               ref={(el) => {

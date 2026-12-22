@@ -22,7 +22,7 @@ import {
 } from './contributionProgress.ts';
 import { contentOf, type Content, type ListItem } from './contributionContent.ts';
 import { contributionListOf, findContribution, type Contribution } from './contributions.ts';
-import { rowKeys } from './contributionActions.ts';
+import { followRows, type FollowedRows } from './contributionActions.ts';
 
 // A progress in what an addon adds (docs/chino, addons in the apps, 19.C21:
 // 19.6, 19.8, 19.12, 19.13), against what portal-api answered with the
@@ -48,8 +48,10 @@ function page(name: string): Content {
   return c!;
 }
 const row = (items: ListItem[], title: string) => items.find((i) => i.title === title)!;
-const keysOf = (items: readonly WithProgress[]) => rowKeys(items as unknown as ListItem[]);
-const things = (c: Content) => thingsOf(c, keysOf);
+const followedRows = (before: FollowedRows | null, c: Content) => followRows(before, c.template === 'list' ? c.items : []);
+/** The things of a content, their keys followed from the content `before`. */
+const things = (c: Content, before: Content | null = null) =>
+  thingsOf(c, () => [...followedRows(before && followedRows(null, before), c).keys]);
 
 const EN = 'en';
 const base: Progress = { state: 'active', share: null, done: null, total: null, episodes: null, speed: null, left: null, text: '', failed: null, lastReport: '' };
@@ -269,10 +271,11 @@ test('19.C21: a page hidden when it opens reads nothing until it is seen', () =>
 // ─── told, and the focus ─────────────────────────────────────────────────────
 
 test('19.C21: a screen reader is told a changed step and the end of a progress, once - never a number that moved', () => {
-  const list = (name: string) => things(contentOf(recorded(name).body, KEPT)!);
-  assert.deepEqual(toldOnRead(list('kept-progress'), list('kept-progress-moving'), EN), [], 'numbers moved');
-  assert.deepEqual(toldOnRead(list('kept-progress-moving'), list('kept-progress-sintel-ready'), EN), ['Sintel, kept']);
-  assert.deepEqual(toldOnRead(list('kept-progress-sintel-ready'), list('kept-progress-sintel-ready'), EN), [], 'once');
+  const content = (name: string) => contentOf(recorded(name).body, KEPT)!;
+  const told = (a: string, b: string) => toldOnRead(things(content(a)), things(content(b), content(a)), EN);
+  assert.deepEqual(told('kept-progress', 'kept-progress-moving'), [], 'numbers moved');
+  assert.deepEqual(told('kept-progress-moving', 'kept-progress-sintel-ready'), ['Sintel, kept']);
+  assert.deepEqual(told('kept-progress-sintel-ready', 'kept-progress-sintel-ready'), [], 'once');
   // The end, failed, told with the status.
   const before = [{ key: 'a', title: 'Sintel', status: { text: 'on its way' }, progress: p({ share: 40 }) }];
   const failed = [{ key: 'a', title: 'Sintel', status: { text: 'failed' }, progress: p({ state: 'failed', share: 40, text: 'the source went away' }) }];
@@ -290,7 +293,8 @@ test('19.C21: a read keeps the focus on its row; where the row left, on the row 
   assert.deepEqual(focusOnRead('c', 2, ['a', 'b']), { to: 'row', index: 1 });
   assert.deepEqual(focusOnRead('a', 0, []), { to: 'heading' });
   // The rows keep their keys from one read to the next, so their focus, menus and place stay.
-  const a = things(contentOf(recorded('kept-progress').body, KEPT)!).map((t) => t.key);
-  const b = things(contentOf(recorded('kept-progress-waiting').body, KEPT)!).map((t) => t.key);
+  const first = contentOf(recorded('kept-progress').body, KEPT)!;
+  const a = things(first).map((t) => t.key);
+  const b = things(contentOf(recorded('kept-progress-waiting').body, KEPT)!, first).map((t) => t.key);
   assert.deepEqual(new Set(a), new Set(b));
 });

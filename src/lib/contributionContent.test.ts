@@ -702,7 +702,7 @@ test("19.C8: the review's keyboard path: a menu Tab leaves is closed, and the ne
   const parts = source('AddonParts.tsx');
   assert.doesNotMatch(parts, /document\.addEventListener\('keydown'/);
   assert.match(parts, /role="menu"\s+aria-label=\{`actions for \$\{title\}`\}\s+onKeyDown=\{onKeyDown\}/);
-  assert.match(parts, /const move = menuMove\(e\.key, at, actions\.length\);/);
+  assert.match(parts, /const move = menuMove\(e\.key, at, shown\.length\);/);
   assert.match(parts, /tabIndex=\{i === at \? 0 : -1\}/);
   assert.match(parts, /if \(open && to && !box\.current\?\.contains\(to\)\) setOpen\(false\);/);
   assert.match(parts, /MENUS\.opened\(close\);/);

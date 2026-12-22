@@ -19,7 +19,7 @@ import {
   questionMove,
   questionOf,
   resendRenewed,
-  rowKeys,
+  followRows,
   sendAction,
   signedOut,
   toastOf,
@@ -412,23 +412,55 @@ test('19.C12: each row keeps its key while the rows before it go', () => {
     actions: (i.actions ?? []).map((a) => ({ key: a.key, with: a.with })),
   }));
   assert.equal(items.length, 3);
-  const all = rowKeys(items);
-  assert.equal(new Set(all).size, 3);
+  const all = followRows(null, items);
+  assert.equal(new Set(all.keys).size, 3);
   // The first row let go of: the others keep theirs, so a menu stays with its row.
-  assert.deepEqual(rowKeys(items.slice(1)), all.slice(1));
-  assert.deepEqual(rowKeys([items[0], items[2]]), [all[0], all[2]]);
-  // A row without an open is known by its title and its actions' values.
-  const plain = [
-    { title: 'A', open: null, actions: [{ key: 'let-go', with: { id: 1 } }] },
-    { title: 'A', open: null, actions: [{ key: 'let-go', with: { id: 2 } }] },
-  ];
-  assert.equal(new Set(rowKeys(plain)).size, 2);
-  // Two of one title, the first let go of: the second keeps its own key.
-  assert.deepEqual(rowKeys([plain[1]]), [rowKeys(plain)[1]]);
-  // Two the same are told apart, and React gets no key twice.
-  const twice = rowKeys([plain[0], plain[0], plain[0]]);
-  assert.equal(new Set(twice).size, 3);
-  assert.deepEqual(twice.slice(1).map((k) => k.slice(-2)), ['#2', '#3']);
+  assert.deepEqual(followRows(all, items.slice(1)).keys, all.keys.slice(1));
+  assert.deepEqual(followRows(all, [items[0], items[2]]).keys, [all.keys[0], all.keys[2]]);
+});
+
+const followed = (title: string, open: unknown, ...values: Record<string, string | number>[]) => ({ title, open, actions: values.map((v) => ({ with: v })) });
+const PAGE = { item: 'one-page' };
+
+test('19.C12: a row is known by where it leads and the values its actions carry', () => {
+  const one = followRows(null, [followed('A', PAGE, { id: 1 }), followed('A', PAGE, { id: 2 })]);
+  // Told apart by their values, in either order, and under any title.
+  assert.deepEqual(followRows(one, [followed('B', PAGE, { id: 2 })]).keys, [one.keys[1]]);
+  // One button more with the same values, or their names in another order.
+  const two = followRows(null, [followed('A', null, { id: 8, at: 1 })]);
+  assert.deepEqual(followRows(two, [followed('B', null, { at: 1, id: 8 }, { id: 8, at: 1 })]).keys, two.keys);
+  // With neither an open nor a value, by its title.
+  const three = followRows(null, [followed('A', null), followed('B', null)]);
+  assert.deepEqual(followRows(three, [followed('B', null)]).keys, [three.keys[1]]);
+  // Another title in its place is another row.
+  assert.ok(!three.keys.includes(followRows(three, [followed('C', null)]).keys[0]));
+});
+
+test('19.C12: rows known by the same: one of them leaving closes the menus of the others', () => {
+  const a = followRows(null, [followed('A', PAGE), followed('B', PAGE)]);
+  const stay = followRows(a, [followed('B', PAGE), followed('A', PAGE)]);
+  assert.deepEqual(stay.keys, [a.keys[1], a.keys[0]]);
+  assert.deepEqual(stay.closes, [0, 0]);
+  // The one left is followed by its title.
+  const gone = followRows(a, [followed('B', PAGE)]);
+  assert.deepEqual(gone.keys, [a.keys[1]]);
+  assert.deepEqual(gone.closes, [1]);
+  // Alike in title too: which one is left can't be told, so it is a new row.
+  const same = followRows(null, [followed('A', PAGE), followed('A', PAGE)]);
+  assert.equal(new Set(same.keys).size, 2);
+  assert.deepEqual(followRows(same, same.items).keys, same.keys);
+  assert.ok(!same.keys.includes(followRows(same, [followed('A', PAGE)]).keys[0]));
+});
+
+test('19.C12: a row not known so is matched by its title, where that stands once in both reads', () => {
+  const a = followRows(null, [followed('A', null, { id: 1 }), followed('B', null, { id: 2 })]);
+  assert.deepEqual(followRows(a, [followed('A', PAGE, { id: 3 })]).keys, [a.keys[0]]);
+  // Twice in the new read: neither is it.
+  const two = followRows(a, [followed('A', null, { id: 3 }), followed('A', null, { id: 4 })]);
+  assert.equal(two.keys.filter((k) => a.keys.includes(k)).length, 0);
+  // Twice in the old read: neither is it.
+  const b = followRows(null, [followed('A', null, { id: 1 }), followed('A', null, { id: 2 })]);
+  assert.ok(!b.keys.includes(followRows(b, [followed('A', null, { id: 3 })]).keys[0]));
 });
 
 // ─── no answer for ever ──────────────────────────────────────────────────────

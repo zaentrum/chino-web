@@ -75,8 +75,9 @@ platform the image serves the app beside chino-api on one origin, as in the refe
 
 - The tests cover the functions in `src/lib`; of the components, hooks and pages, the
   ones with a test in a DOM are a progress on an addon's page (its reading again, after
-  an action too, and its bar), what the search page shows under its results and settings'
-  group **about**. Others
+  an action too, and its bar), the rows of an addon's list across a read (their menu,
+  focus, question and what is told), what the search page shows under its results and
+  settings' group **about**. Others
   have only tests that read their source. The templates of addons, the title's page that
   places them, an addon's pages in the frame with the avatar's menu, an action's toast
   and warning banner, and the bell's notices that open an addon's page, are looked at in

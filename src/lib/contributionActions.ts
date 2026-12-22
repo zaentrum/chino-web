@@ -259,17 +259,90 @@ export function actionFailed(refused: boolean, addonTitle: string): string {
 
 // ─── one at a time ───────────────────────────────────────────────────────────
 
-/** Each row of a list, as a key of its own that stays with it while rows
- *  before it come and go: where it leads, else its title and its actions'
- *  values; one the same as an earlier row's is told apart by its count. */
-export function rowKeys(items: readonly { title: string; open: unknown; actions: readonly Pick<ContentAction, 'key' | 'with'>[] }[]): string[] {
-  const seen = new Map<string, number>();
-  return items.map((item) => {
-    const base = item.open ? `open ${JSON.stringify(item.open)}` : `row ${JSON.stringify(item.title)} ${item.actions.map(actionId).join(' ')}`;
-    const n = (seen.get(base) ?? 0) + 1;
-    seen.set(base, n);
-    return n === 1 ? base : `${base} #${n}`;
-  });
+/** A list's row, as far as it is known from one read to the next. */
+export interface FollowedRow {
+  title: string;
+  open: unknown;
+  actions: readonly Pick<ContentAction, 'with'>[];
+}
+
+/** A list as one read showed it, its rows followed from the read before. */
+export interface FollowedRows {
+  items: readonly FollowedRow[];
+  /** Each row's own key, no two alike: the same as long as it is the same row. */
+  keys: readonly string[];
+  /** Each row's count of the reads its open menu had to close at. */
+  closes: readonly number[];
+  /** The number of the next new key. */
+  next: number;
+}
+
+/** A value as one text, whatever the order its names came in. */
+function canonical(value: unknown): string {
+  if (!value || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  const of = value as Record<string, unknown>;
+  return `{${Object.keys(of).sort().map((n) => `${JSON.stringify(n)}:${canonical(of[n])}`).join(',')}}`;
+}
+
+/** What a row is known by: where it leads and the values its actions carry,
+ *  not their names; its title where it has neither. */
+function knownBy(row: FollowedRow): string {
+  const values = [...new Set(row.actions.map((a) => canonical(a.with)))].filter((v) => v !== '{}').sort();
+  if (!row.open && values.length === 0) return `title ${row.title}`;
+  return `row ${canonical(row.open ?? null)} ${values.join(' ')}`;
+}
+
+/** The places of each of `names`, by name. */
+function placesBy(names: readonly string[]): Map<string, number[]> {
+  const by = new Map<string, number[]>();
+  names.forEach((name, i) => by.set(name, [...(by.get(name) ?? []), i]));
+  return by;
+}
+
+/**
+ * The rows of a list just read, followed from the read `before` (null for the
+ * first). A row is the one known by the same (knownBy). Rows known by the
+ * same are told apart by their titles; where one of them left, no menu of
+ * theirs stays open. A row that can't be matched so is the one of its title,
+ * where that title stands once in both reads. Any other row is a new one.
+ */
+export function followRows(before: FollowedRows | null, items: readonly FollowedRow[]): FollowedRows {
+  const was = before?.items ?? [];
+  const ids = items.map(knownBy);
+  const oldIds = was.map(knownBy);
+  const now = placesBy(ids);
+  const from: (number | undefined)[] = items.map(() => undefined);
+  const taken = new Set<number>();
+  const match = (j: number, i: number) => {
+    from[j] = i;
+    taken.add(i);
+  };
+  // What rows were known by, where one of several so known left.
+  const parted = new Set<string>();
+  for (const [id, olds] of placesBy(oldIds)) {
+    const news = now.get(id) ?? [];
+    if (olds.length === 1 && news.length === 1) {
+      match(news[0], olds[0]);
+      continue;
+    }
+    const free = [...news];
+    const pairs: [number, number][] = [];
+    for (const i of olds) {
+      const at = free.findIndex((j) => items[j].title === was[i].title);
+      if (at >= 0) pairs.push([free.splice(at, 1)[0], i]);
+    }
+    if (pairs.length === olds.length) pairs.forEach(([j, i]) => match(j, i));
+    else if (olds.length > 1) parted.add(id);
+  }
+  const titles = placesBy(items.map((r) => r.title));
+  for (const [title, olds] of placesBy(was.map((r) => r.title))) {
+    const news = titles.get(title) ?? [];
+    if (olds.length === 1 && news.length === 1 && !taken.has(olds[0]) && from[news[0]] === undefined) match(news[0], olds[0]);
+  }
+  let next = before?.next ?? 1;
+  const keys = from.map((i) => (i === undefined ? `row-${next++}` : before!.keys[i]));
+  const closes = from.map((i) => (i === undefined ? 0 : before!.closes[i] + (parted.has(oldIds[i]) ? 1 : 0)));
+  return { items, keys, closes, next };
 }
 
 /** One button: an action by its key and its values, so a list's rows, each

@@ -1,7 +1,7 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ROW_HEADING } from '../MediaRow';
 import { agoText, dayText, type Card, type CardRow, type Detail, type Fact, type ListItem } from '../../lib/contributionContent';
-import { rowKeys } from '../../lib/contributionActions';
+import { followRows } from '../../lib/contributionActions';
 import { cardPlaces, type CardPlaces } from '../../lib/addonCards';
 import { focusOnRead, moreFact } from '../../lib/contributionProgress';
 import {
@@ -122,7 +122,7 @@ export function RowsTemplate({ rows, onOpen }: { rows: readonly CardRow[]; onOpe
  *  its status and how long ago - beside them on a computer, under them on a
  *  phone - and its menu. The row opens what it leads to, named by its title
  *  and described by the rest. */
-function ListRow({ item, rowKey, onOpen, onAction, busy, now }: { item: ListItem; rowKey: string; onOpen?: OnOpen; onAction?: OnAction; busy?: Busy; now: number }) {
+function ListRow({ item, rowKey, closes, onOpen, onAction, busy, now }: { item: ListItem; rowKey: string; closes: number; onOpen?: OnOpen; onAction?: OnAction; busy?: Busy; now: number }) {
   const id = useId();
   const ago = item.time ? agoText(item.time, now, personsLocale()) : '';
   const when = ago ? (
@@ -202,7 +202,7 @@ function ListRow({ item, rowKey, onOpen, onAction, busy, now }: { item: ListItem
       )}
       {item.actions.length > 0 ? (
         <span className="pt-2 md:pt-0">
-          <AddonActionMenu title={item.title} actions={item.actions} onAction={onAction} busy={!!busy && item.actions.some(busy)} />
+          <AddonActionMenu title={item.title} actions={item.actions} closes={closes} onAction={onAction} busy={!!busy && item.actions.some(busy)} />
         </span>
       ) : (
         <span className="w-12 shrink-0" aria-hidden />
@@ -230,9 +230,15 @@ export function ListTemplate({
   busy?: Busy;
   now?: number;
 }) {
-  // Each row keeps its key while rows before it come and go, so a row let
-  // go of takes its own menu with it (rowKeys).
-  const keys = rowKeys(items);
+  // Each row keeps its key from one read to the next, so a row let go of
+  // takes its own menu with it (followRows).
+  const [followed, setFollowed] = useState(() => followRows(null, items));
+  let rows = followed;
+  if (followed.items !== items) {
+    rows = followRows(followed, items);
+    setFollowed(rows);
+  }
+  const { keys, closes } = rows;
   const list = useRef<HTMLUListElement>(null);
   // The row that has the focus, and where it stood.
   const focused = useRef<{ key: string; at: number; menu: boolean } | null>(null);
@@ -281,7 +287,7 @@ export function ListTemplate({
       }}
     >
       {items.map((item, i) => (
-        <ListRow key={keys[i]} rowKey={keys[i]} item={item} onOpen={onOpen} onAction={onAction} busy={busy} now={now} />
+        <ListRow key={keys[i]} rowKey={keys[i]} closes={closes[i]} item={item} onOpen={onOpen} onAction={onAction} busy={busy} now={now} />
       ))}
     </ul>
   );
