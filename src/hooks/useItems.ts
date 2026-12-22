@@ -181,6 +181,9 @@ export function usePagedItems(
   const fKey = JSON.stringify({ filter: filter ?? {}, q: q ?? '', type, pageSize, gen });
   const [state, setState] = useState<PagingState<KatalogItem>>(() => freshPaging(fKey));
   const [cursor, setCursor] = useState<PageCursor>({ key: fKey, offset: 0 });
+  // A page asked for under another key is forgotten with it: a list come back
+  // to (a search emptied, filters cleared) starts at its first page again.
+  if (cursor.key !== fKey) setCursor({ key: fKey, offset: 0 });
   const offset = offsetFor(cursor, fKey);
   const view = pagingFor(state, fKey);
 
@@ -264,7 +267,8 @@ export function useViewTotal(type: 'movie' | 'series', wanted: boolean): number 
     })
       .then((r) => (r.ok ? (r.json() as Promise<ItemsResponse>) : null))
       .then((j) => {
-        if (!ctrl.signal.aborted) setKept({ key, total: j?.total });
+        // Only a good answer is kept: a failed one leaves the total held.
+        if (!ctrl.signal.aborted && j?.total !== undefined) setKept({ key, total: j.total });
       })
       .catch(() => undefined);
     return () => ctrl.abort();
