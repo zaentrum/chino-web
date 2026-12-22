@@ -791,10 +791,11 @@ test('issue 19: the player takes a failed read as one, never as an empty list, a
   assert.match(src, /setSidecars\(\(prev\) => afterSidecarRead\(prev, itemId, list\)\);/);
   assert.match(src, /\.catch\(\(\) => \{ if \(!ctrl\.signal\.aborted\) setSidecars\(\(prev\) => afterSidecarRead\(prev, itemId, null\)\); \}\)/);
   assert.equal(src.match(/setSidecars\(/g)?.length, 2);
-  // The stream token is added as the menu's list is made, so a list kept
-  // from an earlier read carries the token there is now.
+  // The playback's pass (the session's, else the stream token) is added as
+  // the menu's list is made, so a list kept from an earlier read carries the
+  // pass there is now.
   assert.match(src, /for \(const s of sidecars\.list\) out\.push\(\{ \.\.\.s, url: `\$\{s\.url\}\$\{s\.url\.includes\('\?'\) \? '&' : '\?'\}\$\{stream\}` \}\);/);
-  assert.match(src, /\}, \[sidecars, info\?\.subtitle_tracks, itemId, streamToken\]\);/);
+  assert.match(src, /\}, \[sidecars, info\?\.subtitle_tracks, itemId, playPass\]\);/);
 });
 
 function memoryStorage() {
