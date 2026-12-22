@@ -98,8 +98,11 @@ export function ZapCard({
   passRef.current = pass;
   // Once in a session, hls.js takes the pass as it is when it asks
   // (xhrSetup) - the next session's, or the stream token while there is
-  // none - so another pass builds no new source.
-  const sourcePass = session?.held() && Hls.isSupported() ? 'session' : pass;
+  // none - so another pass builds no new source. No pass at all (the account
+  // plays elsewhere) takes the source away.
+  const sourcePass = pass && session?.held() && Hls.isSupported() ? 'session' : pass;
+  // What the source was last built with.
+  const builtWithRef = useRef<string | null>(null);
   // The source a refused request dropped is built again once the session has
   // answered, where the clip was (resumeAtRef).
   const resumeAtRef = useRef<number | null>(null);
@@ -309,6 +312,11 @@ export function ZapCard({
   // transcoded streams: hls.js fetches segments containing seekSec,
   // and chino-stream produces them on demand for the transcode path.
   const playUrl = useMemo(() => {
+    // A clip on show that gets a session's pass, or another one, is built
+    // again where it is.
+    const at = videoRef.current?.currentTime ?? 0;
+    if (builtWithRef.current && builtWithRef.current !== sourcePass && session?.held() && active && at > 0) resumeAtRef.current = at;
+    builtWithRef.current = sourcePass;
     const now = passRef.current;
     if (!sourcePass || !now) return '';
     if (midpoint.source === 'fallback' || midpoint.seekSec <= 0) return '';

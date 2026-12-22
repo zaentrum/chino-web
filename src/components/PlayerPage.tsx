@@ -530,13 +530,12 @@ function Player({
   // How much of the player's bottom the controls cover: a subtitle goes up
   // above them while they show.
   const [bottomBarHeight, setBottomBarHeight] = useState(0);
-  // Live offset in seconds applied to every cue on the active tracks.
-  // Mutating cue.startTime / endTime is destructive, so we track the
-  // last-applied delta in a ref and only apply the *difference* on each
-  // change — that keeps the cues aligned with the original VTT after
-  // multiple nudges without re-fetching the file.
+  // Live offset in seconds applied to every cue of the active track.
+  // Mutating cue.startTime / endTime is destructive, so each cue's times as
+  // its file has them are kept, and the offset counts from those: a track
+  // loaded again takes it once, and nudges never compound.
   const [subOffsetSec, setSubOffsetSec] = useState(0);
-  const appliedSubOffsetRef = useRef(0);
+  const cueTimesRef = useRef(new WeakMap<TextTrackCue, { start: number; end: number }>());
   const [title, setTitle] = useState<string>('');
   // Episode coordinates + resolved series title, so the chrome can show
   // "Series — S01E02 · Episode" for episodes. season/episode come from the
@@ -977,6 +976,8 @@ function Player({
   // so another pass builds no new source; a browser playing HLS itself asks by
   // itself, and is given one.
   const sourcePass = session.held() && Hls.isSupported() ? 'session' : playPass;
+  const sourcePassRef = useRef(sourcePass);
+  sourcePassRef.current = sourcePass;
   // A source that is down - a request of it refused - or that is to be built
   // again, is built where it was once the session has answered.
   const buildRef = useRef(() => {});
@@ -1096,9 +1097,10 @@ function Player({
   useEffect(() => {
     session.report = () => reportOf(videoRef.current);
     session.onRenew = () => {
-      // hls.js takes a new pass with its next request (xhrSetup); a browser
-      // playing HLS itself takes a new source.
-      if (!Hls.isSupported()) {
+      // hls.js takes a new pass with its next request (xhrSetup). A source
+      // not built to do that - no session yet, or a browser playing HLS
+      // itself - is built anew, where the film is.
+      if (sourcePassRef.current !== 'session') {
         holdFrame();
         keepPosition();
       }
@@ -2301,56 +2303,35 @@ function Player({
     bottomBarObserver.current.observe(bar);
   }, []);
 
-  // Apply / re-apply the user-tuned cue time offset to every active
-  // track. We mutate cue.startTime / endTime directly because there's
-  // no per-cue offset API on TextTrack — the *difference* between the
-  // requested offset and the last-applied offset is what gets added so
-  // repeated nudges don't compound. Reset to 0 whenever the active
-  // track selection changes; we first unwind any existing offset from
-  // still-mounted tracks so they return to pristine VTT timings before
-  // any new track joins / leaves.
+  // Apply the user-tuned cue time offset to the active track: cue.startTime /
+  // endTime directly, there being no per-cue offset API on TextTrack. Applied
+  // again to a track that was mounted anew (another stream pass) once its
+  // cues load. Reset to 0 whenever the active track selection changes.
   useEffect(() => {
-    const v = videoRef.current;
-    if (!v) { appliedSubOffsetRef.current = 0; setSubOffsetSec(0); return; }
-    const prev = appliedSubOffsetRef.current;
-    if (prev !== 0) {
-      const trackEls = v.querySelectorAll('track');
-      for (let i = 0; i < trackEls.length; i++) {
-        const trackEl = trackEls[i] as HTMLTrackElement;
-        if (!trackEl.track || !trackEl.track.cues) continue;
-        const cues = trackEl.track.cues;
-        for (let j = 0; j < cues.length; j++) {
-          const c = cues[j];
-          c.startTime = Math.max(0, c.startTime - prev);
-          c.endTime = Math.max(c.startTime + 0.001, c.endTime - prev);
-        }
-      }
-    }
-    appliedSubOffsetRef.current = 0;
     setSubOffsetSec(0);
   }, [activeSubId]);
   useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    const delta = subOffsetSec - appliedSubOffsetRef.current;
-    if (delta === 0) return;
-    const shift = (track: TextTrack) => {
-      const cues = track.cues;
+    const trackEl = Array.from(videoRef.current?.querySelectorAll('track') ?? []).find((t) => t.id === activeSubId);
+    if (!trackEl) return;
+    const apply = () => {
+      const cues = trackEl.track?.cues;
       if (!cues) return;
       for (let i = 0; i < cues.length; i++) {
         const c = cues[i];
-        c.startTime = Math.max(0, c.startTime + delta);
-        c.endTime = Math.max(c.startTime + 0.001, c.endTime + delta);
+        let file = cueTimesRef.current.get(c);
+        if (!file) {
+          if (subOffsetSec === 0) continue;
+          file = { start: c.startTime, end: c.endTime };
+          cueTimesRef.current.set(c, file);
+        }
+        c.startTime = Math.max(0, file.start + subOffsetSec);
+        c.endTime = Math.max(c.startTime + 0.001, file.end + subOffsetSec);
       }
     };
-    const trackEls = v.querySelectorAll('track');
-    for (let i = 0; i < trackEls.length; i++) {
-      const trackEl = trackEls[i] as HTMLTrackElement;
-      if (!trackEl.track) continue;
-      if (trackEl.id === activeSubId) shift(trackEl.track);
-    }
-    appliedSubOffsetRef.current = subOffsetSec;
-  }, [subOffsetSec, activeSubId]);
+    apply();
+    trackEl.addEventListener('load', apply);
+    return () => trackEl.removeEventListener('load', apply);
+  }, [subOffsetSec, activeSubId, mergedSubs, !!playUrl]);
 
   // PGS sidecar rendering (hooks/usePictureLayers.ts): one renderer per
   // track URL, made again when the active PGS subtitle changes. The library
@@ -3787,12 +3768,14 @@ function Player({
   const tryAutoplay = () => {
     const v = videoRef.current;
     if (!v) return;
-    v.muted = false;
+    // A film the viewer muted stays muted, also in a source built again.
+    const byViewer = v.muted && !playerMutedRef.current;
+    if (!byViewer) v.muted = false;
     const p = v.play();
     if (!p || typeof p.then !== 'function') return;
     p.catch(() => {
       v.muted = true;
-      setPlayerMuted(true);
+      if (!byViewer) setPlayerMuted(true);
       v.play().catch(() => {
         setStartPending(true);
         if (qoe.clock.frameAt === null) qoe.clock.refused = true;

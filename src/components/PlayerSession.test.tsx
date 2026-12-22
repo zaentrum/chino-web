@@ -2,7 +2,7 @@
 // spec/chino/errors.md, When an account's limits refuse), against a stand-in
 // server and hls.js.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { FakeHls, mediaStandIns } from '../test/hls';
 import { emptyStorage, playServer } from '../test/playServer';
 import { pass } from '../test/server';
@@ -398,6 +398,176 @@ for (const [name, route] of [
     expect(server.sessions()).toContain('POST /s1/beat');
   });
 }
+
+/** The video as a source that loaded has it: playing, at `at`. */
+function playingAt(view: { container: HTMLElement }, at: number) {
+  const video = videoOf(view);
+  Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: at });
+  Object.defineProperty(video, 'paused', { configurable: true, value: false });
+  fireEvent.loadedData(video);
+  return video;
+}
+/** A new source loads: the element starts over, and says its metadata. */
+async function loads(video: HTMLVideoElement) {
+  video.currentTime = 0;
+  await act(async () => void fireEvent.loadedMetadata(video));
+}
+const startOf = () => (FakeHls.last.config as { startPosition?: number }).startPosition;
+
+test('a session that opens late, after try again, keeps the place, and no progress of 0 is written', async () => {
+  const server = playServer();
+  let openings = 0;
+  let late = () => {};
+  server.answer = (r) => {
+    if (r.url !== '/api/v1/play/sessions') return undefined;
+    return ++openings === 1 ? { status: 502 } : { until: new Promise<void>((done) => (late = done)) };
+  };
+  const view = await open();
+  const video = playingAt(view, 300);
+  for (let i = 0; i < 4; i++) await act(async () => FakeHls.last.refuse(500, {}));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /again/i })));
+  await settle();
+  expect(startOf()).toBe(300);
+  await loads(video);
+  expect(video.currentTime).toBe(300);
+  await act(async () => late());
+  await settle();
+  expect(param(FakeHls.last.source, 'stream')).toBe('pass1');
+  expect(startOf()).toBe(300);
+  await loads(video);
+  expect(video.currentTime).toBe(300);
+  await pass(10_000);
+  const written = server.asked.filter((r) => r.method === 'POST' && r.url.endsWith('/progress')).map((r) => r.body?.position_sec);
+  expect(written).toEqual([300]);
+});
+
+test('a first opening with no answer from a server that keeps sessions is tried again, and the film keeps its place', async () => {
+  localStorage.setItem('chino:playSessions', '1');
+  const server = playServer();
+  let first = true;
+  server.answer = (r) => (r.url === '/api/v1/play/sessions' && first ? ((first = false), { status: 502 }) : undefined);
+  const view = await open();
+  expect(param(FakeHls.last.source, 'stream')).toBe('stream-token');
+  playingAt(view, 120);
+  await pass(5_000);
+  await settle();
+  expect(param(FakeHls.last.source, 'stream')).toBe('pass1');
+  expect(startOf()).toBe(120);
+});
+
+test('from a server not known to keep sessions, a first opening with no answer is not tried again', async () => {
+  const server = playServer();
+  let first = true;
+  server.answer = (r) => (r.url === '/api/v1/play/sessions' && first ? ((first = false), { status: 502 }) : undefined);
+  const view = await open();
+  playingAt(view, 10);
+  await pass(600_000);
+  expect(server.sessions()).toEqual(['POST /']);
+});
+
+test('a film that plays on after a lost session is not stopped by the limit: no dialog, and the tries go on', async () => {
+  const server = playServer();
+  let beats = 0;
+  let openings = 0;
+  server.answer = (r) => {
+    if (r.url.endsWith('/beat') && beats++ === 0) return { status: 410, body: gone };
+    if (r.url !== '/api/v1/play/sessions' || ++openings === 1) return undefined;
+    return openings === 2 ? { status: 502 } : { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [] } };
+  };
+  const view = await open();
+  playingAt(view, 300);
+  const hls = FakeHls.last;
+  await pass(30_000);
+  await settle();
+  await pass(5_000);
+  await settle();
+  expect(openings).toBe(3);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(view.container.querySelector('video')).not.toBeNull();
+  expect(FakeHls.instances).toEqual([hls]);
+  expect(hls.destroyed).toBe(false);
+  expect(sent('http://app.test/seg.m4s?stream=pass1')).toBe('http://app.test/seg.m4s?stream=stream-token');
+  await pass(10_000);
+  await settle();
+  expect(openings).toBe(4);
+});
+
+test('a source built again for a new session does not unmute a film the viewer muted', async () => {
+  const server = playServer();
+  ranOutOnce(server);
+  const view = await open();
+  const video = playingAt(view, 50);
+  video.muted = true;
+  fireEvent.volumeChange(video);
+  await act(async () => FakeHls.last.refuse(410, gone));
+  await settle();
+  expect(FakeHls.instances.length).toBe(2);
+  await loads(video);
+  expect(video.muted).toBe(true);
+});
+
+test('a subtitle track loaded again with the next pass takes the offset once, and a nudge counts from the file', async () => {
+  // jsdom has no text tracks: one for each <track>, its cues there once it loaded.
+  type Cue = { startTime: number; endTime: number; text: string };
+  const tracks = new WeakMap<Element, EventTarget & { mode: string; cues: Cue[]; activeCues: Cue[] }>();
+  Object.defineProperty(window.HTMLTrackElement.prototype, 'track', {
+    configurable: true,
+    get(this: Element) {
+      const own = tracks.get(this) ?? Object.assign(new EventTarget(), { mode: 'disabled', cues: [] as Cue[], activeCues: [] as Cue[] });
+      tracks.set(this, own);
+      return own;
+    },
+  });
+  onTestFinished(() => void delete (window.HTMLTrackElement.prototype as { track?: unknown }).track);
+  const server = playServer();
+  let ran = false;
+  server.answer = (r) => {
+    if (r.url.endsWith('/beat') && !ran) return (ran = true), { status: 410, body: gone };
+    // German audio: the English sidecar comes on by itself.
+    if (r.url.startsWith('/api/v1/items/title-1/play/info')) return { body: { audio_tracks: [{ index: 0, language: 'ger', default: true }] } };
+    if (r.url === '/api/v1/items/title-1/subtitles') {
+      return { body: { subtitles: [{ id: 'sc1', lang: 'eng', label: 'English', url: '/api/v1/items/title-1/subtitles/sc1', format: 'srt' }] } };
+    }
+    return undefined;
+  };
+  const view = await open();
+  const element = () => view.container.querySelector('track')!;
+  const cues = () => (element() as HTMLTrackElement).track.cues as unknown as Cue[];
+  const load = async () => {
+    cues().push({ startTime: 10, endTime: 12, text: 'a line' });
+    await act(async () => void element().dispatchEvent(new Event('load')));
+  };
+  playingAt(view, 5);
+  await load();
+  const first = element();
+  await act(async () => fireEvent.click(screen.getByTitle('Subtitles')));
+  const later = () => act(async () => fireEvent.click(screen.getByTitle('Later (+0.25s)')));
+  await later();
+  await later();
+  expect(cues()[0].startTime).toBe(10.5);
+  await pass(30_000);
+  await settle();
+  expect(element()).not.toBe(first);
+  await load();
+  expect(cues()[0]).toMatchObject({ startTime: 10.5, endTime: 12.5 });
+  await later();
+  expect(cues()[0]).toMatchObject({ startTime: 10.75, endTime: 12.75 });
+});
+
+test('leaving while a source is down and a session lost leaves nothing that asks', async () => {
+  const server = playServer();
+  server.answer = (r) => (r.url.endsWith('/beat') ? { status: 500 } : undefined);
+  const view = await open();
+  playingAt(view, 300);
+  await act(async () => FakeHls.last.refuse(410, gone));
+  await pass(12_000);
+  view.unmount();
+  const asked = server.asked.length;
+  const built = FakeHls.instances.length;
+  await pass(600_000);
+  expect(server.asked.length).toBe(asked);
+  expect(FakeHls.instances.length).toBe(built);
+});
 
 test('unmounting ends the session, as going to another page of the app does', async () => {
   const server = playServer();

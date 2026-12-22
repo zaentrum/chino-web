@@ -141,6 +141,55 @@ test('a clip refused while the beat says the session is alive: built again once,
   expect(built()).toBe(at + 2);
 });
 
+const full = { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [] } };
+
+test('the clip that plays on after a lost session is not stopped by the limit: no dialog', async () => {
+  let beats = 0;
+  let openings = 0;
+  zapServer(8, (r) => {
+    if (r.url.endsWith('/beat') && beats++ === 0) return { status: 410, body: gone };
+    return r.url === '/api/v1/play/sessions' && ++openings > 1 ? full : undefined;
+  });
+  await visit();
+  const first = FakeHls.last;
+  await pass(30_000);
+  for (let i = 0; i < 4; i++) await pass();
+  expect(openings).toBe(2);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(first.destroyed).toBe(false);
+});
+
+test('where Zap does show the dialog, the clip behind it is stopped', async () => {
+  let beats = 0;
+  let openings = 0;
+  zapServer(9, (r) => {
+    if (r.url.endsWith('/beat') && beats++ === 0) return { status: 410, body: gone };
+    if (r.url !== '/api/v1/play/sessions' || ++openings === 1) return undefined;
+    // The clip's title is gone; the next one is asked for, and refused.
+    return openings === 2 ? { status: 404, body: { error: 'title_not_found' } } : full;
+  });
+  const view = await visit();
+  await pass(30_000);
+  for (let i = 0; i < 4; i++) await pass();
+  await act(async () => show(card(view, 'clip-9b')));
+  for (let i = 0; i < 4; i++) await pass();
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(FakeHls.instances.filter((h) => !h.destroyed)).toEqual([]);
+});
+
+test('a session that opens late keeps the clip\'s place', async () => {
+  localStorage.setItem('chino:playSessions', '1');
+  let first = true;
+  zapServer(10, (r) => (r.url === '/api/v1/play/sessions' && first ? ((first = false), { status: 502 }) : undefined));
+  const view = await visit();
+  expect(param(FakeHls.last.source, 'stream')).toBe('stream-token');
+  view.container.querySelector('video')!.currentTime = 123;
+  await pass(5_000);
+  for (let i = 0; i < 4; i++) await pass();
+  expect(param(FakeHls.last.source, 'stream')).toBe('pass1');
+  expect((FakeHls.last.config as { startPosition?: number }).startPosition).toBe(123);
+});
+
 test('stopped by an admin: the screen in the pager\'s place, and no card left', async () => {
   zapServer(5, (r) => (r.url.endsWith('/beat') ? { status: 410, body: { error: 'session_ended', by: 'admin' } } : undefined));
   const view = await visit();

@@ -17,6 +17,8 @@ export interface Reply {
   headers?: Record<string, string>;
   /** The answer never comes. */
   never?: boolean;
+  /** The answer comes once this has. */
+  until?: Promise<unknown>;
 }
 
 /** A browser's storage, empty. Stubbed, since some Node versions put their
@@ -57,7 +59,9 @@ export function playServer() {
     };
     asked.push(request);
     let reply = server.answer?.(request);
-    if (!reply) {
+    // A test may only hold the usual answer back.
+    const until = reply?.until;
+    if (!reply || (until && reply.status === undefined)) {
       const path = request.url.split('?')[0];
       if (path === '/api/v1/me/stream-token') {
         reply = { body: { stream_token: 'stream-token', expires_at: new Date(Date.now() + 6 * 3600_000).toISOString() } };
@@ -74,6 +78,7 @@ export function playServer() {
       }
     }
     if (reply.never) return new Promise<Response>(() => {});
+    await until;
     const status = reply.status ?? 200;
     return new Response(status === 204 ? null : JSON.stringify(reply.body ?? {}), { status, headers: reply.headers });
   });
