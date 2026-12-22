@@ -134,7 +134,8 @@ type Opened =
   | { kind: 'open'; session: Session; title: string }
   | { kind: 'busy'; maxStreams: number; sessions: PlayingSession[] }
   | { kind: 'missing' }
-  | { kind: 'none' };
+  /** `unanswered`: no answer in time, or the server failed. */
+  | { kind: 'none'; unanswered?: true };
 
 const titleKey = (t: PlayTitle) => `${t.itemId}/${t.extraId ?? ''}`;
 
@@ -253,8 +254,11 @@ export class PlaySession {
   private shortLived = 0;
   /** Beats in a row answered with anything but a beat's word. */
   private failures = 0;
-  /** A session was open here: losing it is not the end of it. */
+  /** A session was open here: its pass is what the sources are built with. */
   private had = false;
+  /** There is a session to get back: one was open here, or the first opening
+   *  got no answer from a server known to keep them. */
+  private wanted = false;
   /** The pause before the last opening tried again, 0 once a beat was heard,
    *  and when the next one is due. */
   private pauseMs = 0;
@@ -335,6 +339,7 @@ export class PlaySession {
     }
     if (opened.kind === 'open') {
       this.had = true;
+      this.wanted = true;
       this.failures = 0;
       this.session = opened.session;
       this.told = opened.title;
@@ -344,6 +349,13 @@ export class PlaySession {
       return 'renewed';
     }
     if (opened.kind === 'none') {
+      if (opened.unanswered && serverKeepsSessions(this.d.local)) this.wanted = true;
+      this.without();
+      return 'renewed';
+    }
+    // The limit is for opening a title: one that plays goes on, and the
+    // opening is tried again.
+    if (opened.kind === 'busy' && (this.state.kind === 'open' || this.state.kind === 'none')) {
       this.without();
       return 'renewed';
     }
@@ -352,13 +364,13 @@ export class PlaySession {
     return 'ended';
   }
 
-  /** No session: the player plays with its stream token. Where one was open
-   *  before, another is tried for, with growing pauses. */
+  /** No session: the player plays with its stream token. Where there is one
+   *  to get back, it is tried for, with growing pauses. */
   private without(): void {
     this.session = null;
     this.stopTimer();
     this.set({ kind: 'none' });
-    if (!this.had) return;
+    if (!this.wanted) return;
     this.pauseMs = this.pauseMs ? Math.min(REOPEN_MAX_MS, this.pauseMs * 2) : REOPEN_MS;
     this.retryAt = Date.now() + this.pauseMs;
     this.timer = setTimeout(() => this.retry(), this.pauseMs);
@@ -382,7 +394,7 @@ export class PlaySession {
       let late = false;
       const limit = setTimeout(() => {
         late = true;
-        resolve({ kind: 'none' });
+        resolve({ kind: 'none', unanswered: true });
       }, OPEN_LIMIT_MS);
       void sent.then((opened) => {
         clearTimeout(limit);
@@ -428,9 +440,9 @@ export class PlaySession {
       if (r.status === 404 && j.error === 'title_not_found') return { kind: 'missing' };
       // A 404 without that code is of a server from before the sessions.
       if (r.status === 404 || r.status === 405) keep(this.d.local, KEEPS_SESSIONS_KEY, null);
-      return { kind: 'none' };
+      return r.status >= 500 ? { kind: 'none', unanswered: true } : { kind: 'none' };
     } catch {
-      return { kind: 'none' };
+      return { kind: 'none', unanswered: true };
     }
   }
 
@@ -452,7 +464,7 @@ export class PlaySession {
     const s = this.session;
     if (s) {
       if (Date.now() - this.sentAt >= s.beatMs) void this.beat();
-    } else if (this.had && !this.opening && Date.now() >= this.retryAt) this.retry();
+    } else if (this.wanted && !this.opening && Date.now() >= this.retryAt) this.retry();
   }
 
   /** The player plays again: a session that ran out meanwhile opens anew. */
@@ -606,7 +618,7 @@ export class PlaySession {
     this.closed = false;
     this.handed = false;
     const { kind } = this.state;
-    if (kind === 'opening' || (kind === 'open' && this.session) || (kind === 'none' && this.had)) void this.reopen();
+    if (kind === 'opening' || (kind === 'open' && this.session) || (kind === 'none' && this.wanted)) void this.reopen();
   }
 
   /** The player goes on to another page of the same player (the next
@@ -642,6 +654,7 @@ export class PlaySession {
     if (h.kind !== this.d.kind || h.sub !== subjectOf(bearer) || !h.id || !h.pass) return false;
     if (!(Date.now() - (h.at ?? 0) < HANDOVER_MS)) return false;
     this.had = true;
+    this.wanted = true;
     this.session = { id: h.id, pass: h.pass, beatMs: h.beatMs || BEAT_MS, openedAt: Date.now() };
     this.told = '';
     this.sentAt = Date.now();

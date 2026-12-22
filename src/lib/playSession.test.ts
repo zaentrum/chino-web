@@ -597,6 +597,54 @@ test('after a lost session an opening that fails is tried again, with growing pa
   p.close();
 });
 
+test('a title that plays on is not stopped by the limit: a try refused as too many is made again', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let lost = false;
+  let full = true;
+  srv.answer = (a) => {
+    if (a.path.endsWith('/beat') && !lost) {
+      lost = true;
+      return { status: 410, body: { error: 'session_ended', by: 'timeout' } };
+    }
+    return a.path === SESSIONS_URL && lost && full ? { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [] } } : undefined;
+  };
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  await pass(30_000);
+  assert.deepEqual(p.state, { kind: 'none' });
+  await pass(5_000);
+  assert.deepEqual(p.state, { kind: 'none' });
+  assert.equal(srv.asked.filter((a) => a.path === SESSIONS_URL).length, 3);
+  full = false;
+  await pass(10_000);
+  assert.equal(p.state.kind, 'open');
+  assert.ok(!at.states.some((s) => s.kind === 'busy'));
+  p.close();
+});
+
+for (const [name, answer, failedAfter] of [
+  ['a 502', { status: 502 }, 1_000],
+  ['no answer', 'silence', 5_000],
+] as const) {
+  test(`a first opening that gets ${name} from a server known to keep sessions is tried again`, async (t) => {
+    const pass = clock(t);
+    const srv = server();
+    let failing = true;
+    srv.answer = () => (failing ? answer : undefined);
+    const local = memory();
+    local.setItem(KEEPS_SESSIONS_KEY, '1');
+    const { p } = player(srv, { local });
+    void p.start({ itemId: 'title-1' });
+    await pass(failedAfter);
+    assert.deepEqual(p.state, { kind: 'none' });
+    failing = false;
+    await pass(5_000);
+    assert.equal(p.state.kind, 'open');
+    p.close();
+  });
+}
+
 test('left while it was opening, and shown again: it opens, and does not wait for good', async (t) => {
   clock(t);
   const srv = server();
