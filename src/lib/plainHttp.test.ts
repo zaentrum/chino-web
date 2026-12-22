@@ -74,6 +74,16 @@ test("https is never given one, and a browser's own is never replaced", () => {
   }
 });
 
+test("a digest asked without an algorithm is a rejected promise, as the browser's own", async () => {
+  const crypto = insecure();
+  provideSha256({ protocol: 'http:' }, crypto);
+  for (const algorithm of [undefined, {}]) {
+    // Called outside assert.rejects: a throw at once fails the test here.
+    const given = crypto.subtle!.digest(algorithm as unknown as string, utf8('abc'));
+    await assert.rejects(given, { name: 'TypeError' });
+  }
+});
+
 test("an identifier is the browser's where it offers one, else made of its random values in the same form", () => {
   const own = '00000000-0000-4000-8000-000000000000';
   assert.equal(newId({ getRandomValues: () => assert.fail('asked for random values'), randomUUID: () => own }), own);

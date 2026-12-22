@@ -51,15 +51,17 @@ export function signInRefused(location: { protocol: string; hostname: string }):
   return location.protocol === 'http:' && !isHomeAddress(location.hostname);
 }
 
-function digest(algorithm: AlgorithmIdentifier, data: BufferSource): Promise<ArrayBuffer> {
+// async: whatever is wrong with a call rejects its promise, as the browser's
+// own digest does, and nothing is thrown at once.
+async function digest(algorithm: AlgorithmIdentifier, data: BufferSource): Promise<ArrayBuffer> {
   const name = typeof algorithm === 'string' ? algorithm : algorithm.name;
   if (name.toUpperCase() !== 'SHA-256') {
-    return Promise.reject(new DOMException('Only SHA-256 on plain http.', 'NotSupportedError'));
+    throw new DOMException('Only SHA-256 on plain http.', 'NotSupportedError');
   }
   const bytes = ArrayBuffer.isView(data)
     ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
     : new Uint8Array(data);
-  return Promise.resolve(sha256(bytes).buffer);
+  return sha256(bytes).buffer;
 }
 
 /**
