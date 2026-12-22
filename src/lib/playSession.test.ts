@@ -32,6 +32,7 @@ interface Asked {
   body: Record<string, unknown> | null;
   authorization: string | undefined;
   keepalive: boolean;
+  signal: AbortSignal | null | undefined;
 }
 
 interface Answer {
@@ -55,6 +56,7 @@ function server() {
         body: typeof init.body === 'string' ? JSON.parse(init.body) : null,
         authorization: (init.headers as Record<string, string>)?.Authorization,
         keepalive: init.keepalive === true,
+        signal: init.signal,
       };
       asked.push(a);
       let answer = it.answer?.(a);
@@ -514,6 +516,126 @@ test('a handed-over session is not taken by another account, another kind of pla
     next.p.close();
   }
 });
+
+test('a beat with no answer is given up after 10 s, and the next one goes: a later refusal is still heard', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let silent = true;
+  srv.answer = (a) => (a.path.endsWith('/beat') && silent ? 'silence' : undefined);
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  await pass(30_000);
+  // What a refused request asks while the beat is on its way.
+  let answered: string | undefined;
+  void p.check().then((r) => (answered = r));
+  await pass(9_999);
+  assert.equal(answered, undefined);
+  await pass(1);
+  assert.equal(answered, 'unknown');
+  assert.equal(srv.beats()[0].signal?.aborted, true);
+  silent = false;
+  await pass(5_000);
+  assert.equal(srv.beats().length, 2);
+  assert.equal(await p.check(), 'alive');
+  p.close();
+});
+
+test('a stop and a closing with no answer are given up after 10 s', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  srv.answer = (a) => {
+    if (a.method === 'DELETE') return 'silence';
+    return a.path === SESSIONS_URL && a.body?.itemId === 'title-1'
+      ? { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [{ id: 'other' }] } }
+      : undefined;
+  };
+  const busy = player(srv);
+  await busy.p.start({ itemId: 'title-1' });
+  let stopped: unknown;
+  void busy.p.stopStream('other').then((r) => (stopped = r));
+  await pass(10_000);
+  assert.deepEqual(stopped, { ok: false, status: null });
+  const open = player(srv);
+  await open.p.start({ itemId: 'title-2' });
+  open.p.close();
+  const closing = srv.asked.at(-1);
+  assert.equal(closing?.signal?.aborted, false);
+  await pass(10_000);
+  assert.equal(closing?.signal?.aborted, true);
+  busy.p.close();
+});
+
+test('after a lost session an opening that fails is tried again, with growing pauses, until one opens', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let lost = false;
+  let failing = true;
+  srv.answer = (a) => {
+    if (a.path.endsWith('/beat') && !lost) {
+      lost = true;
+      return { status: 410, body: { error: 'session_ended', by: 'timeout' } };
+    }
+    return a.path === SESSIONS_URL && lost && failing ? { status: 502 } : undefined;
+  };
+  const { p, at } = player(srv);
+  const openings = () => srv.asked.filter((a) => a.path === SESSIONS_URL).length;
+  await p.start({ itemId: 'title-1' });
+  await pass(30_000);
+  assert.deepEqual(p.state, { kind: 'none' });
+  assert.equal(openings(), 2);
+  for (const wait of [5_000, 10_000, 20_000, 40_000, 60_000, 60_000]) {
+    const before = openings();
+    await pass(wait - 1);
+    assert.equal(openings(), before, `before ${wait}`);
+    await pass(1);
+    assert.equal(openings(), before + 1, `after ${wait}`);
+  }
+  failing = false;
+  await pass(60_000);
+  assert.equal(p.state.kind, 'open');
+  assert.deepEqual(at.renewed, [null, 'pass2']);
+  p.close();
+});
+
+test('left while it was opening, and shown again: it opens, and does not wait for good', async (t) => {
+  clock(t);
+  const srv = server();
+  let answer: (a: Answer) => void = () => {};
+  srv.answer = (a) => (a.method === 'POST' ? new Promise<Answer>((r) => (answer = r)) : undefined);
+  const { p } = player(srv);
+  const started = p.start({ itemId: 'title-1' });
+  await settle();
+  p.close();
+  answer({ status: 201, body: { id: 'early', stream: 'early-pass', beatSeconds: 30 } });
+  await started;
+  await settle();
+  srv.answer = null;
+  p.revive();
+  await settle();
+  assert.equal(p.state.kind, 'open');
+  assert.deepEqual(srv.paths(), ['POST /', 'DELETE /early', 'POST /']);
+  p.close();
+});
+
+for (const status of [401, 500]) {
+  test(`a beat answered ${status} again and again goes back to the beat's pace after three tries`, async (t) => {
+    const pass = clock(t);
+    const srv = server();
+    srv.answer = (a) => (a.path.endsWith('/beat') ? { status } : undefined);
+    const { p } = player(srv);
+    await p.start({ itemId: 'title-1' });
+    await pass(30_000);
+    for (let n = 2; n <= 4; n++) {
+      await pass(5_000);
+      assert.equal(srv.beats().length, n);
+    }
+    await pass(29_999);
+    assert.equal(srv.beats().length, 4);
+    await pass(1);
+    assert.equal(srv.beats().length, 5);
+    p.close();
+  });
+}
 
 test('a pass replaces the ?stream= of an address and nothing else of it', () => {
   assert.equal(withPass('/a/b.m4s?stream=old', 'new'), '/a/b.m4s?stream=new');

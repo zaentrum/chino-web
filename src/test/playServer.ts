@@ -15,6 +15,8 @@ export interface Reply {
   status?: number;
   body?: unknown;
   headers?: Record<string, string>;
+  /** The answer never comes. */
+  never?: boolean;
 }
 
 /** A browser's storage, empty. Stubbed, since some Node versions put their
@@ -71,6 +73,7 @@ export function playServer() {
         reply = { status: 404 };
       }
     }
+    if (reply.never) return new Promise<Response>(() => {});
     const status = reply.status ?? 200;
     return new Response(status === 204 ? null : JSON.stringify(reply.body ?? {}), { status, headers: reply.headers });
   });

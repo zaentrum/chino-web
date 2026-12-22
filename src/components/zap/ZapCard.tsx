@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { Bookmark, Maximize, VolumeX } from 'lucide-react';
 import { useAuth } from 'react-oidc-context';
-import { refusalCode, retryAfterMs, withPass, type PlaySession } from '../../lib/playSession';
+import { DroppedSource, refusalCode, retryAfterMs, withPass, type PlaySession } from '../../lib/playSession';
 import { useDeviceCaps } from '../../hooks/useDeviceCaps';
 import { useItem } from '../../hooks/useItem';
 import { useWatchlist } from '../../hooks/useUserFlags';
@@ -96,21 +96,22 @@ export function ZapCard({
   const auth = useAuth();
   const passRef = useRef(pass);
   passRef.current = pass;
-  // In a session hls.js takes the pass as it is when it asks (xhrSetup), so
-  // another pass builds no new source.
-  const sourcePass = session?.pass() && Hls.isSupported() ? 'session' : pass;
-  // The source a refused request dropped, built again once the session is
-  // there, where the clip was (resumeAtRef).
-  const droppedRef = useRef(false);
+  // Once in a session, hls.js takes the pass as it is when it asks
+  // (xhrSetup) - the next session's, or the stream token while there is
+  // none - so another pass builds no new source.
+  const sourcePass = session?.held() && Hls.isSupported() ? 'session' : pass;
+  // The source a refused request dropped is built again once the session has
+  // answered, where the clip was (resumeAtRef).
   const resumeAtRef = useRef<number | null>(null);
   const renewedRef = useRef(false);
   const [rebuilt, setRebuilt] = useState(0);
-  const rebuild = () => {
-    if (!droppedRef.current) return;
-    droppedRef.current = false;
-    setRebuilt((n) => n + 1);
-  };
-  useEffect(rebuild, [pass]);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const [dropped] = useState(
+    () => new DroppedSource({ check: () => sessionRef.current?.check() ?? Promise.resolve('ended' as const) }, () => setRebuilt((n) => n + 1)),
+  );
+  useEffect(() => dropped.renewed(), [dropped, pass]);
+  useEffect(() => () => dropped.stop(), [dropped]);
   // What this device decodes, as the player, the prefetch and the prewarm
   // send it (hooks/useDeviceCaps.ts): the server filters a packaged ladder
   // by it, and serves and warms the same rungs for all of them.
@@ -388,6 +389,7 @@ export function ZapCard({
     // t=0 — the server-side ?t= path is ignored for those.
     const seekSec = resumeAtRef.current ?? midpoint.seekSec;
     resumeAtRef.current = null;
+    dropped.stop();
     const seekIfNeeded = () => {
       if (seekSec > 0 && Math.abs(v.currentTime - seekSec) > 0.5) {
         v.currentTime = seekSec;
@@ -447,7 +449,7 @@ export function ZapCard({
       startPosition: seekSec,
       // Every request goes out with the session's pass as it is now.
       xhrSetup: (xhr, url) => {
-        const now = session?.pass();
+        const now = session?.pass() ?? (session?.held() ? passRef.current : null);
         if (!now) return;
         const next = withPass(url, now);
         if (next !== url) xhr.open('GET', next, true);
@@ -469,16 +471,13 @@ export function ZapCard({
       // one: the clip is built again, at its place. A refused pass: another
       // session is opened, once.
       const ended = status === 410 && code === 'session_ended';
-      if (session?.pass() && (ended || (status === 401 && !renewedRef.current))) {
+      if (session && ((ended && session.held()) || (status === 401 && !renewedRef.current && session.pass()))) {
         renewedRef.current ||= !ended;
         const checked = ended ? session.check() : session.reopen();
-        droppedRef.current = true;
         resumeAtRef.current = v.currentTime > 0 ? v.currentTime : null;
         hls.destroy();
         hlsRef.current = null;
-        void checked.then((result) => {
-          if (result === 'alive' || result === 'renewed') rebuild();
-        });
+        dropped.drop(checked);
         return;
       }
       // The server could not check the session: asked again after its

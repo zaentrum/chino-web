@@ -108,6 +108,39 @@ test('a clip refused because the session ran out: another session, and the clip 
   expect((FakeHls.last.config as { startPosition?: number }).startPosition).toBe(123);
 });
 
+const gone = { error: 'session_ended', by: 'timeout' };
+
+test('a clip refused while the beat gets no good answer is asked for again once it does', async () => {
+  let down = true;
+  zapServer(6, (r) => (r.url.endsWith('/beat') && down ? { status: 500 } : undefined));
+  await visit();
+  const first = FakeHls.last;
+  await act(async () => first.refuse(410, gone));
+  for (let i = 0; i < 3; i++) await pass();
+  expect(FakeHls.last).toBe(first);
+  down = false;
+  await pass(5_000);
+  for (let i = 0; i < 3; i++) await pass();
+  expect(FakeHls.last).not.toBe(first);
+});
+
+test('a clip refused while the beat says the session is alive: built again once, then not for 5 s', async () => {
+  zapServer(7);
+  await visit();
+  const built = () => FakeHls.instances.length;
+  const at = built();
+  await act(async () => FakeHls.last.refuse(410, gone));
+  for (let i = 0; i < 3; i++) await pass();
+  expect(built()).toBe(at + 1);
+  await act(async () => FakeHls.last.refuse(410, gone));
+  for (let i = 0; i < 3; i++) await pass();
+  expect(built()).toBe(at + 1);
+  await pass(4_999);
+  expect(built()).toBe(at + 1);
+  await pass(1);
+  expect(built()).toBe(at + 2);
+});
+
 test('stopped by an admin: the screen in the pager\'s place, and no card left', async () => {
   zapServer(5, (r) => (r.url.endsWith('/beat') ? { status: 410, body: { error: 'session_ended', by: 'admin' } } : undefined));
   const view = await visit();

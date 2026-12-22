@@ -304,7 +304,7 @@ test('issue 15: the player reads how it was opened as it mounts, its back and ev
   );
   // Every episode the player goes on to replaces its entry, and is told how the row was opened;
   // the player's play session goes with it.
-  assert.match(src, /session\.handOver\(\);\s*(?:\/\/[^\n]*\s*)*window\.location\.replace\(toApp\(episodeAddress\(id, \{ binge, fromApp \}\)\)\);/);
+  assert.match(src, /session\.handOver\(\);\s*(?:\/\/[^\n]*\n\s*)*window\.location\.replace\(toApp\(episodeAddress\(id, \{ binge, fromApp \}\)\)\);/);
   assert.equal(src.match(/episodeAddress\(/g)?.length, 1);
   assert.equal(src.match(/goToEpisode\([^;\n]*, true\)/g)?.length, 4);
   assert.equal(src.match(/goToEpisode\([^;\n]*, false\)/g)?.length, 1);
