@@ -75,6 +75,8 @@ export function provideSha256(
   crypto: { subtle?: unknown } = window.crypto,
 ): boolean {
   if (location.protocol !== 'http:' || crypto.subtle) return false;
+  // The player library takes the browser's path once `subtle` exists, so its
+  // software decryption of AES-128 streams no longer works on plain http.
   Object.defineProperty(crypto, 'subtle', { configurable: true, value: Object.freeze({ digest }) });
   return true;
 }
