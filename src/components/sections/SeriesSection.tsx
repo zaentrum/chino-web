@@ -1,18 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { MediaCard } from '../MediaCard';
-import { BrowseFilters, type BrowseQuery } from '../BrowseFilters';
+import { BrowseFilters } from '../BrowseFilters';
 import { LoadingState } from '../LoadingState';
 import { CouldntLoad } from '../CouldntLoad';
 import { couldntLoad } from '../../lib/loadFailure';
 import { endOfList } from '../../lib/paging';
 import { BROWSE_GRID, BROWSE_HEADING, BROWSE_HEADINGS } from '../../lib/chromeWords';
-import { usePagedItems } from '../../hooks/useItems';
+import { useBrowse } from '../../hooks/useBrowse';
 
 const PAGE_SIZE = 48;
 
 export function SeriesSection() {
-  const [filter, setFilter] = useState<BrowseQuery>({});
-  const { items, loading, error, hasMore, loadMore, retry } = usePagedItems('series', PAGE_SIZE, filter);
+  const { query, setQuery, count, items, total, loading, error, hasMore, loadMore, retry } = useBrowse('series', PAGE_SIZE);
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -33,7 +32,7 @@ export function SeriesSection() {
   return (
     <div>
       <h1 className={BROWSE_HEADING}>{BROWSE_HEADINGS.series}</h1>
-      <BrowseFilters value={filter} onChange={setFilter} />
+      <BrowseFilters kind="series" value={query} onChange={setQuery} count={count} />
       {items.length === 0 && loading ? (
         <LoadingState variant="full" />
       ) : items.length === 0 && error ? (
@@ -66,11 +65,12 @@ export function SeriesSection() {
             <div className="mt-6 flex justify-center">
               <LoadingState />
             </div>
-          ) : (
+          ) : total === undefined ? (
+            // Where the server gives a total, the filter bar's count says it.
             <div className="mt-6 text-center text-xs text-chino-muted">
               {endOfList(items.length, 'shows')}
             </div>
-          )}
+          ) : null}
         </>
       )}
     </div>

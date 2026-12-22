@@ -116,6 +116,17 @@ held sideways (the safe area's band at the sides) stays clear. Without a
   pictures (in a worker where the browser has them) and the player draws each
   one, on a canvas just round them.
 
+## The filter bar
+
+Movies and shows are narrowed by the design system's filter bar
+(`src/components/BrowseFilters.tsx`, `src/lib/browse.ts`): the search, genres,
+decade, the sort, the count and clear all, folded behind **filters** where the
+bar is narrower than 640 px. Where `/api/config` says
+`features.browse_filters`, `GET /api/v1/items` is asked with `genre` once for
+each genre ticked and `title_contains` for the search. Without it the bar has
+no search, and genres takes one choice. The count is the answer's `total`;
+where a server gives none, the line under the grid says how many there are.
+
 ## Movies and shows apart
 
 Where `/api/config` says `features.watchlist_kinds`, settings have the group
