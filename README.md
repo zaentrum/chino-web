@@ -64,6 +64,18 @@ docker run --rm -p 8080:8080 chino-web
 `nginx.conf` provides SPA fallback (client-side routing), aggressive caching of
 hashed assets, and a `/healthz` endpoint.
 
+## Plain http at home
+
+The app works on a plain-http origin at a home address
+([reaching it at home](https://github.com/zaentrum/zaentrum/blob/main/spec/platform/home.md#the-web-apps),
+`src/lib/plainHttp.ts`): a private or link-local address, this device, or a
+name ending in `.local` or `.localhost`. A browser offers no `crypto.subtle`
+and no `crypto.randomUUID()` there, so the app brings SHA-256 (`digest` alone,
+`src/lib/sha256.ts`) for the sign-in's check value and a bug report's
+fingerprint, and makes identifiers from `crypto.getRandomValues()`. On https
+the browser's own are used. No service worker runs on plain http. Plain http
+at any other host shows **can't sign in here** and starts no sign-in.
+
 ## The picture
 
 The player fits the title's own picture to the screen, not its coded frame

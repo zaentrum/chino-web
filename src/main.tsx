@@ -12,6 +12,12 @@ import { RotateCw } from 'lucide-react';
 import { TRY_AGAIN, startupFailure } from './lib/loadFailure';
 import { LOADING_NAME } from './lib/playerStatus';
 import { FailureDetails } from './components/CouldntLoad';
+import { CantSignIn } from './components/CantSignIn';
+import { provideSha256, signInRefused } from './lib/plainHttp';
+
+// A page on plain http has no crypto.subtle: the SHA-256 the sign-in and a
+// bug report's fingerprint need, given before either runs (lib/plainHttp.ts).
+provideSha256();
 
 // Global error / unhandled-rejection listeners → auto bug reports.
 // Installed before the first render so even a crash during mount is
@@ -89,6 +95,16 @@ function renderApp(cfg: RuntimeConfig) {
 // /api/config, then mount the app configured with the discovered OIDC
 // authority + client id. On failure render an on-brand error with Retry.
 async function bootstrap() {
+  // Plain http at a host that is no home address: no sign-in starts, and
+  // the page says so in place of the app.
+  if (signInRefused(window.location)) {
+    root.render(
+      <StrictMode>
+        <CantSignIn />
+      </StrictMode>,
+    );
+    return;
+  }
   root.render(
     <StrictMode>
       <BootstrapLoading />

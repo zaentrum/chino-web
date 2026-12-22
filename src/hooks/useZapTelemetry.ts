@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { tabMayWrite } from '../auth/tabAccount';
+import { newId } from '../lib/plainHttp';
 
 // Zap-specific event kinds we POST to the existing /api/v1/play/events
 // sink. The server accepts arbitrary `kind` strings and bumps a
@@ -59,7 +60,7 @@ interface UseZapTelemetry {
 export function useZapTelemetry(): UseZapTelemetry {
   const auth = useAuth();
   const token = auth.user?.access_token;
-  const sessionIdRef = useRef<string>(crypto.randomUUID());
+  const sessionIdRef = useRef<string>(newId());
   const queueRef = useRef<QueuedEvent[]>([]);
 
   const flush = useCallback((final: boolean) => {

@@ -25,6 +25,7 @@ import {
 import { TRY_AGAIN, removedTitle, streamFailureReason } from '../lib/loadFailure';
 import { START_PLAYBACK, START_PLAYBACK_BUTTON, UNMUTE, UNMUTE_LOOK } from '../lib/chromeWords';
 import { playFromPress } from '../lib/startPlayback';
+import { newId } from '../lib/plainHttp';
 import { HELD_FRAME, frameToHold, releasesHeldFrame } from '../lib/heldFrame';
 import {
   FURTHER_TAP_MS,
@@ -722,7 +723,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // ---- Telemetry batcher + resume + stall recovery state ----
   // sessionId stays stable for the whole player mount so server-side
   // analytics can group events.
-  const sessionIdRef = useRef<string>(crypto.randomUUID());
+  const sessionIdRef = useRef<string>(newId());
   // Buffered telemetry events queued by reportEvent(); flushed every
   // 30s (interval) or on pagehide / unmount.
   const telemetryQueueRef = useRef<TelemetryEvent[]>([]);
