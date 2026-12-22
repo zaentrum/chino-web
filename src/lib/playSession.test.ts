@@ -1,0 +1,563 @@
+// node --test (type stripping, Node >= 22.18). Excluded from the app's tsc program.
+//
+// The play session of spec/portal/people.md (A play session), against a
+// stand-in of chino-api's three routes, on a clock moved by hand.
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  HANDOVER_KEY,
+  HANDOVER_MS,
+  KEEPS_SESSIONS_KEY,
+  OPEN_LIMIT_MS,
+  PLAYING_TAB_KEY,
+  PlaySession,
+  SESSIONS_URL,
+  askAgain,
+  refusalCode,
+  reportOf,
+  retryAfterMs,
+  serverKeepsSessions,
+  withPass,
+  type PlayKind,
+  type PlayReport,
+  type PlaySessionState,
+} from './playSession.ts';
+
+const tokenOf = (sub: string) => `header.${Buffer.from(JSON.stringify({ sub })).toString('base64')}.signature`;
+const BEARER = tokenOf('anna');
+
+interface Asked {
+  method: string;
+  path: string;
+  body: Record<string, unknown> | null;
+  authorization: string | undefined;
+  keepalive: boolean;
+}
+
+interface Answer {
+  status: number;
+  body?: unknown;
+  headers?: Record<string, string>;
+}
+
+/** chino-api's session routes: opens s1, s2, …, beats and ends answer 204.
+ *  `answer` overrides; 'silence' never answers, 'down' is no server. */
+function server() {
+  const asked: Asked[] = [];
+  let opened = 0;
+  const it = {
+    asked,
+    answer: null as null | ((a: Asked) => Answer | 'silence' | 'down' | Promise<Answer> | undefined),
+    fetch: async (url: string, init: RequestInit): Promise<Response> => {
+      const a: Asked = {
+        method: init.method ?? 'GET',
+        path: url,
+        body: typeof init.body === 'string' ? JSON.parse(init.body) : null,
+        authorization: (init.headers as Record<string, string>)?.Authorization,
+        keepalive: init.keepalive === true,
+      };
+      asked.push(a);
+      let answer = it.answer?.(a);
+      if (answer === 'silence') return new Promise<never>(() => {});
+      if (answer === 'down') throw new TypeError('Failed to fetch');
+      if (!answer) {
+        if (url === SESSIONS_URL) {
+          opened += 1;
+          answer = { status: 201, body: { id: `s${opened}`, stream: `pass${opened}`, beatSeconds: 30, expiresAt: 'x' } };
+        } else {
+          answer = { status: 204 };
+        }
+      }
+      const r = await answer;
+      return new Response(r.status === 204 ? null : JSON.stringify(r.body ?? {}), { status: r.status, headers: r.headers });
+    },
+    paths: () => asked.map((a) => `${a.method} ${a.path.slice(SESSIONS_URL.length) || '/'}`),
+    beats: () => asked.filter((a) => a.path.endsWith('/beat')),
+  };
+  return it;
+}
+
+function memory() {
+  const map = new Map<string, string>();
+  return {
+    map,
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => void map.set(k, v),
+    removeItem: (k: string) => void map.delete(k),
+  };
+}
+
+const DEVICE = { id: '0123456789abcdef0123456789abcdef', name: 'Firefox on Linux', kind: 'computer' };
+
+function player(
+  srv: ReturnType<typeof server>,
+  o: {
+    kind?: PlayKind;
+    tab?: string;
+    local?: ReturnType<typeof memory>;
+    session?: ReturnType<typeof memory>;
+    bearer?: string;
+    mayWrite?: boolean;
+  } = {},
+) {
+  const local = o.local ?? memory();
+  const session = o.session ?? memory();
+  const p = new PlaySession({
+    kind: o.kind ?? 'play',
+    fetch: srv.fetch,
+    bearer: () => o.bearer ?? BEARER,
+    mayWrite: () => o.mayWrite ?? true,
+    device: () => DEVICE,
+    client: 'chino-web',
+    tab: o.tab ?? 'tab-1',
+    local,
+    session,
+  });
+  const at: { report: PlayReport; states: PlaySessionState[]; renewed: (string | null)[] } = {
+    report: { state: 'playing', positionSec: 12, height: 1080 },
+    states: [],
+    renewed: [],
+  };
+  p.report = () => at.report;
+  p.onRenew = (next) => at.renewed.push(next);
+  p.subscribe((s) => at.states.push(s));
+  return { p, at, local, session };
+}
+
+/** What the answers on their way set in motion. */
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+};
+
+function clock(t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  return async (ms: number) => {
+    await settle();
+    t.mock.timers.tick(ms);
+    await settle();
+  };
+}
+
+test('a player opens its session before it plays: the title, the device and the client, the bearer in the header alone', async (t) => {
+  clock(t);
+  const srv = server();
+  const { p, local } = player(srv);
+  assert.deepEqual(p.state, { kind: 'opening' });
+  await p.start({ itemId: 'title-1' });
+  assert.deepEqual(p.state, { kind: 'open', pass: 'pass1' });
+  assert.equal(p.pass(), 'pass1');
+  assert.equal(srv.asked.length, 1);
+  assert.equal(srv.asked[0].method, 'POST');
+  assert.equal(srv.asked[0].path, '/api/v1/play/sessions');
+  assert.equal(srv.asked[0].authorization, `Bearer ${BEARER}`);
+  assert.deepEqual(srv.asked[0].body, { kind: 'play', itemId: 'title-1', extraId: null, device: DEVICE, client: 'chino-web' });
+  assert.equal(serverKeepsSessions(local), true);
+  p.close();
+});
+
+test('the beat: every beatSeconds, playing or paused, and the title again only when it is another one', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const { p, at } = player(srv, { kind: 'zap' });
+  await p.start({ itemId: 'title-1' });
+  await pass(29_999);
+  assert.equal(srv.beats().length, 0);
+  await pass(1);
+  assert.deepEqual(srv.beats()[0].path, `${SESSIONS_URL}/s1/beat`);
+  assert.deepEqual(srv.beats()[0].body, { state: 'playing', positionSec: 12, height: 1080 });
+  assert.equal(srv.beats()[0].authorization, `Bearer ${BEARER}`);
+  at.report = { state: 'paused' };
+  await pass(30_000);
+  assert.deepEqual(srv.beats()[1].body, { state: 'paused' });
+  p.setTitle({ itemId: 'title-2', extraId: 'extra-9' });
+  await pass(30_000);
+  assert.deepEqual(srv.beats()[2].body, { state: 'paused', itemId: 'title-2', extraId: 'extra-9' });
+  await pass(30_000);
+  assert.deepEqual(srv.beats()[3].body, { state: 'paused' });
+  // One session for all of it.
+  assert.equal(srv.asked.filter((a) => a.path === SESSIONS_URL).length, 1);
+  p.close();
+});
+
+test('a beat that is overdue goes on tick: a timer slowed or stopped does not lose the session', async (t) => {
+  // Only the date moves: the beat's timer never fires, as in a frozen tab.
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const srv = server();
+  const { p } = player(srv);
+  // setTimeout is the real one here: stopped whatever the test says.
+  t.after(() => p.close());
+  await p.start({ itemId: 'title-1' });
+  t.mock.timers.tick(29_000);
+  p.tick();
+  await settle();
+  assert.equal(srv.beats().length, 0);
+  t.mock.timers.tick(1_000);
+  p.tick();
+  p.tick();
+  await settle();
+  assert.equal(srv.beats().length, 1);
+});
+
+for (const [name, answer] of [
+  ['no server', 'down'],
+  ['a failing server', { status: 500 }],
+  ['a server with no database for sessions', { status: 503, body: { error: 'no database' } }],
+  ['a session needed elsewhere', { status: 403, body: { error: 'forbidden' } }],
+] as const) {
+  test(`${name}: the player plays without a session, and no beat follows`, async (t) => {
+    const pass = clock(t);
+    const srv = server();
+    srv.answer = () => answer;
+    const { p } = player(srv);
+    await p.start({ itemId: 'title-1' });
+    assert.deepEqual(p.state, { kind: 'none' });
+    assert.equal(p.pass(), null);
+    await pass(120_000);
+    assert.equal(srv.asked.length, 1);
+    p.close();
+    assert.equal(srv.asked.length, 1);
+  });
+}
+
+test('a server from before the sessions (404 without a code): plays as before, and is no longer taken to keep them', async (t) => {
+  clock(t);
+  const srv = server();
+  srv.answer = () => ({ status: 404 });
+  const local = memory();
+  local.setItem(KEEPS_SESSIONS_KEY, '1');
+  const { p } = player(srv, { local });
+  await p.start({ itemId: 'title-1' });
+  assert.deepEqual(p.state, { kind: 'none' });
+  assert.equal(serverKeepsSessions(local), false);
+  p.close();
+});
+
+test('an opening with no answer is waited for 5 s; a session that opens after that is closed again', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let answer: (a: Answer) => void = () => {};
+  srv.answer = (a) => (a.method === 'POST' ? new Promise<Answer>((r) => (answer = r)) : undefined);
+  const { p } = player(srv);
+  const started = p.start({ itemId: 'title-1' });
+  await pass(OPEN_LIMIT_MS - 1);
+  assert.deepEqual(p.state, { kind: 'opening' });
+  await pass(1);
+  await started;
+  assert.deepEqual(p.state, { kind: 'none' });
+  answer({ status: 201, body: { id: 'late', stream: 'late-pass', beatSeconds: 30 } });
+  await settle();
+  assert.deepEqual(srv.paths(), ['POST /', 'DELETE /late']);
+  assert.equal(p.pass(), null);
+  p.close();
+});
+
+test('an opening answered "account busy" is sent once more after its Retry-After', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let n = 0;
+  srv.answer = () => (n++ === 0 ? { status: 503, headers: { 'Retry-After': '1' } } : undefined);
+  const { p } = player(srv);
+  const started = p.start({ itemId: 'title-1' });
+  await pass(999);
+  assert.equal(srv.asked.length, 1);
+  await pass(1);
+  await started;
+  assert.deepEqual(p.state, { kind: 'open', pass: 'pass1' });
+  p.close();
+});
+
+test('the two clear refusals: too many streams, with them listed; a title that is not there', async (t) => {
+  clock(t);
+  const srv = server();
+  const sessions = [{ id: 'other', device: { name: 'Living room', kind: 'tv' }, title: 'A title', state: 'playing', startedAt: 'x' }];
+  srv.answer = () => ({ status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions } });
+  const busy = player(srv);
+  await busy.p.start({ itemId: 'title-1' });
+  assert.deepEqual(busy.p.state, { kind: 'busy', maxStreams: 1, sessions });
+  busy.p.close();
+  srv.answer = () => ({ status: 404, body: { error: 'title_not_found' } });
+  const gone = player(srv);
+  await gone.p.start({ itemId: 'title-1' });
+  assert.deepEqual(gone.p.state, { kind: 'missing' });
+  // Zap goes on to the next card: that one is asked for.
+  srv.answer = null;
+  gone.p.setTitle({ itemId: 'title-2' });
+  await settle();
+  assert.deepEqual(gone.p.state, { kind: 'open', pass: 'pass1' });
+  assert.equal(srv.asked.at(-1)?.body?.itemId, 'title-2');
+  gone.p.close();
+});
+
+test('stopping one of the listed streams ends it and opens this player\'s session; a stop that fails leaves the dialog', async (t) => {
+  clock(t);
+  const srv = server();
+  let full = true;
+  srv.answer = (a) => {
+    if (a.method === 'DELETE' && a.path.endsWith('/broken')) return { status: 500 };
+    if (a.method === 'DELETE') {
+      full = false;
+      return undefined;
+    }
+    return full ? { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [{ id: 'other' }] } } : undefined;
+  };
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  assert.deepEqual(await p.stopStream('broken'), { ok: false, status: 500 });
+  assert.equal(p.state.kind, 'busy');
+  assert.deepEqual(await p.stopStream('other'), { ok: true });
+  assert.deepEqual(p.state, { kind: 'open', pass: 'pass1' });
+  assert.deepEqual(srv.paths(), ['POST /', 'DELETE /broken', 'DELETE /other', 'POST /']);
+  p.close();
+});
+
+for (const by of ['admin', 'self'] as const) {
+  test(`410 by ${by}: the stream was stopped; no other session and no more beats`, async (t) => {
+    const pass = clock(t);
+    const srv = server();
+    srv.answer = (a) =>
+      a.path.endsWith('/beat') ? { status: 410, body: { error: 'session_ended', by, ...(by === 'admin' ? { name: 'Alex Urban' } : {}) } } : undefined;
+    const { p, at } = player(srv);
+    await p.start({ itemId: 'title-1' });
+    await pass(30_000);
+    assert.deepEqual(p.state, { kind: 'stopped', by, name: by === 'admin' ? 'Alex Urban' : undefined, here: false });
+    assert.equal(p.pass(), null);
+    assert.deepEqual(at.renewed, []);
+    await pass(120_000);
+    assert.deepEqual(srv.paths(), ['POST /', 'POST /s1/beat']);
+    p.close();
+    assert.equal(srv.asked.length, 2);
+  });
+}
+
+test('410 self with another tab of this browser as the one that opened last: stopped here, not from another device', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const local = memory();
+  const first = player(srv, { local, tab: 'tab-1' });
+  await first.p.start({ itemId: 'title-1' });
+  const second = player(srv, { local, tab: 'tab-2' });
+  await second.p.start({ itemId: 'title-2' });
+  srv.answer = (a) => (a.path === `${SESSIONS_URL}/s1/beat` ? { status: 410, body: { error: 'session_ended', by: 'self' } } : undefined);
+  await pass(30_000);
+  assert.deepEqual(first.p.state, { kind: 'stopped', by: 'self', name: undefined, here: true });
+  assert.equal(second.p.state.kind, 'open');
+  first.p.close();
+  second.p.close();
+});
+
+test('410 timeout: another session is opened without a word, for the same title, and the new pass is told', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let ran = true;
+  srv.answer = (a) => (a.path.endsWith('/beat') && ran ? ((ran = false), { status: 410, body: { error: 'session_ended', by: 'timeout' } }) : undefined);
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  p.setTitle({ itemId: 'title-2' });
+  await pass(30_000);
+  assert.deepEqual(p.state, { kind: 'open', pass: 'pass2' });
+  assert.deepEqual(at.renewed, ['pass2']);
+  assert.deepEqual(at.states.map((s) => s.kind), ['open', 'open']);
+  assert.equal(srv.asked.at(-1)?.body?.itemId, 'title-2');
+  await pass(30_000);
+  assert.equal(srv.asked.at(-1)?.path, `${SESSIONS_URL}/s2/beat`);
+  p.close();
+});
+
+test('a paused player whose session ran out leaves the device to the tab that plays, and opens again when it plays', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  srv.answer = (a) => (a.path === `${SESSIONS_URL}/s1/beat` ? { status: 410, body: { error: 'session_ended', by: 'timeout' } } : undefined);
+  const local = memory();
+  const first = player(srv, { local, tab: 'tab-1' });
+  await first.p.start({ itemId: 'title-1' });
+  first.at.report = { state: 'paused' };
+  local.setItem(PLAYING_TAB_KEY, 'tab-2');
+  await pass(30_000);
+  assert.equal(await first.p.check(), 'unknown');
+  await pass(120_000);
+  first.p.tick();
+  await settle();
+  assert.deepEqual(srv.paths(), ['POST /', 'POST /s1/beat']);
+  first.p.resume();
+  await settle();
+  assert.deepEqual(first.p.state, { kind: 'open', pass: 'pass2' });
+  assert.equal(local.getItem(PLAYING_TAB_KEY), 'tab-1');
+  first.p.close();
+});
+
+test('a session that runs out as soon as it opens, twice: the player plays without one', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  srv.answer = (a) => (a.path.endsWith('/beat') ? { status: 410, body: { error: 'session_ended', by: 'timeout' } } : undefined);
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  assert.equal(await p.check(), 'renewed');
+  await pass(1_000);
+  assert.equal(await p.check(), 'renewed');
+  assert.deepEqual(p.state, { kind: 'none' });
+  assert.equal(srv.asked.filter((a) => a.path === SESSIONS_URL).length, 2);
+  p.close();
+});
+
+test('a beat that gets no answer is sent again 5 s later, a 503 after its Retry-After; the session stays', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const answers: (Answer | 'down')[] = ['down', { status: 503, headers: { 'Retry-After': '2' } }, { status: 204 }];
+  srv.answer = (a) => (a.path.endsWith('/beat') ? answers.shift() : undefined);
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  await pass(30_000);
+  await pass(4_999);
+  assert.equal(srv.beats().length, 1);
+  await pass(1);
+  assert.equal(srv.beats().length, 2);
+  await pass(1_999);
+  assert.equal(srv.beats().length, 2);
+  await pass(1);
+  assert.equal(srv.beats().length, 3);
+  assert.deepEqual(p.state, { kind: 'open', pass: 'pass1' });
+  p.close();
+});
+
+test('leaving: the session is ended with a request that outlives the page, and one that opens after that too', async (t) => {
+  clock(t);
+  const srv = server();
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  p.close();
+  p.close();
+  assert.deepEqual(srv.paths(), ['POST /', 'DELETE /s1']);
+  assert.equal(srv.asked[1].keepalive, true);
+  assert.equal(srv.asked[1].authorization, `Bearer ${BEARER}`);
+
+  const slow = server();
+  let answer: (a: Answer) => void = () => {};
+  slow.answer = (a) => (a.method === 'POST' ? new Promise<Answer>((r) => (answer = r)) : undefined);
+  const left = player(slow);
+  const started = left.p.start({ itemId: 'title-1' });
+  await settle();
+  left.p.close();
+  answer({ status: 201, body: { id: 's9', stream: 'p9', beatSeconds: 30 } });
+  await started;
+  await settle();
+  assert.deepEqual(slow.paths(), ['POST /', 'DELETE /s9']);
+});
+
+test('a player that leaves before it asked opens nothing; a page shown again opens another', async (t) => {
+  clock(t);
+  const srv = server();
+  const early = player(srv);
+  const started = early.p.start({ itemId: 'title-1' });
+  early.p.close();
+  await started;
+  assert.equal(srv.asked.length, 0);
+
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  p.close();
+  p.revive();
+  await settle();
+  assert.deepEqual(p.state, { kind: 'open', pass: 'pass2' });
+  assert.deepEqual(at.renewed, ['pass2']);
+  p.close();
+});
+
+test('another account than the tab\'s writes nothing', async (t) => {
+  clock(t);
+  const srv = server();
+  const { p } = player(srv, { mayWrite: false });
+  await p.start({ itemId: 'title-1' });
+  assert.deepEqual(p.state, { kind: 'none' });
+  assert.equal(srv.asked.length, 0);
+  p.close();
+});
+
+test('the next episode\'s page takes up the session: not closed, not opened again, the next beat names the episode', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const tab = memory();
+  const first = player(srv, { session: tab });
+  await first.p.start({ itemId: 'episode-1' });
+  first.p.handOver();
+  first.p.close();
+  assert.deepEqual(srv.paths(), ['POST /']);
+  const next = player(srv, { session: tab });
+  await next.p.start({ itemId: 'episode-2' });
+  await settle();
+  assert.deepEqual(next.p.state, { kind: 'open', pass: 'pass1' });
+  assert.deepEqual(srv.paths(), ['POST /', 'POST /s1/beat']);
+  assert.equal(srv.beats()[0].body?.itemId, 'episode-2');
+  assert.equal(tab.getItem(HANDOVER_KEY), null);
+  await pass(30_000);
+  assert.equal(srv.beats().length, 2);
+  next.p.close();
+  assert.equal(srv.asked.at(-1)?.method, 'DELETE');
+});
+
+test('a handed-over session is not taken by another account, another kind of player, or late', async (t) => {
+  const pass = clock(t);
+  for (const [o, wait] of [
+    [{ bearer: tokenOf('ben') }, 0],
+    [{ kind: 'zap' as const }, 0],
+    [{}, HANDOVER_MS],
+  ] as const) {
+    const srv = server();
+    const tab = memory();
+    const first = player(srv, { session: tab });
+    await first.p.start({ itemId: 'episode-1' });
+    first.p.handOver();
+    first.p.close();
+    await pass(wait);
+    const next = player(srv, { ...o, session: tab });
+    await next.p.start({ itemId: 'episode-2' });
+    assert.deepEqual(srv.paths(), ['POST /', 'POST /'], JSON.stringify(o));
+    next.p.close();
+  }
+});
+
+test('a pass replaces the ?stream= of an address and nothing else of it', () => {
+  assert.equal(withPass('/a/b.m4s?stream=old', 'new'), '/a/b.m4s?stream=new');
+  assert.equal(
+    withPass('https://h/api/v1/items/x/play/master.m3u8?caps=hvc%2Cac3&stream=old.1&q=high#t', 'n+w/'),
+    'https://h/api/v1/items/x/play/master.m3u8?caps=hvc%2Cac3&stream=n%2Bw%2F&q=high#t',
+  );
+  assert.equal(withPass('/a/b.m4s?q=high', 'new'), '/a/b.m4s?q=high');
+  assert.equal(withPass('/a/upstream=1', 'new'), '/a/upstream=1');
+});
+
+test('a 503 of a play request is asked again after its Retry-After, at most three times', async (t) => {
+  const pass = clock(t);
+  let asked = 0;
+  const done = askAgain(async () => new Response('', { status: ++asked < 3 ? 503 : 200, headers: { 'Retry-After': '1' } }));
+  await pass(1_000);
+  await pass(1_000);
+  assert.equal((await done).status, 200);
+  assert.equal(asked, 3);
+  asked = 0;
+  const never = askAgain(async () => (asked++, new Response('', { status: 503, headers: { 'Retry-After': '1' } })));
+  // Waited past a fourth and a fifth: neither is asked.
+  for (let i = 0; i < 6; i++) await pass(1_000);
+  assert.equal(asked, 3);
+  assert.equal((await never).status, 503);
+  assert.equal(retryAfterMs('1'), 1_000);
+  assert.equal(retryAfterMs('3600'), null);
+  assert.equal(retryAfterMs('Wed, 21 Oct 2026 07:28:00 GMT'), null);
+  assert.equal(retryAfterMs(null), null);
+});
+
+test('the code of a refusal is read off an XHR of either response type', () => {
+  const body = '{"error":"session_ended","by":"admin"}';
+  assert.equal(refusalCode({ response: body }), 'session_ended');
+  assert.equal(refusalCode({ response: new TextEncoder().encode(body).buffer }), 'session_ended');
+  assert.equal(refusalCode({ response: 'not found' }), '');
+  assert.equal(refusalCode({ response: null }), '');
+  assert.equal(refusalCode(undefined), '');
+});
+
+test('the beat\'s word on a video: playing or paused, the second, the height it is named by', () => {
+  const v = { paused: false, ended: false, currentTime: 61.7, videoWidth: 1920, videoHeight: 800 };
+  assert.deepEqual(reportOf(v), { state: 'playing', positionSec: 61, height: 1080 });
+  assert.deepEqual(reportOf({ ...v, paused: true }), { state: 'paused', positionSec: 61, height: 1080 });
+  assert.deepEqual(reportOf({ ...v, ended: true, currentTime: 0, videoWidth: 0, videoHeight: 0 }), { state: 'paused' });
+  assert.deepEqual(reportOf(null), { state: 'paused' });
+});
