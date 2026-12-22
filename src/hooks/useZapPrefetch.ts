@@ -4,6 +4,7 @@ import { useStreamToken } from './useStreamToken';
 import { refinedDeviceCaps, useDeviceCaps } from './useDeviceCaps';
 import { pickZapMidpoint, stampFirstCardSeek } from './useZapMidpoint';
 import { zapPrefetcher, type ZapPrefetchTarget } from '../lib/zapPrefetch';
+import { serverKeepsSessions } from '../lib/playSession';
 import type { KatalogItem } from './useItems';
 
 // Background segment prefetch for the Zap pager. Drives the
@@ -35,14 +36,14 @@ function pickQuality(): 'low' | 'medium' {
 }
 
 /** Build the master.m3u8 URL for a queue item exactly as ZapCard does:
- *  same stream token, same q, same caps - this device's
+ *  same pass, same q, same caps - this device's
  *  (hooks/useDeviceCaps.ts), which is what the server filters a packaged
  *  ladder by, so the variant warmed is the one the card starts on.
- *  Returns null when we can't yet build a usable URL (no stream token) or
+ *  Returns null when we can't yet build a usable URL (no pass) or
  *  when the card has no sane seek point (too-short content → 'fallback'). */
 function buildTarget(
   item: KatalogItem,
-  streamToken: string,
+  pass: string,
   bearer: string | undefined,
   caps: string,
 ): ZapPrefetchTarget | null {
@@ -65,7 +66,7 @@ function buildTarget(
     seekSec = mid.seekSec;
   }
 
-  const params = new URLSearchParams({ stream: streamToken, q: pickQuality() });
+  const params = new URLSearchParams({ stream: pass, q: pickQuality() });
   if (caps) params.set('caps', caps);
   return {
     id: item.id,
@@ -81,6 +82,10 @@ interface UseZapPrefetchOpts {
   queue: KatalogItem[];
   /** The currently-settled card id. null until the first card mounts. */
   activeId: string | null;
+  /** What the cards play with: the visit's session pass, else the stream
+   *  token; null while the session opens. A clip that is only prepared is
+   *  fetched with the visit's pass and takes no place of its own. */
+  pass: string | null;
 }
 
 /**
@@ -94,18 +99,17 @@ interface UseZapPrefetchOpts {
  * Zap). Bookkeeping survives so a re-entry still dedups against what we
  * already warmed this session.
  */
-export function useZapPrefetch({ queue, activeId }: UseZapPrefetchOpts): void {
+export function useZapPrefetch({ queue, activeId, pass }: UseZapPrefetchOpts): void {
   const auth = useAuth();
-  const streamToken = useStreamToken();
   const bearer = auth.user?.access_token;
   const caps = useDeviceCaps();
 
-  // Read queue/token/caps through refs so the warm callback identity
+  // Read queue/pass/caps through refs so the warm callback identity
   // stays stable and effects don't churn on every queue tick.
   const queueRef = useRef(queue);
   useEffect(() => { queueRef.current = queue; }, [queue]);
-  const streamTokenRef = useRef(streamToken);
-  useEffect(() => { streamTokenRef.current = streamToken; }, [streamToken]);
+  const passRef = useRef(pass);
+  useEffect(() => { passRef.current = pass; }, [pass]);
   const bearerRef = useRef(bearer);
   useEffect(() => { bearerRef.current = bearer; }, [bearer]);
   const capsRef = useRef(caps);
@@ -115,7 +119,7 @@ export function useZapPrefetch({ queue, activeId }: UseZapPrefetchOpts): void {
    *  when fromId is null/not-found). Dedup is the engine's job — we
    *  just enumerate candidates and hand them over. */
   const prefetchAhead = useCallback((fromId: string | null) => {
-    const token = streamTokenRef.current;
+    const token = passRef.current;
     if (!token) return;
     const q = queueRef.current;
     if (q.length === 0) return;
@@ -134,14 +138,14 @@ export function useZapPrefetch({ queue, activeId }: UseZapPrefetchOpts): void {
   }, []);
 
   // Trigger (1): feed yields / grows. Warm the head of the queue as soon
-  // as cards (and the stream token) are available, before the user has
-  // settled on anything.
+  // as cards (and a pass) are available, before the user has settled on
+  // anything.
   useEffect(() => {
-    if (!streamToken || queue.length === 0) return;
+    if (!pass || queue.length === 0) return;
     prefetchAhead(activeId);
     // queue identity changes when useZapFeed appends — re-run so newly
     // appended look-ahead cards get warmed too.
-  }, [queue, streamToken, activeId, prefetchAhead]);
+  }, [queue, pass, activeId, prefetchAhead]);
 
   // Trigger (2) is folded into the effect above via `activeId` in the
   // dep array: each settle re-runs prefetchAhead from the new active
@@ -177,7 +181,9 @@ export function useZapAppStartWarm(firstCandidate: KatalogItem | null | undefine
   const bearer = auth.user?.access_token;
 
   useEffect(() => {
-    if (!streamToken || !firstCandidate) return;
+    // Where the server keeps play sessions, a stream is asked for inside one
+    // only: nothing is warmed before Zap opens its own.
+    if (!streamToken || !firstCandidate || serverKeepsSessions(window.localStorage)) return;
     let live = true;
     // With the caps the card will send: by the time Zap opens, the
     // refined ones (hooks/useDeviceCaps.ts).

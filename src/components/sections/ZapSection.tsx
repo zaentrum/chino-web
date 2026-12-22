@@ -10,6 +10,9 @@ import { useZapTelemetry } from '../../hooks/useZapTelemetry';
 import { stampFirstCardSeek } from '../../hooks/useZapMidpoint';
 import { toApp } from '../../lib/basepath';
 import { tabMayWrite } from '../../auth/tabAccount';
+import { usePlaySession } from '../../hooks/usePlaySession';
+import { reportOf } from '../../lib/playSession';
+import { PlayingElsewhere, StreamStopped } from '../StreamLimits';
 import { ZapCard } from '../zap/ZapCard';
 import { CouldntLoad } from '../CouldntLoad';
 import { couldntLoad } from '../../lib/loadFailure';
@@ -94,6 +97,25 @@ export function ZapSection() {
     if (!activeId && queue[0]) setActiveId(queue[0].id);
   }, [queue, activeId]);
 
+  // The visit's play session (spec/portal/people.md): one for all its cards,
+  // opened with the first one's title and told of the card on show by the
+  // next beat. A card that is only prepared has none of its own.
+  const zapTitle = activeId ?? queue[0]?.id;
+  const { state, session } = usePlaySession('zap', zapTitle ? { itemId: zapTitle } : null);
+  // What the cards play with: the session's pass, else the stream token;
+  // nothing is asked for a stream while the session opens or is refused.
+  const playPass = state.kind === 'open' ? state.pass : state.kind === 'none' || state.kind === 'missing' ? streamToken : null;
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
+  useEffect(() => {
+    if (!session) return;
+    session.report = () => {
+      const cards = Array.from(containerRef.current?.children ?? []) as HTMLElement[];
+      return reportOf(cards.find((c) => c.dataset.zapId === activeIdRef.current)?.querySelector('video'));
+    };
+  }, [session]);
+  const pagerShown = state.kind !== 'stopped';
+
   // Client-side byte prefetch: as the feed yields cards and on every
   // settle, fetch() the next few cards' master.m3u8 → variant → init +
   // seek-window segments so the browser disk-caches them ahead of the
@@ -101,7 +123,7 @@ export function ZapSection() {
   // below: the server warms the pipeline, this downloads the bytes the
   // server warmed. The hook owns dedup-by-id, concurrency cap, LRU
   // budget, and aborts everything on unmount (leaving Zap).
-  useZapPrefetch({ queue, activeId });
+  useZapPrefetch({ queue, activeId, pass: playPass });
 
   // Session-wide impression dedup — keyed by itemId, never reset until
   // unmount. Prevents IntersectionObserver flicker (a card briefly
@@ -123,7 +145,7 @@ export function ZapSection() {
   // the timer fires we clear it — no DoSing our own pool with 10
   // prewarms in 2 seconds during rapid scrolling.
   useEffect(() => {
-    if (!streamToken || !activeId) return;
+    if (!playPass || !activeId) return;
     const idx = feed.queue.findIndex((it) => it.id === activeId);
     if (idx < 0) return;
     const next = feed.queue[idx + 1];
@@ -143,6 +165,9 @@ export function ZapSection() {
       // being the exact rung the card will fetch.
       const params = new URLSearchParams({ q: 'medium' });
       if (caps) params.set('caps', caps);
+      // Prewarm is a play request: with the visit's pass.
+      const sessionPass = session?.pass();
+      if (sessionPass) params.set('stream', sessionPass);
       const url = `/api/v1/items/${encodeURIComponent(id)}/play/prewarm?${params.toString()}`;
       fetch(url, {
         method: 'POST',
@@ -155,7 +180,7 @@ export function ZapSection() {
       });
     }, PREWARM_DEBOUNCE_MS);
     return () => window.clearTimeout(tid);
-  }, [activeId, feed.queue, streamToken, auth.user?.access_token, caps]);
+  }, [activeId, feed.queue, playPass, auth.user?.access_token, caps]);
 
   // Session-wide mute state. Lifted out of ZapCard so that unmuting
   // once survives every swipe afterwards — the browser autoplay
@@ -193,7 +218,7 @@ export function ZapSection() {
     // queue.length so a refill re-attaches the observer to new
     // children. Re-observing previously-observed nodes is a no-op so
     // this is safe.
-  }, [feed.queue.length]);
+  }, [feed.queue.length, pagerShown]);
 
   // ---- Signal handlers — passed to every ZapCard ----
   const handleImpression = useCallback<NonNullable<Parameters<typeof ZapCard>[0]['onImpression']>>((info) => {
@@ -273,6 +298,13 @@ export function ZapSection() {
   if (!auth.isAuthenticated) {
     return <EmptyState title="sign in to start zapping" />;
   }
+  if (state.kind === 'stopped') {
+    return (
+      <ZapStateShell>
+        <StreamStopped state={state} inPlace />
+      </ZapStateShell>
+    );
+  }
   if (feed.loading && feed.queue.length === 0) {
     return (
       <ZapStateShell>
@@ -300,32 +332,47 @@ export function ZapSection() {
   const activeIndex = Math.max(0, queue.findIndex((it) => it.id === activeId));
 
   return (
-    <ZapPagerShell containerRef={containerRef}>
-      {queue.map((item, i) => {
-        const distance = Math.abs(i - activeIndex);
-        const visible = distance <= 1;
-        const isActive = item.id === activeId;
-        return (
-          <ZapSlot key={item.id} item={item}>
-            {visible ? (
-              <ZapCard
-                item={item}
-                active={isActive}
-                sound={sound}
-                setSound={setSound}
-                onImpression={handleImpression}
-                onDwellEnd={handleDwellEnd}
-                onComplete={handleComplete}
-                onExpand={handleExpand}
-                onSaveToggle={handleSaveToggle}
-              />
-            ) : (
-              <ZapPlaceholder item={item} />
-            )}
-          </ZapSlot>
-        );
-      })}
-    </ZapPagerShell>
+    <>
+      <ZapPagerShell containerRef={containerRef}>
+        {queue.map((item, i) => {
+          const distance = Math.abs(i - activeIndex);
+          const visible = distance <= 1;
+          const isActive = item.id === activeId;
+          return (
+            <ZapSlot key={item.id} item={item}>
+              {visible ? (
+                <ZapCard
+                  item={item}
+                  active={isActive}
+                  pass={playPass}
+                  session={session}
+                  sound={sound}
+                  setSound={setSound}
+                  onImpression={handleImpression}
+                  onDwellEnd={handleDwellEnd}
+                  onComplete={handleComplete}
+                  onExpand={handleExpand}
+                  onSaveToggle={handleSaveToggle}
+                />
+              ) : (
+                <ZapPlaceholder item={item} />
+              )}
+            </ZapSlot>
+          );
+        })}
+      </ZapPagerShell>
+      {state.kind === 'busy' && session ? (
+        <PlayingElsewhere
+          maxStreams={state.maxStreams}
+          sessions={state.sessions}
+          session={session}
+          onCancel={() => {
+            if (window.history.length > 1) window.history.back();
+            else window.location.assign(toApp('/'));
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 
