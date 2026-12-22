@@ -20,7 +20,7 @@ const ISSUER = 'https://sign-in.test/realm';
 const KEY = `oidc.user:${ISSUER}:chino`;
 
 /** An access token that names its account, as far as the app reads one. */
-const token = (n: number) => `header.${btoa(JSON.stringify({ sub: 'anna', n }))}.signature`;
+const token = (n: number, sub = 'anna') => `header.${btoa(JSON.stringify({ sub, n }))}.signature`;
 
 // The sign-in service's answers to a renewal.
 
@@ -463,6 +463,44 @@ describe('two tabs that send the same refresh token', () => {
     expect(signInFailed()).toBeNull();
     expect(app()).not.toBeNull();
     expect(went).toEqual([]);
+  });
+});
+
+describe('an answer about a sign-in that is gone', () => {
+  const ANSWERS: Array<[string, () => Response]> = [
+    ['new tokens', renewed],
+    ['a refusal', refused],
+    ['nothing usable', page(503)],
+  ];
+
+  /** The automatic renewal of anna's sign-in is out; `meanwhile` changes the
+   *  store, as another tab would; then the answer comes. */
+  async function answeredAfter(what: () => Response, meanwhile: () => void) {
+    answer = 'silence';
+    await open(90);
+    await toFirstRenewal();
+    meanwhile();
+    await act(async () => answerLate(what));
+    await pass(3_000);
+  }
+
+  it.each(ANSWERS)('signed out in another tab meanwhile: %s stores nothing', async (_, what) => {
+    await answeredAfter(what, () => localStorage.removeItem(KEY));
+    expect(stored()).toBeNull();
+    expect(signInFailed()).toBeNull();
+    await pass(600_000);
+    expect(sent.length).toBe(1);
+  });
+
+  it.each(ANSWERS)('another account signed in meanwhile: %s leaves that sign-in', async (_, what) => {
+    const bob = { access_token: token(1, 'bob'), refresh_token: 'bob-1', profile: { sub: 'bob' } };
+    await answeredAfter(what, () =>
+      localStorage.setItem(KEY, JSON.stringify({ ...stored(), ...bob, expires_at: Math.floor(Date.now() / 1000) + 3600 })),
+    );
+    expect(stored()).toMatchObject(bob);
+    expect(signInFailed()).toBeNull();
+    await pass(600_000);
+    expect(sent.length).toBe(1);
   });
 });
 

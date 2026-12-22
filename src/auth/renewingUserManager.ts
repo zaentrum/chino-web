@@ -4,7 +4,7 @@
 // here is where one is told apart as refused or not answered (lib/renewal.ts)
 // and where one not answered is tried again.
 
-import { UserManager, type SigninSilentArgs, type User, type UserManagerSettings } from 'oidc-client-ts';
+import { User, UserManager, type SigninSilentArgs, type UseRefreshTokenArgs, type UserManagerSettings } from 'oidc-client-ts';
 import { GIVE_UP_MS, RENEWAL_LIMIT_MS, RenewalUnanswered, Retries, SECOND_LOOK_MS, signInEnded } from '../lib/renewal';
 
 export class RenewingUserManager extends UserManager {
@@ -68,15 +68,23 @@ export class RenewingUserManager extends UserManager {
       this.retries.answered();
       return user;
     } catch (error) {
+      // All tabs share the store. A refresh token may be taken once, so the
+      // tab that sent it second is refused while the sign-in holds - maybe
+      // before the first one has its tokens: looked at once more.
+      let now = await this.inPlaceOf(held.refresh_token);
+      if (now === undefined && signInEnded(error)) {
+        await new Promise((resolve) => setTimeout(resolve, SECOND_LOOK_MS));
+        now = await this.inPlaceOf(held.refresh_token);
+      }
+      // The sign-in this was sent for is gone: what the store holds in its
+      // place is the answer. Another account loads the app anew
+      // (auth/tabAccount.ts).
+      if (now !== undefined) {
+        this.retries.answered();
+        if (now) await this._events.load(now);
+        return now;
+      }
       if (signInEnded(error)) {
-        // All tabs share the store, and a refresh token may be taken once:
-        // the tab that sent it second is refused while the sign-in holds.
-        const newer = await this.renewedElsewhere(held);
-        if (newer) {
-          this.retries.answered();
-          await this._events.load(newer);
-          return newer;
-        }
         const waited = this.retries.waiting;
         this.retries.answered();
         // A renewal waited for an answer, and this is it. Who asked may only
@@ -91,19 +99,28 @@ export class RenewingUserManager extends UserManager {
     }
   }
 
-  /** The same account's tokens, stored under another refresh token than
-   *  `sent`'s; null where there are none. Looked for once more after a
-   *  moment: the other tab's answer may still be on the way. */
-  private async renewedElsewhere(sent: User): Promise<User | null> {
-    const newer = async () => {
-      const now = await this._loadUser();
-      const another = now?.refresh_token && now.refresh_token !== sent.refresh_token;
-      return another && now.profile.sub === sent.profile.sub ? now : null;
-    };
-    const found = await newer();
-    if (found) return found;
-    await new Promise((resolve) => setTimeout(resolve, SECOND_LOOK_MS));
-    return newer();
+  /** The library's renewal, but its answer is stored only while the store
+   *  still holds the refresh token it was sent with: signed out in another
+   *  tab, or another sign-in there now, it is about one that is gone. */
+  protected override async _useRefreshToken(args: UseRefreshTokenArgs): Promise<User> {
+    const response = await this._client.useRefreshToken({
+      timeoutInSeconds: this.settings.silentRequestTimeoutInSeconds,
+      ...args,
+    });
+    const user = new User({ ...args.state, ...response });
+    if ((await this.inPlaceOf(args.state.refresh_token)) !== undefined) {
+      throw new Error('the sign-in this answer is for is gone');
+    }
+    await this.storeUser(user);
+    await this._events.load(user);
+    return user;
+  }
+
+  /** What the store holds in the place of the refresh token `sent`: another
+   *  sign-in, null once signed out, undefined while it is still there. */
+  private async inPlaceOf(sent: string | undefined): Promise<User | null | undefined> {
+    const now = await this._loadUser();
+    return now && now.refresh_token === sent ? undefined : now;
   }
 
   private async tryAgain(): Promise<void> {
