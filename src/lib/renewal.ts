@@ -34,6 +34,11 @@ export const RENEWAL_LIMIT_MS = 30_000;
  *  the 5 an access token usually lasts. */
 export const GIVE_UP_MS = 3 * 60_000;
 
+/** After a refusal, when the store is looked at once more for another tab's
+ *  newer tokens: the service answers the second use of a refresh token at
+ *  once, maybe before the first use's answer has arrived. */
+export const SECOND_LOOK_MS = 2_000;
+
 /** The pause before a renewal nobody answered is tried again, doubled after
  *  each try that gets none either, up to the longest. */
 export const FIRST_PAUSE_MS = 5_000;

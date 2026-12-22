@@ -53,8 +53,18 @@ const NOT_ANSWERED: Array<[string, () => Response]> = [
 const renewed = json(200, { access_token: token(2), refresh_token: 'refresh-2', token_type: 'Bearer', expires_in: 3600 });
 const refused = json(400, { error: 'invalid_grant', error_description: 'Token is not active' });
 
+/** The app's runtime config, as far as the sign-in reads it. */
+const CONFIG = {
+  apiBase: '',
+  oidcEnabled: true,
+  oidcIssuer: ISSUER,
+  oidcAudience: '',
+  oidcClientId: { web: 'chino' },
+  features: { feedback: false, watchlistKinds: false, homeRows: false, extensions: false },
+};
+
 /** What the service answers next; 'silence' not until `answerLate`. */
-let answer: (() => Response) | 'silence';
+let answer: (() => Response | Promise<Response>) | 'silence';
 let answerLate: (what: () => Response) => void;
 /** When each renewal was sent, in ms of the test's clock. */
 let sent: number[];
@@ -116,14 +126,7 @@ async function open(expiresIn: number) {
   const { buildOidcConfig } = await import('./oidc');
   const { AuthGate } = await import('./AuthGate');
   const { CouldntLoad } = await import('../components/CouldntLoad');
-  const config = buildOidcConfig({
-    apiBase: '',
-    oidcEnabled: true,
-    oidcIssuer: ISSUER,
-    oidcAudience: '',
-    oidcClientId: { web: 'chino' },
-    features: { feedback: false, watchlistKinds: false, homeRows: false, extensions: false },
-  });
+  const config = buildOidcConfig(CONFIG);
   const manager = config.userManager!;
   opened.push(manager);
   // The page doesn't really leave: what it would have gone to is noted.
@@ -224,7 +227,8 @@ describe('an automatic renewal that gets no answer', () => {
     await pass(45_000);
     expect(signInFailed()).toBeNull();
     await act(async () => answerLate(refused));
-    await vi.waitFor(() => expect(signInFailed()).not.toBeNull());
+    await pass(3_000);
+    expect(signInFailed()).not.toBeNull();
     await pass(600_000);
     expect(sent.length).toBe(1);
   });
@@ -284,7 +288,7 @@ describe('an automatic renewal that gets no answer', () => {
     await open(90);
     await toFirstRenewal();
     answer = refused;
-    await pass(5_000);
+    await pass(8_000);
     expect(signInFailed()).not.toBeNull();
     const tries = sent.length;
     await pass(600_000);
@@ -418,6 +422,50 @@ describe('a renewal that never ends', () => {
   });
 });
 
+describe('two tabs that send the same refresh token', () => {
+  /** A service that takes a refresh token once; the tokens come after `slow`. */
+  const takenOnce = (slow: number) => {
+    let taken = false;
+    return () => {
+      if (taken) return refused();
+      taken = true;
+      return new Promise<Response>((resolve) => setTimeout(() => resolve(renewed()), slow));
+    };
+  };
+
+  /** A second tab on the same storage, with no screen of its own. */
+  async function otherTab(): Promise<UserManager> {
+    vi.resetModules();
+    const { buildOidcConfig } = await import('./oidc');
+    const manager = buildOidcConfig(CONFIG).userManager!;
+    opened.push(manager);
+    return manager;
+  }
+
+  // The refusal costs less than new tokens, so it may well come first.
+  it.each([
+    ['before', 0],
+    ['after', 300],
+  ])('the other tab’s tokens stored %s this one’s refusal: both stay signed in', async (_, slow) => {
+    answer = takenOnce(slow);
+    const { manager } = await open(3600);
+    const other = await otherTab();
+    const winner = other.signinSilent();
+    const loser = manager.signinSilent().then(
+      (user) => user?.refresh_token,
+      (error: Error) => error.message,
+    );
+    await pass(3_000);
+    expect(await winner).toMatchObject({ refresh_token: 'refresh-2' });
+    expect(await loser).toBe('refresh-2');
+    expect(sent.length).toBe(2);
+    expect(stored()).toMatchObject({ access_token: token(2), refresh_token: 'refresh-2' });
+    expect(signInFailed()).toBeNull();
+    expect(app()).not.toBeNull();
+    expect(went).toEqual([]);
+  });
+});
+
 describe('the app’s renewals', () => {
   it('who asks while a renewal is under way gets it too: the refresh token goes out once', async () => {
     answer = 'silence';
@@ -514,7 +562,8 @@ describe('a screen answered 401', () => {
     answer = refused;
     const { show } = await withScreen();
     await show();
-    await vi.waitFor(() => expect(went.length).toBe(1));
+    await pass(3_000);
+    expect(went.length).toBe(1);
     await pass(600_000);
     expect(went.length).toBe(1);
     expect(went[0].startsWith(`${ISSUER}/auth`)).toBe(true);

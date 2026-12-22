@@ -5,7 +5,7 @@
 // and where one not answered is tried again.
 
 import { UserManager, type SigninSilentArgs, type User, type UserManagerSettings } from 'oidc-client-ts';
-import { GIVE_UP_MS, RENEWAL_LIMIT_MS, RenewalUnanswered, Retries, signInEnded } from '../lib/renewal';
+import { GIVE_UP_MS, RENEWAL_LIMIT_MS, RenewalUnanswered, Retries, SECOND_LOOK_MS, signInEnded } from '../lib/renewal';
 
 export class RenewingUserManager extends UserManager {
   private readonly retries = new Retries(() => void this.tryAgain());
@@ -61,13 +61,22 @@ export class RenewingUserManager extends UserManager {
   private async renewOnce(args?: SigninSilentArgs): Promise<User | null> {
     // Without a refresh token the library asks the sign-in page in a frame:
     // no renewal of a token, and reported as before.
-    if (!(await this._loadUser())?.refresh_token) return super.signinSilent(args);
+    const held = await this._loadUser();
+    if (!held?.refresh_token) return super.signinSilent(args);
     try {
       const user = await super.signinSilent(args);
       this.retries.answered();
       return user;
     } catch (error) {
       if (signInEnded(error)) {
+        // All tabs share the store, and a refresh token may be taken once:
+        // the tab that sent it second is refused while the sign-in holds.
+        const newer = await this.renewedElsewhere(held);
+        if (newer) {
+          this.retries.answered();
+          await this._events.load(newer);
+          return newer;
+        }
         const waited = this.retries.waiting;
         this.retries.answered();
         // A renewal waited for an answer, and this is it. Who asked may only
@@ -80,6 +89,21 @@ export class RenewingUserManager extends UserManager {
       this.retries.noAnswer();
       throw new RenewalUnanswered(error);
     }
+  }
+
+  /** The same account's tokens, stored under another refresh token than
+   *  `sent`'s; null where there are none. Looked for once more after a
+   *  moment: the other tab's answer may still be on the way. */
+  private async renewedElsewhere(sent: User): Promise<User | null> {
+    const newer = async () => {
+      const now = await this._loadUser();
+      const another = now?.refresh_token && now.refresh_token !== sent.refresh_token;
+      return another && now.profile.sub === sent.profile.sub ? now : null;
+    };
+    const found = await newer();
+    if (found) return found;
+    await new Promise((resolve) => setTimeout(resolve, SECOND_LOOK_MS));
+    return newer();
   }
 
   private async tryAgain(): Promise<void> {
