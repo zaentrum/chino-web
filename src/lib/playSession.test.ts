@@ -677,6 +677,86 @@ for (const [name, answer, failedAfter] of [
   });
 }
 
+/** An answer a test gives when it says so. */
+function later() {
+  let give = (_: Answer) => {};
+  const answer = new Promise<Answer>((done) => (give = done));
+  return { answer, give: (a: Answer) => give(a) };
+}
+const openings = (srv: ReturnType<typeof server>) => srv.asked.filter((a) => a.path === SESSIONS_URL).length;
+
+test('a page that is left opens nothing more, also when a stop it asked for is answered after', async (t) => {
+  clock(t);
+  const srv = server();
+  const stopping = later();
+  srv.answer = (a) => {
+    if (a.method === 'DELETE') return stopping.answer;
+    return openings(srv) === 1 ? { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: [{ id: 'other' }] } } : undefined;
+  };
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  void p.stopStream('other');
+  await settle();
+  p.close();
+  stopping.give({ status: 204 });
+  await settle();
+  assert.equal(openings(srv), 1);
+});
+
+test('a session handed to the next episode is not opened again by the page that goes', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  srv.answer = (a) => (a.path.endsWith('/beat') ? { status: 410, body: { error: 'session_ended', by: 'timeout' } } : undefined);
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  p.handOver();
+  await pass(30_000);
+  assert.equal(srv.asked.filter((a) => a.path === SESSIONS_URL).length, 1);
+  p.close();
+});
+
+/** A beat on its way while another session is opened: the beat is answered
+ *  410 `by` first, then the opening. */
+async function beatDuringReopen(by: string) {
+  const srv = server();
+  const beat = later();
+  const second = later();
+  srv.answer = (a) => {
+    if (a.path.endsWith('/s1/beat')) return beat.answer;
+    return a.path === SESSIONS_URL && openings(srv) === 2 ? second.answer : undefined;
+  };
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  void p.check();
+  void p.reopen();
+  await settle();
+  beat.give({ status: 410, body: { error: 'session_ended', by } });
+  await settle();
+  second.give({ status: 201, body: { id: 's2', stream: 'pass2', beatSeconds: 30 } });
+  await settle();
+  return { srv, p, at };
+}
+
+for (const by of ['self', 'timeout']) {
+  test(`a beat of the session being replaced, answered "${by}", is not looked at`, async (t) => {
+    clock(t);
+    const { srv, p, at } = await beatDuringReopen(by);
+    assert.ok(!at.states.some((s) => s.kind === 'stopped'));
+    assert.deepEqual(p.state, { kind: 'open', pass: 'pass2' });
+    assert.equal(openings(srv), 2);
+    p.close();
+  });
+}
+
+test('an admin\'s stop that arrives while another session is being opened stands', async (t) => {
+  clock(t);
+  const { srv, p } = await beatDuringReopen('admin');
+  assert.equal(p.state.kind, 'stopped');
+  // The one opened meanwhile is closed.
+  assert.ok(srv.asked.some((a) => a.method === 'DELETE' && a.path === `${SESSIONS_URL}/s2`));
+  p.close();
+});
+
 test('left while it was opening, and shown again: it opens, and does not wait for good', async (t) => {
   clock(t);
   const srv = server();

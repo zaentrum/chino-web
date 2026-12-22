@@ -333,6 +333,12 @@ function newQoeState(): QoeState {
   };
 }
 
+// How close to the page going into the background a pause is the browser's.
+const BROWSER_PAUSE_MS = 1_000;
+const inPictureInPicture = (v: HTMLVideoElement) =>
+  document.pictureInPictureElement === v
+  || (v as { webkitPresentationMode?: string }).webkitPresentationMode === 'picture-in-picture';
+
 // How long a title may take to show its first frame before the player
 // gives up and says so.
 const STARTUP_DEADLINE_MS = 20_000;
@@ -677,6 +683,11 @@ function Player({
   // that only the element told of (keepPause).
   const sourceUpRef = useRef(false);
   const pausedByElementRef = useRef(false);
+  // A pause that comes as the page goes into the background is the browser's
+  // own, not the viewer's (onPause, and the page's visibility).
+  const browserPausedRef = useRef(false);
+  const pausedAtRef = useRef(0);
+  const hiddenAtRef = useRef(0);
   // A source about to be taken down for another: paused where the element
   // says so - a media key, the picture-in-picture window - the next one stays
   // paused too.
@@ -684,7 +695,7 @@ function Player({
     const v = videoRef.current;
     if (!v || !sourceUpRef.current) return;
     sourceUpRef.current = false;
-    if (v.paused && !v.ended && !startPendingRef.current && userWantsPlayingRef.current) {
+    if (v.paused && !browserPausedRef.current && !v.ended && !startPendingRef.current && userWantsPlayingRef.current) {
       userWantsPlayingRef.current = false;
       pausedByElementRef.current = true;
     }
@@ -3131,8 +3142,9 @@ function Player({
       return;
     }
     reportEvent('retry', { attempt: attempt + 1 });
-    // Played without a session, because opening one failed: opened now.
-    if (!session.pass()) void session.reopen();
+    // Played without a session, because opening one failed, or resting while
+    // another tab held the device: opened now, at the viewer's press.
+    if (!session.pass() || session.isParked()) void session.reopen();
     beginAttempt(attempt + 1);
     gaveUpRef.current = false;
     setFatalError(null);
@@ -3368,6 +3380,10 @@ function Player({
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         hiddenAt = Date.now();
+        // A pause just before it is the browser's too.
+        hiddenAtRef.current = hiddenAt;
+        const el = videoRef.current;
+        if (el && hiddenAt - pausedAtRef.current <= BROWSER_PAUSE_MS && !inPictureInPicture(el)) browserPausedRef.current = true;
         return;
       }
       if (hiddenAt === 0) return;
@@ -4185,6 +4201,9 @@ function Player({
           setPlaying(true); session.resume(); reportEvent('play', { t: videoRef.current?.currentTime });
         }}
         onPause={(e) => {
+          pausedAtRef.current = Date.now();
+          browserPausedRef.current = document.visibilityState === 'hidden'
+            && pausedAtRef.current - hiddenAtRef.current <= BROWSER_PAUSE_MS && !inPictureInPicture(e.currentTarget);
           setPlaying(false);
           reportEvent('pause', { t: e.currentTarget.currentTime });
           // Browser-initiated pauses (network underrun, decode hiccup)
