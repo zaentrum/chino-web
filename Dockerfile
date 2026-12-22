@@ -6,6 +6,8 @@ COPY . .
 # Builds with a `/__BASE__/` placeholder base (see vite.config.ts). The
 # runtime entrypoint rewrites it to the real BASE_PATH, so ONE image
 # works mounted at any URL path.
+# The version Settings shows (src/lib/appVersion.ts); none given, dev.
+ARG VITE_APP_VERSION
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine

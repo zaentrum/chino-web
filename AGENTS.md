@@ -24,6 +24,8 @@ The bundle has the placeholder base `/__BASE__/`. At start the image's
 `docker-entrypoint.d/40-chino-base.sh` copies it under `BASE_PATH` (default `/`), rewrites
 the placeholder and writes the nginx server block: the fallback to `index.html`, `/healthz`,
 and long caching for `assets/`.
+Settings shows the version the app was built as, `VITE_APP_VERSION` (`docker build --build-arg
+VITE_APP_VERSION=…`), else `dev`; `image.yml` gives a release's number or the commit.
 
 ## Test
 
@@ -73,7 +75,8 @@ platform the image serves the app beside chino-api on one origin, as in the refe
 
 - The tests cover the functions in `src/lib`; of the components, hooks and pages, the
   ones with a test in a DOM are a progress on an addon's page (its reading again, after
-  an action too, and its bar) and what the search page shows under its results. Others
+  an action too, and its bar), what the search page shows under its results and settings'
+  group **about**. Others
   have only tests that read their source. The templates of addons, the title's page that
   places them, an addon's pages in the frame with the avatar's menu, an action's toast
   and warning banner, and the bell's notices that open an addon's page, are looked at in
@@ -86,7 +89,8 @@ platform the image serves the app beside chino-api on one origin, as in the refe
 - The image is built on a pull request, not started: the entrypoint's `BASE_PATH` rewrite
   and the nginx block it writes have no test.
 - Settings' group **addons**, what the server's addons add, is looked at in the harness
-  (`/settings`), by hand: its rows are tested, not where it stands among the groups.
+  (`/settings`), by hand: its rows are tested, and that it stands before **about**, not
+  where it is drawn.
 
 ## Before a pull request
 
