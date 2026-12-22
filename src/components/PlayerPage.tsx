@@ -673,6 +673,22 @@ function Player({
   // because those fire on browser-initiated transitions too (buffering,
   // stall, src reload), which would defeat the gate.
   const userWantsPlayingRef = useRef(true);
+  // The source on the element has loaded and not been taken down; and a pause
+  // that only the element told of (keepPause).
+  const sourceUpRef = useRef(false);
+  const pausedByElementRef = useRef(false);
+  // A source about to be taken down for another: paused where the element
+  // says so - a media key, the picture-in-picture window - the next one stays
+  // paused too.
+  const keepPause = () => {
+    const v = videoRef.current;
+    if (!v || !sourceUpRef.current) return;
+    sourceUpRef.current = false;
+    if (v.paused && !v.ended && !startPendingRef.current && userWantsPlayingRef.current) {
+      userWantsPlayingRef.current = false;
+      pausedByElementRef.current = true;
+    }
+  };
 
   // The video muted by the player, not the viewer: the browser refused to
   // start it with its sound (tryAutoplay) - "unmute" shows. And the start
@@ -1089,6 +1105,7 @@ function Player({
     if (hlsRef.current) {
       holdFrame();
       keepPosition();
+      keepPause();
     }
     setReloadKey((k) => k + 1);
   };
@@ -1103,6 +1120,7 @@ function Player({
       if (sourcePassRef.current !== 'session') {
         holdFrame();
         keepPosition();
+        keepPause();
       }
       dropped.renewed();
     };
@@ -1127,6 +1145,7 @@ function Player({
     console.log('[hls-effect] SETUP', playUrl.split('?')[0]);
     dropped.stop();
     // A new source: what it plays is not known until it says.
+    sourceUpRef.current = false;
     setPlayingLevel(null);
     const sourceQ = new URLSearchParams(playUrl.split('?')[1] ?? '').get('q') ?? undefined;
     qoe.source += 1;
@@ -1324,6 +1343,8 @@ function Player({
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR && status === 410 && refusalCode(data.networkDetails) === 'session_ended') {
         const checked = session.check();
         holdFrame();
+        // Before the source goes: the element pauses as it does.
+        keepPause();
         leaveSource(v, keepPosition, () => hls.destroy());
         hlsRef.current = null;
         dropped.drop(checked);
@@ -1351,6 +1372,7 @@ function Player({
       // session it is its pass that was refused: another one is opened.
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR && status === 401 && !streamRenewedRef.current && bearerRef.current) {
         streamRenewedRef.current = true;
+        if (session.held()) keepPause();
         leaveSource(v, keepPosition, () => hls.destroy());
         if (session.pass()) {
           dropped.drop(session.reopen());
@@ -3365,7 +3387,10 @@ function Player({
       // keeps its source until it plays (dropped).
       const reload = () => {
         if (session.isParked()) dropped.later();
-        else setReloadKey((k) => k + 1);
+        else {
+          keepPause();
+          setReloadKey((k) => k + 1);
+        }
       };
       if (session.isParked() || !session.pass()) reload();
       else {
@@ -4151,7 +4176,14 @@ function Player({
         // drive initial autoplay through tryAutoplay() in
         // onLoadedMetadata, which IS gated.
         playsInline
-        onPlay={() => { setPlaying(true); session.resume(); reportEvent('play', { t: videoRef.current?.currentTime }); }}
+        onPlay={() => {
+          // Played again by the element itself (a media key): wanted again.
+          if (pausedByElementRef.current) {
+            pausedByElementRef.current = false;
+            userWantsPlayingRef.current = true;
+          }
+          setPlaying(true); session.resume(); reportEvent('play', { t: videoRef.current?.currentTime });
+        }}
         onPause={(e) => {
           setPlaying(false);
           reportEvent('pause', { t: e.currentTarget.currentTime });
@@ -4283,7 +4315,7 @@ function Player({
           }
         }}
         onWaiting={() => { setBuffering(true); onStall(); reportEvent('waiting', { t: videoRef.current?.currentTime, q: streamQuality }); qoeWaiting(); }}
-        onLoadedData={() => { startedRef.current = true; releaseFrame(); }}
+        onLoadedData={() => { startedRef.current = true; sourceUpRef.current = true; releaseFrame(); }}
         onSeeked={() => releaseFrame()}
         onPlaying={() => {
           startedRef.current = true; setBuffering(false); setActionLabel(null); reportTrailerPlay();
