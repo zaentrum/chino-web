@@ -1,7 +1,7 @@
 // node --test (type stripping, Node >= 22.18). Excluded from the app's tsc program.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gateScreen } from './authGate.ts';
+import { gateScreen, signInFailed } from './authGate.ts';
 import { tabAccount } from './tabAccount.ts';
 
 const base = { leaving: false, isLoading: false, isAuthenticated: true, error: false, accountDeleted: false };
@@ -31,6 +31,20 @@ test("the tab's account changing: the screens that showed the first account give
   // The renewal brings the second account's sign-in; the provider re-renders with it.
   tab.loaded(tokenFor('second'));
   assert.equal(shows(), 'splash');
+});
+
+test('a renewal nobody answered is not a failed sign-in while signed in or on the way to a page; every other error is', () => {
+  const unanswered = { name: 'RenewalUnanswered' };
+  assert.equal(signInFailed({ error: unanswered, isLoading: false, isAuthenticated: true }), false);
+  assert.equal(signInFailed({ error: unanswered, isLoading: true, isAuthenticated: false }), false);
+  // Nobody signed in and nothing on the way: as every error, with sign in again.
+  assert.equal(signInFailed({ error: unanswered, isLoading: false, isAuthenticated: false }), true);
+  for (const name of ['ErrorResponse', 'TypeError', 'ErrorTimeout', 'Error']) {
+    for (const isAuthenticated of [true, false]) {
+      assert.equal(signInFailed({ error: { name }, isLoading: false, isAuthenticated }), true, name);
+    }
+  }
+  assert.equal(signInFailed({ isLoading: false, isAuthenticated: true }), false);
 });
 
 test('otherwise, as before: account deleted, the failed sign-in, the splash while signing in, the app', () => {

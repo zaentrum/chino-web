@@ -9,7 +9,7 @@ import { toApp } from '../lib/basepath';
 import { accountWasDeleted, forgetAccountDeleted } from './accountDeleted';
 import { oidcUserManager } from './oidc';
 import { tabLoaded, useTabLeaving } from './tabAccount';
-import { gateScreen } from '../lib/authGate';
+import { gateScreen, signInFailed } from '../lib/authGate';
 import chinoIcon from '../imports/chino_icon.svg';
 
 interface AuthGateProps {
@@ -27,16 +27,19 @@ export function AuthGate({ children }: AuthGateProps) {
   // place of every screen, until the page goes.
   const leaving = useTabLeaving();
 
+  // A renewal nobody answered is not a failed sign-in (lib/authGate.ts).
+  const failed = signInFailed(auth);
+
   // Auto-redirect to the IdP when we're not in flight and not signed
-  // in. Same guard as before, plus we skip if there's a pending error
+  // in. Same guard as before, plus we skip if the sign-in failed
   // — let the user click "sign in again" instead of looping back to the
   // failing redirect — and right after the person deleted their
   // account: the start screen says so first (below).
   useEffect(() => {
-    if (!auth.isLoading && !auth.isAuthenticated && !auth.error && !auth.activeNavigator && !accountWasDeleted()) {
+    if (!auth.isLoading && !auth.isAuthenticated && !failed && !auth.activeNavigator && !accountWasDeleted()) {
       auth.signinRedirect();
     }
-  }, [auth.isLoading, auth.isAuthenticated, auth.error, auth.activeNavigator]);
+  }, [auth.isLoading, auth.isAuthenticated, failed, auth.activeNavigator]);
 
   // Signed in again, by whatever way: the notice is done.
   useEffect(() => {
@@ -79,7 +82,7 @@ export function AuthGate({ children }: AuthGateProps) {
     leaving,
     isLoading: auth.isLoading,
     isAuthenticated: auth.isAuthenticated,
-    error: Boolean(auth.error),
+    error: failed,
     accountDeleted: accountWasDeleted(),
   });
 
