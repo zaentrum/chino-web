@@ -104,6 +104,13 @@
   }
 }
 
+/* The filter bar's folded filters read "filters · 1" (docs/chino, browse
+   5.4.1; 5.C1); the design system draws the count without the dot. On the
+   number alone, which a screen reader passes over: it hears "1 set". */
+.nc-filterbar__set > [aria-hidden]::before {
+  content: '\00b7\00a0';
+}
+
 /* Coarse-pointer (touch device) tweaks: chrome's invisible click
    overlay handles seeking with a wide hit area, but the native
    range input's thumb is still tiny by default. Grow it on touch
