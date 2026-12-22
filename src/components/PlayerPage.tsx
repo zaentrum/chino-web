@@ -1284,7 +1284,8 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
         details: data.details,
         reason: data.reason || '',
         frag: data.frag?.sn ?? null,
-        url: (data.frag as { url?: string } | undefined)?.url || (data as { url?: string }).url || null,
+        // Without its query, which carries the pass.
+        url: lastStreamErrorRef.current.url?.split('?')[0] ?? null,
         httpStatus: (data.response as { code?: number } | undefined)?.code ?? null,
       });
       // The technical signature of what failed. It pre-fills the manual
