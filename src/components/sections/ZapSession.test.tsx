@@ -200,6 +200,23 @@ test('a pass refused again and again opens one session more, and no row of them'
   expect(openings).toBe(2);
 });
 
+test('overtaken by another tab: the clips play, and the next one opens a session', async () => {
+  let openings = 0;
+  zapServer(12, (r) => {
+    if (r.url !== '/api/v1/play/sessions' || ++openings > 1) return undefined;
+    localStorage.setItem('chino:playingTab', 'another');
+    return { status: 410, body: { error: 'session_ended', by: 'self' } };
+  });
+  const view = await visit();
+  await pass(600_000);
+  for (let i = 0; i < 4; i++) await pass();
+  expect(openings).toBe(1);
+  expect(param(FakeHls.last.source, 'stream')).toBe('stream-token');
+  await act(async () => show(card(view, 'clip-12b')));
+  for (let i = 0; i < 4; i++) await pass();
+  expect(openings).toBe(2);
+});
+
 test('stopped by an admin: the screen in the pager\'s place, and no card left', async () => {
   zapServer(5, (r) => (r.url.endsWith('/beat') ? { status: 410, body: { error: 'session_ended', by: 'admin' } } : undefined));
   const view = await visit();

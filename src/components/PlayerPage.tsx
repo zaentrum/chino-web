@@ -688,6 +688,9 @@ function Player({
   const browserPausedRef = useRef(false);
   const pausedAtRef = useRef(0);
   const hiddenAtRef = useRef(0);
+  // This source has been paused: its next play is the viewer's act, not the
+  // source starting by itself (onPlay).
+  const pausedSourceRef = useRef(false);
   // A source about to be taken down for another: paused where the element
   // says so - a media key, the picture-in-picture window - the next one stays
   // paused too.
@@ -724,6 +727,7 @@ function Player({
   // with "unmute"; one that refuses it altogether shows the start button
   // again.
   const pressPlay = (v: HTMLVideoElement) => {
+    session.act();
     notePlayPressed(v);
     userWantsPlayingRef.current = true;
     const unmute = playerMutedRef.current || startPendingRef.current;
@@ -1157,6 +1161,7 @@ function Player({
     dropped.stop();
     // A new source: what it plays is not known until it says.
     sourceUpRef.current = false;
+    pausedSourceRef.current = false;
     setPlayingLevel(null);
     const sourceQ = new URLSearchParams(playUrl.split('?')[1] ?? '').get('q') ?? undefined;
     qoe.source += 1;
@@ -3389,7 +3394,12 @@ function Player({
       if (hiddenAt === 0) return;
       const hiddenMs = Date.now() - hiddenAt;
       hiddenAt = 0;
-      if (hiddenMs < 15_000) return;
+      // Back again, what the browser paused and nobody started is paused:
+      // cleared here, or once this return's rebuild has read it (reload).
+      if (hiddenMs < 15_000) {
+        browserPausedRef.current = false;
+        return;
+      }
       const v = videoRef.current;
       if (!v) return;
       const wall = v.currentTime || 0;
@@ -3407,6 +3417,7 @@ function Player({
           keepPause();
           setReloadKey((k) => k + 1);
         }
+        browserPausedRef.current = false;
       };
       if (session.isParked() || !session.pass()) reload();
       else {
@@ -4198,9 +4209,14 @@ function Player({
             pausedByElementRef.current = false;
             userWantsPlayingRef.current = true;
           }
+          if (pausedSourceRef.current) {
+            pausedSourceRef.current = false;
+            session.act();
+          }
           setPlaying(true); session.resume(); reportEvent('play', { t: videoRef.current?.currentTime });
         }}
         onPause={(e) => {
+          if (sourceUpRef.current) pausedSourceRef.current = true;
           pausedAtRef.current = Date.now();
           browserPausedRef.current = document.visibilityState === 'hidden'
             && pausedAtRef.current - hiddenAtRef.current <= BROWSER_PAUSE_MS && !inPictureInPicture(e.currentTarget);
@@ -4352,6 +4368,8 @@ function Player({
           // data again, kick playback off ourselves. Skip if the user
           // had explicitly paused (userWantsPlayingRef === false).
           if (userWantsPlayingRef.current && e.currentTarget.paused && !e.currentTarget.ended) {
+            // The player's own play, not the viewer's.
+            pausedSourceRef.current = false;
             e.currentTarget.play().catch(() => undefined);
           }
         }}

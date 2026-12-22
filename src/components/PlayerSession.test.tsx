@@ -761,6 +761,96 @@ test('a pass refused again and again opens one session more, then the player say
   expect(screen.getByRole('button', { name: /again/i })).toBeTruthy();
 });
 
+test('a film the browser paused, back soon and left paused, is not started by a later tab switch', async () => {
+  playServer();
+  const view = await open();
+  const video = playingAt(view, 300);
+  await page('hidden');
+  await pass(300);
+  await pausedByElement(video);
+  await pass(5_000);
+  await page('visible');
+  await pass(600_000);
+  await page('hidden');
+  expect(await backAfter(20_000, video)).toBe(0);
+});
+
+/** The first opening overtaken by a newer one of this device, another tab of
+ *  this browser having opened last. */
+function overtakenByAnotherTab() {
+  const server = playServer();
+  let first = true;
+  server.answer = (r) => {
+    if (r.url !== '/api/v1/play/sessions' || !first) return undefined;
+    first = false;
+    localStorage.setItem('chino:playingTab', 'another');
+    return { status: 410, body: { error: 'session_ended', by: 'self' } };
+  };
+  return server;
+}
+const openingsOf = (server: ReturnType<typeof playServer>) => server.sessions().filter((s) => s === 'POST /').length;
+/** The element starts playing: by itself, or at a media key. */
+async function starts(video: HTMLVideoElement) {
+  Object.defineProperty(video, 'paused', { configurable: true, value: false });
+  await act(async () => void fireEvent.play(video));
+  await settle();
+}
+
+test('overtaken by another tab: no screen, and autoplay opens nothing; play after a pause does', async () => {
+  const server = overtakenByAnotherTab();
+  const view = await open();
+  const video = playingAt(view, 300);
+  expect(screen.queryByText(/stopped/i)).toBeNull();
+  await starts(video);
+  await pass(600_000);
+  expect(openingsOf(server)).toBe(1);
+  await pausedByElement(video);
+  await starts(video);
+  expect(openingsOf(server)).toBe(2);
+});
+
+test('overtaken by another tab: the space key that plays opens one', async () => {
+  const server = overtakenByAnotherTab();
+  const view = await open();
+  const video = playingAt(view, 300);
+  Object.defineProperty(video, 'paused', { configurable: true, value: true });
+  await act(async () => void fireEvent.keyDown(window, { key: ' ' }));
+  await settle();
+  expect(openingsOf(server)).toBe(2);
+});
+
+test('overtaken by another tab: "try again" opens one', async () => {
+  const server = overtakenByAnotherTab();
+  await open();
+  for (let i = 0; i < 4; i++) await act(async () => FakeHls.last.refuse(500, {}));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /again/i })));
+  await settle();
+  expect(openingsOf(server)).toBe(2);
+});
+
+test('overtaken by another tab: the player playing on after a stall is no act', async () => {
+  const server = overtakenByAnotherTab();
+  const view = await open();
+  const video = playingAt(view, 300);
+  await pausedByElement(video);
+  await act(async () => void fireEvent.canPlay(video));
+  await starts(video);
+  expect(openingsOf(server)).toBe(1);
+});
+
+test('overtaken by another tab: a source built again as the tab returns plays by itself, which is no act', async () => {
+  const server = overtakenByAnotherTab();
+  const view = await open();
+  const video = playingAt(view, 300);
+  // The browser pauses it in the background; the source built on return plays.
+  await page('hidden');
+  await pass(300);
+  await pausedByElement(video);
+  await backAfter(20_000, video);
+  await starts(video);
+  expect(openingsOf(server)).toBe(1);
+});
+
 test('unmounting ends the session, as going to another page of the app does', async () => {
   const server = playServer();
   const view = await open();

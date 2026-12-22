@@ -757,6 +757,63 @@ test('an admin\'s stop that arrives while another session is being opened stands
   p.close();
 });
 
+const OVERTAKEN = { status: 410, body: { error: 'session_ended', by: 'self' } };
+
+test('a first opening overtaken by a newer one of this device shows nothing, and is tried again', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  let first = true;
+  srv.answer = () => (first ? ((first = false), OVERTAKEN) : undefined);
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  assert.deepEqual(p.state, { kind: 'none' });
+  await pass(5_000);
+  assert.equal(p.state.kind, 'open');
+  assert.ok(!at.states.some((s) => s.kind === 'stopped'));
+  p.close();
+});
+
+test('overtaken by another tab of this browser: nothing is asked by itself, the next act here opens one', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const local = memory();
+  let first = true;
+  // The other tab opened after this one asked.
+  srv.answer = () => (first ? ((first = false), local.setItem(PLAYING_TAB_KEY, 'tab-2'), OVERTAKEN) : undefined);
+  const { p, at } = player(srv, { local });
+  await p.start({ itemId: 'title-1' });
+  assert.deepEqual(p.state, { kind: 'none' });
+  at.report = { state: 'playing', positionSec: 1 };
+  await pass(600_000);
+  p.tick();
+  p.resume();
+  await p.check();
+  p.close();
+  p.revive();
+  await settle();
+  assert.equal(openings(srv), 1);
+  p.act();
+  await settle();
+  assert.equal(p.state.kind, 'open');
+  assert.equal(openings(srv), 2);
+  p.close();
+});
+
+test('overtaken by another tab: the next title here opens one', async (t) => {
+  clock(t);
+  const srv = server();
+  const local = memory();
+  let first = true;
+  srv.answer = () => (first ? ((first = false), local.setItem(PLAYING_TAB_KEY, 'tab-2'), OVERTAKEN) : undefined);
+  const { p } = player(srv, { local, kind: 'zap' });
+  await p.start({ itemId: 'title-1' });
+  p.setTitle({ itemId: 'title-2' });
+  await settle();
+  assert.equal(p.state.kind, 'open');
+  assert.equal(srv.asked.at(-1)?.body?.itemId, 'title-2');
+  p.close();
+});
+
 test('left while it was opening, and shown again: it opens, and does not wait for good', async (t) => {
   clock(t);
   const srv = server();

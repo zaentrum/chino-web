@@ -134,8 +134,9 @@ type Opened =
   | { kind: 'open'; session: Session; title: string }
   | { kind: 'busy'; maxStreams: number; sessions: PlayingSession[] }
   | { kind: 'missing' }
-  /** `unanswered`: no answer in time, or the server failed. */
-  | { kind: 'none'; unanswered?: true };
+  /** `unanswered`: no answer in time, or the server failed. `overtaken`: a
+   *  newer opening of this device came first. */
+  | { kind: 'none'; unanswered?: true; overtaken?: true };
 
 const titleKey = (t: PlayTitle) => `${t.itemId}/${t.extraId ?? ''}`;
 
@@ -251,6 +252,9 @@ export class PlaySession {
   /** Ran out while another tab of this browser holds the device: opened
    *  again only when this player plays. */
   private parked = false;
+  /** The opening was overtaken by another tab of this browser: nothing is
+   *  asked by itself, only at the viewer's next act here (act). */
+  private yielded = false;
   private shortLived = 0;
   /** Beats in a row answered with anything but a beat's word. */
   private failures = 0;
@@ -313,11 +317,17 @@ export class PlaySession {
   }
 
   /** The player goes on to another title: the next beat names it. Where the
-   *  one before was not there to open a session for, this one is asked. */
+   *  one before was not there to open a session for, or the opening was left
+   *  to another tab, this one is asked. */
   setTitle(title: PlayTitle): void {
     const other = titleKey(title) !== titleKey(this.title);
     this.title = title;
-    if (other && this.state.kind === 'missing' && !this.closed) void this.reopen();
+    if (other && (this.state.kind === 'missing' || this.yielded) && !this.closed) void this.reopen();
+  }
+
+  /** The viewer's own act here - a press of play, a play after a pause. */
+  act(): void {
+    if (this.yielded && !this.closed) void this.reopen();
   }
 
   /** Opens a session, a new one where there was one. */
@@ -326,6 +336,7 @@ export class PlaySession {
     if (this.closed || this.handed) return Promise.resolve('unknown');
     if (this.opening) return this.opening;
     this.parked = false;
+    this.yielded = false;
     this.stopTimer();
     this.opening = this.openWithin().then((opened) => {
       this.opening = null;
@@ -353,6 +364,12 @@ export class PlaySession {
     }
     if (opened.kind === 'none') {
       if (opened.unanswered && serverKeepsSessions(this.d.local)) this.wanted = true;
+      // Overtaken: nothing to show. Asked again as a lost one is - unless
+      // another tab of this browser opened last, whose device that would take.
+      if (opened.overtaken) {
+        this.wanted = true;
+        this.yielded = this.anotherTab();
+      }
       this.without();
       return 'renewed';
     }
@@ -373,7 +390,7 @@ export class PlaySession {
     this.session = null;
     this.stopTimer();
     this.set({ kind: 'none' });
-    if (!this.wanted) return;
+    if (!this.wanted || this.yielded) return;
     this.pauseMs = this.pauseMs ? Math.min(REOPEN_MAX_MS, this.pauseMs * 2) : REOPEN_MS;
     this.retryAt = Date.now() + this.pauseMs;
     this.timer = setTimeout(() => this.retry(), this.pauseMs);
@@ -441,6 +458,7 @@ export class PlaySession {
         return { kind: 'busy', maxStreams: max, sessions };
       }
       if (r.status === 404 && j.error === 'title_not_found') return { kind: 'missing' };
+      if (r.status === 410 && j.error === 'session_ended' && j.by === 'self') return { kind: 'none', overtaken: true };
       // A 404 without that code is of a server from before the sessions.
       if (r.status === 404 || r.status === 405) keep(this.d.local, KEEPS_SESSIONS_KEY, null);
       return r.status >= 500 ? { kind: 'none', unanswered: true } : { kind: 'none' };
@@ -463,7 +481,7 @@ export class PlaySession {
    *  tab still hears - the video's time, the tab seen again, the network
    *  back. */
   tick(): void {
-    if (this.closed || this.parked) return;
+    if (this.closed || this.parked || this.yielded) return;
     const s = this.session;
     if (s) {
       if (Date.now() - this.sentAt >= s.beatMs) void this.beat();
@@ -624,7 +642,7 @@ export class PlaySession {
     this.closed = false;
     this.handed = false;
     const { kind } = this.state;
-    if (kind === 'opening' || (kind === 'open' && this.session) || (kind === 'none' && this.wanted)) void this.reopen();
+    if (kind === 'opening' || (kind === 'open' && this.session) || (kind === 'none' && this.wanted && !this.yielded)) void this.reopen();
   }
 
   /** The player goes on to another page of the same player (the next
