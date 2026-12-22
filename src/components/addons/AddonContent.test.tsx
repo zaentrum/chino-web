@@ -183,6 +183,33 @@ test('19.C21: the progress of a page for one thing is named by its title, and wi
   expect(screen.getByRole('progressbar', { name: TITLE.addonTitle })).toBeTruthy();
 });
 
+test('19.C21: the same sentence twice is told twice, and a read that tells nothing adds nothing', async () => {
+  const film = (status: string | null) => ({
+    ...kept.body,
+    items: [{ title: 'Sintel', ...(status ? { status: { text: status } } : {}), progress: { state: 'active', share: 10 } }],
+  });
+  let body = film('copying');
+  const { page } = await listPage(() => body);
+  const region = page.container.querySelector('p[role="status"]')!;
+  // What a screen reader hears: each node or text the live region gains.
+  const heard: string[] = [];
+  const watch = new MutationObserver((changes) => {
+    for (const change of changes) {
+      if (change.type === 'characterData') heard.push(change.target.textContent ?? '');
+      else change.addedNodes.forEach((node) => heard.push(node.textContent ?? ''));
+    }
+  });
+  watch.observe(region, { subtree: true, childList: true, characterData: true });
+
+  for (const status of ['failed', 'failed', null, 'failed']) {
+    body = film(status);
+    await pass(5_000);
+  }
+  watch.disconnect();
+  expect(heard).toEqual(['Sintel, failed', 'Sintel, failed']);
+  expect(region.textContent).toBe('Sintel, failed');
+});
+
 /** A row of the list, by its title. */
 function row(page: ReturnType<typeof render>, name: string): HTMLElement {
   return within(page.container).getByText(name, { selector: 'li span' }).closest('li')!;

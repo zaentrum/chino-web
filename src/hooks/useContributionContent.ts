@@ -23,6 +23,11 @@ import { tabMayWrite } from '../auth/tabAccount';
 
 const LOADING: ContentRead = { phase: 'loading' };
 
+export interface Told {
+  said: string;
+  at: number;
+}
+
 /** The rows a read shows, followed from `before`; none for any other content. */
 function rowsOf(read: ContentRead, before: FollowedRows | null): FollowedRows {
   return followRows(before, read.phase === 'answered' && read.content.template === 'list' ? read.content.items : []);
@@ -50,7 +55,7 @@ export function useContributionContent(
   c: Pick<Contribution, 'addon' | 'addonTitle' | 'key' | 'template'>,
   values: Readonly<Record<string, string>>,
   place: Place,
-): { shown: Shown; retry: () => void; reread: (then?: () => void) => void; told: string } {
+): { shown: Shown; retry: () => void; reread: (then?: () => void) => void; told: Told } {
   const auth = useAuth();
   // The bearer of the moment, read when a read goes: a renewed sign-in asks
   // nothing again.
@@ -81,8 +86,9 @@ export function useContributionContent(
     if (settle) p?.settled();
   };
   const pacer = useRef<ReadsAgain | null>(null);
-  // What a screen reader is told once a page read again.
-  const [told, setTold] = useState('');
+  // What a screen reader is told once a page read again, and the how-many-th
+  // time it is told something, so that the same words are heard again.
+  const [told, setTold] = useState<Told>({ said: '', at: 0 });
 
   useEffect(() => {
     stopAgain();
@@ -173,7 +179,7 @@ export function useContributionContent(
     if (place !== 'page' || !was || !now) return;
     const locale = typeof navigator === 'undefined' ? undefined : navigator.languages?.[0] ?? navigator.language;
     const said = toldOnRead(was, now, locale);
-    if (said.length > 0) setTold(said.join('. '));
+    if (said.length > 0) setTold((last) => ({ said: said.join('. '), at: last.at + 1 }));
   }, [read, place]);
 
   return { shown: shownFor(place, read, c.addonTitle, waited), retry: () => setAsked((n) => n + 1), reread, told };

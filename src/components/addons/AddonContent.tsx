@@ -173,7 +173,7 @@ export function AddonContent({
       {/* What a read again changed, told once: a step, an end (19.8). There
           before anything is told, so a screen reader hears it when it comes. */}
       <p role="status" className="sr-only">
-        {told}
+        <span key={told.at}>{told.said}</span>
       </p>
       {running && actions.asking ? <AddonQuestion question={actions.asking} returnTo={actions.askedFrom} onCancel={actions.cancel} onConfirm={actions.confirm} /> : null}
     </div>
