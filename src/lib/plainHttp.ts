@@ -10,8 +10,7 @@ import { sha256 } from './sha256.ts';
 /** What a page on plain http says at a host that is no home address. */
 export const CANT_SIGN_IN = {
   title: "can't sign in here",
-  reason:
-    'Signing in without https works only at an address on a home network, and this is not one. Open the server at its https address.',
+  reason: 'no https at this address',
 } as const;
 
 /**

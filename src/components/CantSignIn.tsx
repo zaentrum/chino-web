@@ -4,7 +4,7 @@ import { CANT_SIGN_IN } from '../lib/plainHttp';
  * The whole app on a page where no sign-in may start: plain http at a host
  * that is no home address (lib/plainHttp.ts signInRefused; docs/platform,
  * home, the web apps). A page of its own, as the start-up's failure: its
- * title, the one sentence, and no button - nothing here would help.
+ * title, the one line under it, and no button - nothing here would help.
  */
 export function CantSignIn() {
   return (

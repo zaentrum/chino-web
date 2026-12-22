@@ -127,11 +127,7 @@ test('a sign-in is refused on plain http at no home address, and nowhere else', 
 });
 
 test("the page that refuses says the chapter's words", () => {
-  assert.deepEqual(CANT_SIGN_IN, {
-    title: "can't sign in here",
-    reason:
-      'Signing in without https works only at an address on a home network, and this is not one. Open the server at its https address.',
-  });
+  assert.deepEqual(CANT_SIGN_IN, { title: "can't sign in here", reason: 'no https at this address' });
   const page = readFileSync(join(SRC, 'components', 'CantSignIn.tsx'), 'utf8');
   assert.match(page, />\{CANT_SIGN_IN\.title\}<\/h1>/);
   assert.match(page, />\{CANT_SIGN_IN\.reason\}<\/p>/);
