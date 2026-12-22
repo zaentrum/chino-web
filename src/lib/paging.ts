@@ -12,6 +12,8 @@ export interface PagingState<T> {
   hasMore: boolean;
   loading: boolean;
   error: Error | null;
+  /** How many titles the whole list holds, where the server said (5.C1). */
+  total?: number;
 }
 
 /** Where the next request starts, and for which filter. */
@@ -52,6 +54,7 @@ export function pageLoaded<T extends { id: string }>(
   offset: number,
   page: T[],
   pageSize: number,
+  total?: number,
 ): PagingState<T> {
   const kept = pagingFor(state, key).items.slice(0, offset);
   const seen = new Set(kept.map((it) => it.id));
@@ -61,6 +64,7 @@ export function pageLoaded<T extends { id: string }>(
     hasMore: page.length >= pageSize,
     loading: false,
     error: null,
+    ...(total === undefined ? {} : { total }),
   };
 }
 

@@ -104,6 +104,16 @@ one:
 PORTAL=http://localhost:8080 npx vite --config harness/vite.config.ts
 ```
 
+## The design system's components
+
+`/design-system.html` shows the filter bar, the multi select and the select of
+`@nalet/design-system` in the app's theme, with made-up values, taken as the
+app takes them (`src/components/designSystem.ts`); the values that are set are
+listed under them. `?screen=touch` draws the sizes of a screen made for touch.
+The app has one theme, the dark one. Movies and shows draw the filter bar
+(`src/components/BrowseFilters.tsx`); this page shows the three components by
+themselves, and is in no build.
+
 ## What `recorded/` holds
 
 What portal-api answered the web with the

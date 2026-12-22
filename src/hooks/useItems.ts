@@ -14,6 +14,7 @@ import {
   type PagingState,
 } from '../lib/paging';
 import { HttpError } from '../lib/loadFailure';
+import { filterParams, type BrowseFilter } from '../lib/browse';
 
 export interface KatalogItem {
   id: string;
@@ -55,27 +56,18 @@ interface ItemsResponse {
   items: KatalogItem[];
   source: 'katalog' | 'fallback';
   katalogErr?: string;
+  /** How many titles the whole list holds with these filters; an older
+   *  server gives none. */
+  total?: number;
 }
+
+export type { BrowseFilter };
 
 /**
  * Fetch `/api/v1/items` from chino-api. Returns the items along with a
  * `source` flag so the caller can decide whether to show real data or fall
  * back to its own static array.
  */
-export interface BrowseFilter {
-  genre?: string;
-  yearMin?: number;
-  yearMax?: number;
-  ratingMin?: number;
-  sort?: 'rating' | 'year' | 'title' | 'newest';
-  // Home-only: when true, append `&unwatched=true` so chino-api hides
-  // titles the user has finished and backfills from later pages to keep
-  // a Home rail at `limit` fresh items. Left unset (and so omitted) by
-  // the Browse grids / Search so watched titles stay findable for a
-  // rewatch.
-  unwatched?: boolean;
-}
-
 export function useItems(
   q?: string,
   limit = 50,
@@ -102,13 +94,7 @@ export function useItems(
     if (q) params.set('q', q);
     if (limit) params.set('limit', String(limit));
     if (type) params.set('type', type);
-    const f: BrowseFilter = filter ?? {};
-    if (f.genre) params.set('genre', f.genre);
-    if (f.yearMin) params.set('year_min', String(f.yearMin));
-    if (f.yearMax) params.set('year_max', String(f.yearMax));
-    if (f.ratingMin) params.set('rating_min', String(f.ratingMin));
-    if (f.sort) params.set('sort', f.sort);
-    if (f.unwatched) params.set('unwatched', 'true');
+    filterParams(params, filter ?? {});
     const url = `/api/v1/items${params.toString() ? `?${params}` : ''}`;
     setLoading(true);
     // Clear the previous error before refetching. Without this a single
@@ -195,6 +181,9 @@ export function usePagedItems(
   const fKey = JSON.stringify({ filter: filter ?? {}, q: q ?? '', type, pageSize, gen });
   const [state, setState] = useState<PagingState<KatalogItem>>(() => freshPaging(fKey));
   const [cursor, setCursor] = useState<PageCursor>({ key: fKey, offset: 0 });
+  // A page asked for under another key is forgotten with it: a list come back
+  // to (a search emptied, filters cleared) starts at its first page again.
+  if (cursor.key !== fKey) setCursor({ key: fKey, offset: 0 });
   const offset = offsetFor(cursor, fKey);
   const view = pagingFor(state, fKey);
 
@@ -207,12 +196,7 @@ export function usePagedItems(
     params.set('limit', String(pageSize));
     params.set('offset', String(offset));
     params.set('type', type);
-    const f: BrowseFilter = filter ?? {};
-    if (f.genre) params.set('genre', f.genre);
-    if (f.yearMin) params.set('year_min', String(f.yearMin));
-    if (f.yearMax) params.set('year_max', String(f.yearMax));
-    if (f.ratingMin) params.set('rating_min', String(f.ratingMin));
-    if (f.sort) params.set('sort', f.sort);
+    filterParams(params, filter ?? {});
     setState((s) => pageRequested(s, key));
     fetch(`/api/v1/items?${params}`, {
       signal: ctrl.signal,
@@ -237,7 +221,7 @@ export function usePagedItems(
         });
         // A short page = end of stream. Definitive signal regardless
         // of whether the server emits a count.
-        setState((s) => pageLoaded(s, key, offset, page, pageSize));
+        setState((s) => pageLoaded(s, key, offset, page, pageSize, j.total));
       })
       .catch((e) => {
         if (ctrl.signal.aborted || (e as Error).name === 'AbortError') return;
@@ -259,5 +243,38 @@ export function usePagedItems(
   };
   const retry = () => setAttempt((a) => a + 1);
 
-  return { items: view.items, error: view.error, loading: view.loading, hasMore: view.hasMore, loadMore, retry };
+  return { items: view.items, total: view.total, error: view.error, loading: view.loading, hasMore: view.hasMore, loadMore, retry };
+}
+
+/**
+ * How many titles a view holds with nothing filtered, for the filter bar's
+ * "9 of 10" (docs/chino, browse 5.7.1): asked for while `wanted`, one title
+ * and the total with it. Undefined until the answer, and where it fails or
+ * the server gives no total.
+ */
+export function useViewTotal(type: 'movie' | 'series', wanted: boolean): number | undefined {
+  const auth = useAuth();
+  const gen = useCatalogGen();
+  const key = `${type} ${gen}`;
+  const [kept, setKept] = useState<{ key: string; total?: number }>({ key: '' });
+
+  useEffect(() => {
+    if (!wanted || auth.isLoading || !auth.isAuthenticated) return;
+    const ctrl = new AbortController();
+    fetch(`/api/v1/items?limit=1&type=${type}`, {
+      signal: ctrl.signal,
+      headers: { Authorization: `Bearer ${auth.user?.access_token ?? ''}` },
+    })
+      .then((r) => (r.ok ? (r.json() as Promise<ItemsResponse>) : null))
+      .then((j) => {
+        // Only a good answer is kept: a failed one leaves the total held.
+        if (!ctrl.signal.aborted && j?.total !== undefined) setKept({ key, total: j.total });
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
+    // The bearer is read at the time of asking, as usePagedItems reads it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, key, auth.isAuthenticated, auth.isLoading]);
+
+  return kept.key === key ? kept.total : undefined;
 }

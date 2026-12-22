@@ -1,48 +1,94 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
-
-export interface BrowseQuery {
-  genre?: string;
-  yearMin?: number;
-  yearMax?: number;
-  ratingMin?: number;
-  sort?: 'rating' | 'year' | 'title' | 'newest';
-}
+import { FilterBar, Select, type FilterDef } from './designSystem';
+import { cleared, DECADES, decadeOf, withDecade, type BrowseQuery, type BrowseSort } from '../lib/browse';
+import { BROWSE_WORDS } from '../lib/chromeWords';
+import { browseFiltersOffered } from '../lib/runtimeConfig';
 
 interface BrowseFiltersProps {
+  kind: 'movie' | 'series';
   value: BrowseQuery;
   onChange: (q: BrowseQuery) => void;
+  /** "10", or "9 of 10" (lib/browse.ts countText); none until it is known. */
+  count?: string;
 }
 
-const DECADES: { label: string; min: number; max: number }[] = [
-  { label: '2020s', min: 2020, max: 2099 },
-  { label: '2010s', min: 2010, max: 2019 },
-  { label: '2000s', min: 2000, max: 2009 },
-  { label: '1990s', min: 1990, max: 1999 },
-  { label: '1980s', min: 1980, max: 1989 },
-  { label: 'Older', min: 1900, max: 1979 },
-];
-
-const RATINGS: { label: string; min: number }[] = [
-  { label: '8.0+', min: 8.0 },
-  { label: '7.0+', min: 7.0 },
-  { label: '6.0+', min: 6.0 },
-];
-
-const SORTS: { label: string; value: NonNullable<BrowseQuery['sort']> }[] = [
-  { label: 'Title', value: 'title' },
-  { label: 'Newest added', value: 'newest' },
-  { label: 'Rating', value: 'rating' },
-  { label: 'Year (newest)', value: 'year' },
-];
+const SORTS = (Object.keys(BROWSE_WORDS.sorts) as BrowseSort[]).map((value) => ({ value, label: BROWSE_WORDS.sorts[value] }));
 
 /**
- * Lightweight filter chip strip rendered above the Movies / Shows grids.
- * Loads genres from chino-api so the chip set reflects the actual library.
- * Genre, decade, and rating are independent filters — apply them all in
- * the URL state via onChange.
+ * The filter bar above the grids of movies and shows (docs/chino, browse 5.3,
+ * 5.4, 5.7; 5.C1), the design system's: the search, genres, decade, the sort
+ * after the filters, the count and clear all. Narrower than 640 it folds all
+ * but the search and the count behind "filters".
+ *
+ * A server without features.browse_filters takes one genre and no search:
+ * the bar then has no search, and genres takes one choice.
  */
-export function BrowseFilters({ value, onChange }: BrowseFiltersProps) {
+export function BrowseFilters({ kind, value, onChange, count }: BrowseFiltersProps) {
+  const genres = useGenres();
+  const full = browseFiltersOffered();
+
+  const genreFilter: FilterDef = full
+    ? {
+        type: 'multiselect',
+        id: 'genres',
+        label: BROWSE_WORDS.genres,
+        value: value.genres ?? [],
+        options: genres.map((g) => ({ value: g, label: g })),
+        onChange: (ticked) => onChange({ ...value, genres: ticked.length ? ticked : undefined }),
+      }
+    : {
+        type: 'select',
+        id: 'genres',
+        label: BROWSE_WORDS.genres,
+        value: value.genres?.[0] ?? '',
+        options: [{ value: '', label: BROWSE_WORDS.any }, ...genres.map((g) => ({ value: g, label: g }))],
+        onChange: (g) => onChange({ ...value, genres: g ? [g] : undefined }),
+      };
+  const decadeFilter: FilterDef = {
+    type: 'select',
+    id: 'decade',
+    label: BROWSE_WORDS.decade,
+    value: decadeOf(value),
+    options: [{ value: '', label: BROWSE_WORDS.all }, ...DECADES.map((d) => ({ value: d.value, label: d.value }))],
+    onChange: (d) => onChange(withDecade(value, d)),
+  };
+
+  return (
+    <FilterBar
+      className="mb-6"
+      search={
+        full
+          ? {
+              value: value.search ?? '',
+              onChange: (search) => onChange({ ...value, search: search || undefined }),
+              placeholder: BROWSE_WORDS.search[kind],
+              label: BROWSE_WORDS.search[kind],
+            }
+          : undefined
+      }
+      filters={[genreFilter, decadeFilter]}
+      onClearAll={() => onChange(cleared(value))}
+      resultCount={count}
+    >
+      {/* The sort, after the filters: an order, not one of them, so never
+          counted and never blue (5.7.2). It is drawn as the bar's facets
+          are, by their classes. */}
+      <label className="nc-filterbar__facet">
+        <span className="nc-filterbar__facet-label">{BROWSE_WORDS.sort}</span>
+        <Select
+          options={SORTS}
+          value={value.sort ?? 'title'}
+          // title is the order the view starts with: nothing to ask for.
+          onChange={(e) => onChange({ ...value, sort: e.target.value === 'title' ? undefined : (e.target.value as BrowseSort) })}
+        />
+      </label>
+    </FilterBar>
+  );
+}
+
+/** The server's genres, so the choices are what the library has. */
+function useGenres(): string[] {
   const auth = useAuth();
   const [genres, setGenres] = useState<string[]>([]);
 
@@ -56,126 +102,5 @@ export function BrowseFilters({ value, onChange }: BrowseFiltersProps) {
       .catch(() => setGenres([]));
   }, [auth.isAuthenticated, auth.isLoading, auth.user?.access_token]);
 
-  const activeDecade = DECADES.find((d) => d.min === value.yearMin && d.max === value.yearMax);
-  const activeRating = RATINGS.find((r) => r.min === value.ratingMin);
-
-  return (
-    <div className="mb-6 space-y-3">
-      <div className="flex items-center gap-2">
-        <span className="text-chino-muted text-sm mr-1 w-16 shrink-0">Genre</span>
-        <div className="flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <Chip
-            active={!value.genre}
-            onClick={() => onChange({ ...value, genre: undefined })}
-          >
-            All
-          </Chip>
-          {genres.map((g) => {
-            const isActive = value.genre === g;
-            return (
-              <Chip
-                key={g}
-                active={isActive}
-                onClick={() =>
-                  onChange({ ...value, genre: isActive ? undefined : g })
-                }
-              >
-                {g}
-              </Chip>
-            );
-          })}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-chino-muted text-sm mr-1 w-16">Decade</span>
-        {DECADES.map((d) => {
-          const isActive = activeDecade?.label === d.label;
-          return (
-            <Chip
-              key={d.label}
-              active={isActive}
-              onClick={() =>
-                onChange({
-                  ...value,
-                  yearMin: isActive ? undefined : d.min,
-                  yearMax: isActive ? undefined : d.max,
-                })
-              }
-            >
-              {d.label}
-            </Chip>
-          );
-        })}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-chino-muted text-sm mr-1 w-16">Rating</span>
-        {RATINGS.map((r) => {
-          const isActive = activeRating?.label === r.label;
-          return (
-            <Chip
-              key={r.label}
-              active={isActive}
-              onClick={() =>
-                onChange({ ...value, ratingMin: isActive ? undefined : r.min })
-              }
-            >
-              {r.label}
-            </Chip>
-          );
-        })}
-        <span className="text-chino-muted text-sm ml-4 mr-1 w-16">Sort</span>
-        {SORTS.map((s) => {
-          // Default (undefined sort) and explicit 'title' both render the
-          // catalogue's natural alphabetical order (katalog-api falls
-          // through to ORDER BY sorttitle ASC when sort is empty), so the
-          // Title chip is the active default when no sort is set.
-          const isActive = (value.sort ?? 'title') === s.value;
-          return (
-            <Chip
-              key={s.value}
-              active={isActive}
-              onClick={() => onChange({ ...value, sort: s.value })}
-            >
-              {s.label}
-            </Chip>
-          );
-        })}
-        {hasAnyFilter(value) ? (
-          <button
-            onClick={() => onChange({})}
-            className="ml-auto text-sm text-chino-muted hover:text-white underline-offset-2 hover:underline"
-          >
-            Clear filters
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function hasAnyFilter(q: BrowseQuery): boolean {
-  return !!(q.genre || q.yearMin || q.yearMax || q.ratingMin || q.sort);
-}
-
-function Chip({
-  children,
-  active,
-  onClick,
-}: {
-  children: React.ReactNode;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`shrink-0 px-3 py-1 text-xs border transition-colors ${
-        active
-          ? 'bg-chino-accent border-chino-accent text-chino-bg'
-          : 'bg-chino-surface border-chino-border text-chino-text hover:bg-chino-surface-2'
-      }`}
-    >
-      {children}
-    </button>
-  );
+  return genres;
 }

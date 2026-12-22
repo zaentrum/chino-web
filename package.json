@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@nalet/design-system": "file:vendor/nalet-design-system-0.11.6.tgz",
     "hls.js": "^1.6.16",
     "html2canvas": "^1.4.1",
     "libpgs": "^0.8.1",

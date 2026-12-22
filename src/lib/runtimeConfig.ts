@@ -27,6 +27,10 @@ export interface RuntimeConfig {
   };
   /** What this server can do beyond playback. */
   features: {
+    /** The server's lists take genre more than once and title_contains
+     *  (docs/chino, browse 5.C1): without it the filter bar has no search and
+     *  takes one genre at a time. */
+    browseFilters: boolean;
     /** The server can file bug reports: its issue tracker is connected. */
     feedback: boolean;
     /** The server keeps an account's Separate movies and shows and answers
@@ -48,9 +52,11 @@ export interface RuntimeConfig {
  * gets the feature hidden rather than offered and then failing.
  */
 export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
-  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown } } | null)
-    ?.features;
+  const features = (
+    raw as { features?: { browse_filters?: unknown; feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown } } | null
+  )?.features;
   return {
+    browseFilters: features?.browse_filters === true,
     feedback: features?.feedback === true,
     watchlistKinds: features?.watchlist_kinds === true,
     homeRows: features?.home_rows === true,
@@ -65,6 +71,12 @@ let RUNTIME: RuntimeConfig | null = null;
 /** The resolved runtime config, or null before `loadRuntimeConfig()` runs. */
 export function getRuntimeConfig(): RuntimeConfig | null {
   return RUNTIME;
+}
+
+/** Whether this server's lists take the filter bar's search and several
+ *  genres. */
+export function browseFiltersOffered(): boolean {
+  return RUNTIME?.features.browseFilters === true;
 }
 
 /** Whether this server files bug reports, so the app may offer "Report a bug". */

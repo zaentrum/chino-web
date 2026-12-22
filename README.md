@@ -50,6 +50,15 @@ npm run build      # type-check + Vite production build → dist/
 
 The build emits a static SPA in `dist/` that any web server can host.
 
+## Design system
+
+`@nalet/design-system` is a release's tarball in `vendor/`, which `package.json`
+installs by its path and the `Dockerfile` copies before `npm ci`. The app takes
+its components from `src/components/designSystem.ts` alone, which brings their
+stylesheet: a build holds neither until a page uses one. A newer release is
+taken in by putting its tarball in `vendor/` in place of the old one, then
+`npm install file:vendor/<tarball>` and `npm test`.
+
 ## Docker
 
 A two-stage `Dockerfile` builds the SPA and serves it with unprivileged Nginx
@@ -106,6 +115,17 @@ held sideways (the safe area's band at the sides) stays clear. Without a
   shape. Both rise above the controls while they show. libpgs builds the
   pictures (in a worker where the browser has them) and the player draws each
   one, on a canvas just round them.
+
+## The filter bar
+
+Movies and shows are narrowed by the design system's filter bar
+(`src/components/BrowseFilters.tsx`, `src/lib/browse.ts`): the search, genres,
+decade, the sort, the count and clear all, folded behind **filters** where the
+bar is narrower than 640 px. Where `/api/config` says
+`features.browse_filters`, `GET /api/v1/items` is asked with `genre` once for
+each genre ticked and `title_contains` for the search. Without it the bar has
+no search, and genres takes one choice. The count is the answer's `total`;
+where a server gives none, the line under the grid says how many there are.
 
 ## Movies and shows apart
 
@@ -286,6 +306,7 @@ src/components/        UI components (shared + product sections)
 src/hooks/            data-fetching + playback hooks
 src/lib/              client utilities
 src/imports/          brand pictogram + wordmark SVGs
+vendor/               the design system's release
 tailwind.config.ts    design tokens
 vite.config.ts        dev proxy + build config
 Dockerfile            node build → nginx serve

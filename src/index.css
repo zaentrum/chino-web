@@ -104,6 +104,40 @@
   }
 }
 
+/* The filter bar's folded filters read "filters · 1" (docs/chino, browse
+   5.4.1; 5.C1); the design system draws the count without the dot. On the
+   number alone, which a screen reader passes over: it hears "1 set". */
+.nc-filterbar__set > [aria-hidden]::before {
+  content: '\00b7\00a0';
+}
+
+/* The folded filters at a large text on a narrow screen (5.C1) stay inside
+   the bar. The design system's column of them may wrap, which makes it as wide
+   as its widest line, and its select keeps 8rem beside its label: at twice
+   the text both are wider than a 320 px screen. One column, and a select goes
+   under its label where the two don't fit. The bar's class twice: the design
+   system's sheet comes after this one. */
+.nc-filterbar.nc-filterbar--narrow .nc-filterbar__facets {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.nc-filterbar.nc-filterbar--narrow .nc-filterbar__facet {
+  flex-wrap: wrap;
+}
+.nc-filterbar.nc-filterbar--narrow .nc-filterbar__facet .nc-select {
+  flex: 1 1 8rem;
+  min-width: min(8rem, 100%);
+}
+
+/* The bar stands at the top of a page that scrolls, so a genres panel opened
+   upwards, as the design system does where there is less room below, loses
+   its first rows behind the app's top bar. It opens downwards here, and the
+   page scrolls to the rest. */
+.nc-filterbar .nc-multiselect__panel.nc-multiselect__panel--above {
+  top: calc(100% + 0.25rem);
+  bottom: auto;
+}
+
 /* Coarse-pointer (touch device) tweaks: chrome's invisible click
    overlay handles seeking with a wide hit area, but the native
    range input's thumb is still tiny by default. Grow it on touch
