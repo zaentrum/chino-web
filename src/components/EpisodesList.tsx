@@ -8,6 +8,8 @@ import { entryIds, episodeCode, fileEntries, type FileEntry } from '../lib/episo
 import { ACTION_GAP } from '../lib/titleActions';
 import { FadeImage } from './FadeImage';
 import { AddToListControl, WatchedToggle } from './TitleActions';
+import { WatchedDays } from './WatchedDays';
+import { watchedTimes, type Watched } from '../lib/viewings';
 
 // Saved playback position for one episode, cross-referenced by the
 // caller from the continue-watching feed (the episodes payload itself
@@ -27,6 +29,8 @@ interface EpisodesListProps {
   // resume affordance (row click still plays from the top / auto-
   // resumes server-side as before).
   progressById?: Record<string, EpisodeProgress>;
+  // episodeId -> how many times it was watched, and when (6.C27).
+  viewingsById?: Record<string, Watched>;
 }
 
 /**
@@ -41,7 +45,7 @@ interface EpisodesListProps {
  * one. The episodes are listed inside it by number and title, and none of
  * them plays on its own: the file says nowhere where one ends.
  */
-export function EpisodesList({ seasons, focusEpisodeId, progressById }: EpisodesListProps) {
+export function EpisodesList({ seasons, focusEpisodeId, progressById, viewingsById }: EpisodesListProps) {
   // Episodes that have no SxxEyy coordinates land in season 0; hide that
   // accordion unless it's the only one, since the rest are usually
   // already covered by named seasons.
@@ -86,6 +90,7 @@ export function EpisodesList({ seasons, focusEpisodeId, progressById }: Episodes
             onToggle={() => setOpen((m) => ({ ...m, [s.season]: !m[s.season] }))}
             focusEpisodeId={focusEpisodeId}
             progressById={progressById}
+            viewingsById={viewingsById}
           />
         ))}
       </div>
@@ -99,12 +104,14 @@ function SeasonAccordion({
   onToggle,
   focusEpisodeId,
   progressById,
+  viewingsById,
 }: {
   season: Season;
   open: boolean;
   onToggle: () => void;
   focusEpisodeId?: string;
   progressById?: Record<string, EpisodeProgress>;
+  viewingsById?: Record<string, Watched>;
 }) {
   // No overflow-hidden here: corners are square (theme maps rounded-* to
   // 0) so it clipped nothing visible, but it DID clip a row's
@@ -136,6 +143,9 @@ function SeasonAccordion({
                 seasonNum={season.season}
                 focused={!!focusEpisodeId && ids.includes(focusEpisodeId)}
                 progress={resumeId ? progressById?.[resumeId] : undefined}
+                // The file's, as its mark is: of the first episode it holds
+                // that has viewings.
+                viewings={viewingsById?.[ids.find((id) => (viewingsById[id]?.count ?? 0) > 0) ?? entry.episode.id]}
               />
             );
           })}
@@ -150,6 +160,7 @@ function EpisodeRow({
   seasonNum,
   focused,
   progress,
+  viewings,
 }: {
   // The file's entry: its holder is the episode played, marked and listed;
   // the other episodes it holds add their numbers and titles to the row.
@@ -157,6 +168,7 @@ function EpisodeRow({
   seasonNum: number;
   focused?: boolean;
   progress?: EpisodeProgress;
+  viewings?: Watched;
 }) {
   // Deep-link focus: scroll the row into the viewport centre once mounted. The
   // row only exists after its season auto-expands, so defer one frame (rAF) to
@@ -330,6 +342,8 @@ function EpisodeRow({
             </ol>
           </>
         ) : null}
+        {/* Under the length (6.C27). */}
+        <WatchedDays watched={viewings} words={watchedTimes} className="text-xs mt-0.5" />
         {progress ? (
           <div className="text-chino-accent text-xs font-medium mt-0.5">
             {remainingMin != null ? `Resume · ${remainingMin}m left` : 'Resume'}
