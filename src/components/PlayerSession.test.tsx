@@ -569,6 +569,111 @@ test('leaving while a source is down and a session lost leaves nothing that asks
   expect(FakeHls.instances.length).toBe(built);
 });
 
+for (const [name, failsFirst] of [
+  ['tried again after an opening that failed', true],
+  ['made at once after the session ran out', false],
+] as const) {
+  test(`a film that plays on is not taken down by "not found" to the opening ${name}`, async () => {
+    const server = playServer();
+    let openings = 0;
+    server.answer = (r) => {
+      if (r.url.endsWith('/beat')) return { status: 410, body: gone };
+      if (r.url !== '/api/v1/play/sessions' || ++openings === 1) return undefined;
+      return failsFirst && openings === 2 ? { status: 502 } : { status: 404, body: { error: 'title_not_found' } };
+    };
+    const view = await open();
+    playingAt(view, 300);
+    const hls = FakeHls.last;
+    await pass(30_000);
+    await settle();
+    await pass(5_000);
+    await settle();
+    expect(openings).toBeGreaterThan(failsFirst ? 2 : 1);
+    expect(screen.queryByText(/in the library/i)).toBeNull();
+    expect(view.container.querySelector('video')).not.toBeNull();
+    expect(hls.destroyed).toBe(false);
+  });
+}
+
+/** A media key or the picture-in-picture window: only the element says so. */
+async function pausedByElement(video: HTMLVideoElement) {
+  Object.defineProperty(video, 'paused', { configurable: true, value: true });
+  await act(async () => void fireEvent.pause(video));
+}
+const plays = () => vi.mocked(window.HTMLMediaElement.prototype.play).mock.calls.length;
+/** A server known to keep sessions, whose first opening fails. */
+function failsOnce() {
+  localStorage.setItem('chino:playSessions', '1');
+  const server = playServer();
+  let first = true;
+  server.answer = (r) => (r.url === '/api/v1/play/sessions' && first ? ((first = false), { status: 502 }) : undefined);
+  return server;
+}
+
+test('a film paused by a media key stays paused when the session opens late, until it is played', async () => {
+  failsOnce();
+  const view = await open();
+  const video = playingAt(view, 300);
+  await pausedByElement(video);
+  const before = plays();
+  await pass(5_000);
+  await settle();
+  expect(param(FakeHls.last.source, 'stream')).toBe('pass1');
+  await loads(video);
+  expect(plays()).toBe(before);
+  // The same key plays it: the next source plays by itself again.
+  await act(async () => void fireEvent.play(video));
+  await loads(video);
+  expect(plays()).toBeGreaterThan(before);
+});
+
+test('a film paused by a media key stays paused over the source built as the tab returns', async () => {
+  playServer();
+  const view = await open();
+  const video = playingAt(view, 300);
+  await pausedByElement(video);
+  const before = plays();
+  await away(20_000);
+  await settle();
+  expect(FakeHls.instances.length).toBe(2);
+  await loads(video);
+  expect(plays()).toBe(before);
+});
+
+test('a film paused by a media key stays paused when its source is refused and built again', async () => {
+  const server = playServer();
+  ranOutOnce(server);
+  const view = await open();
+  const video = playingAt(view, 300);
+  await pausedByElement(video);
+  const before = plays();
+  await act(async () => FakeHls.last.refuse(410, gone));
+  await settle();
+  expect(FakeHls.instances.length).toBe(2);
+  await loads(video);
+  expect(plays()).toBe(before);
+});
+
+test('a playing film whose source is taken down is not taken for paused', async () => {
+  const server = playServer();
+  ranOutOnce(server);
+  const view = await open();
+  const video = playingAt(view, 300);
+  // A browser pauses the element as its source goes.
+  const hls = FakeHls.last;
+  const destroy = hls.destroy.bind(hls);
+  hls.destroy = () => {
+    Object.defineProperty(video, 'paused', { configurable: true, value: true });
+    destroy();
+  };
+  const before = plays();
+  await act(async () => hls.refuse(410, gone));
+  await away(20_000);
+  await settle();
+  await loads(video);
+  expect(plays()).toBeGreaterThan(before);
+});
+
 test('unmounting ends the session, as going to another page of the app does', async () => {
   const server = playServer();
   const view = await open();

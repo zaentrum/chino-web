@@ -353,9 +353,9 @@ export class PlaySession {
       this.without();
       return 'renewed';
     }
-    // The limit is for opening a title: one that plays goes on, and the
-    // opening is tried again.
-    if (opened.kind === 'busy' && (this.state.kind === 'open' || this.state.kind === 'none')) {
+    // The limit, and a title not found, are for opening one: a title that
+    // plays goes on, and the opening is tried again.
+    if (this.state.kind === 'open' || this.state.kind === 'none') {
       this.without();
       return 'renewed';
     }

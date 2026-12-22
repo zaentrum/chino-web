@@ -160,17 +160,15 @@ test('the clip that plays on after a lost session is not stopped by the limit: n
 });
 
 test('where Zap does show the dialog, the clip behind it is stopped', async () => {
-  let beats = 0;
   let openings = 0;
   zapServer(9, (r) => {
-    if (r.url.endsWith('/beat') && beats++ === 0) return { status: 410, body: gone };
-    if (r.url !== '/api/v1/play/sessions' || ++openings === 1) return undefined;
-    // The clip's title is gone; the next one is asked for, and refused.
-    return openings === 2 ? { status: 404, body: { error: 'title_not_found' } } : full;
+    if (r.url !== '/api/v1/play/sessions') return undefined;
+    // The first clip's title is not there: it plays without a session, and the
+    // next one is asked for, and refused.
+    return ++openings === 1 ? { status: 404, body: { error: 'title_not_found' } } : full;
   });
   const view = await visit();
-  await pass(30_000);
-  for (let i = 0; i < 4; i++) await pass();
+  expect(FakeHls.instances.some((h) => !h.destroyed)).toBe(true);
   await act(async () => show(card(view, 'clip-9b')));
   for (let i = 0; i < 4; i++) await pass();
   expect(screen.getByRole('dialog')).toBeTruthy();

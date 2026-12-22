@@ -623,6 +623,38 @@ test('a title that plays on is not stopped by the limit: a try refused as too ma
   p.close();
 });
 
+for (const [name, failsFirst] of [
+  ['tried again after an opening that failed', true],
+  ['made at once after the session ran out', false],
+] as const) {
+  test(`a title that plays on is not taken down by "not found" to the opening ${name}`, async (t) => {
+    const pass = clock(t);
+    const srv = server();
+    let lost = false;
+    let failing: boolean = failsFirst;
+    let found = false;
+    srv.answer = (a) => {
+      if (a.path.endsWith('/beat') && !lost) {
+        lost = true;
+        return { status: 410, body: { error: 'session_ended', by: 'timeout' } };
+      }
+      if (a.path !== SESSIONS_URL || !lost || found) return undefined;
+      if (failing) return (failing = false), { status: 502 };
+      return { status: 404, body: { error: 'title_not_found' } };
+    };
+    const { p, at } = player(srv);
+    await p.start({ itemId: 'title-1' });
+    await pass(30_000);
+    await pass(5_000);
+    assert.deepEqual(p.state, { kind: 'none' });
+    assert.ok(!at.states.some((s) => s.kind === 'missing'));
+    found = true;
+    await pass(60_000);
+    assert.equal(p.state.kind, 'open');
+    p.close();
+  });
+}
+
 for (const [name, answer, failedAfter] of [
   ['a 502', { status: 502 }, 1_000],
   ['no answer', 'silence', 5_000],
