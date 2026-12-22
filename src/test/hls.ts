@@ -76,6 +76,7 @@ export class FakeHls {
   starts = 0;
   destroyed = false;
   levels: unknown[] = [];
+  allAudioTracks: unknown[] = [];
   loadLevel = 0;
   startLevel = -1;
   loadingEnabled = true;
