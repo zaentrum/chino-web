@@ -154,6 +154,34 @@ test("19.C21: the value line is written by the app in the person's language, its
   assert.equal(valueLine(p({ share: 100 }), EN), '100%');
 });
 
+/** With the no-break spaces Intl writes as plain ones. */
+const plain = (s: string) => s.replace(new RegExp('[' + String.fromCharCode(0xa0, 0x202f) + ']', 'g'), ' ');
+
+test('19.C21: below a kilobyte, bytes are written with their symbol, as the units above them are', () => {
+  assert.equal(valueLine(p({ done: 0, total: 0 }), EN), '0 of 0 B');
+  assert.equal(valueLine(p({ done: 256, total: 512 }), EN), '256 of 512 B');
+  assert.equal(valueLine(p({ done: 1, speed: 1 }), EN), '1 B · 1 B/s');
+  assert.equal(plain(valueLine(p({ done: 1, speed: 512 }), 'de')), '1 B · 512 B/s');
+  assert.equal(plain(valueLine(p({ done: 256, total: 512 }), 'fr')), '256 of 512 o');
+});
+
+test('19.C21: a number that rounds to a thousand is written in the next unit', () => {
+  assert.equal(valueLine(p({ done: 500_000_000, total: 999_999_999 }), EN), '0.5 of 1.0 GB');
+  assert.equal(valueLine(p({ done: 999_600_000 }), EN), '1 GB');
+  assert.equal(valueLine(p({ done: 999_400_000 }), EN), '999 MB');
+  assert.equal(valueLine(p({ done: 1, speed: 999_999 }), EN), '1 B · 1 MB/s');
+  assert.equal(valueLine(p({ done: 999.6 }), EN), '1 kB');
+  // The whole shows as many digits as the part needs.
+  assert.equal(valueLine(p({ done: 1_400_000_000, total: 2_000_000_000 }), EN), '1.4 of 2.0 GB');
+  assert.equal(valueLine(p({ done: 1_000_000_000, total: 2_000_000_000 }), EN), '1 of 2 GB');
+});
+
+test('19.C21: episodes of none are none, so the size shows where the answer has one', () => {
+  assert.equal(progressOf({ episodes: { done: 0, of: 0 } }), null);
+  assert.deepEqual(progressOf({ done: 1, total: 2, episodes: { done: 0, of: 0 } }), p({ done: 1, total: 2 }));
+  assert.deepEqual(progressOf({ episodes: { done: 0, of: 1 } })!.episodes, { done: 0, of: 1 });
+});
+
 test('19.C21: a speed of 0, and a speed and a time left while nothing moves, are left out', () => {
   const stalled = p({ state: 'waiting', share: 62, done: 1_400_000_000, total: 2_200_000_000, speed: 1, left: 60, text: 'waiting for a source' });
   assert.equal(valueLine(stalled, EN), '62% · 1.4 of 2.2 GB · waiting for a source');

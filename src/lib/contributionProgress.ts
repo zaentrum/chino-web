@@ -104,7 +104,8 @@ export function progressOf(v: unknown): Progress | null {
   let total = amount(v.total);
   if (done !== null && total !== null && done > total) done = total = null;
   const ep = isObj(v.episodes) ? { done: count(v.episodes.done), of: count(v.episodes.of) } : null;
-  const episodes = ep && ep.done !== null && ep.of !== null ? { done: ep.done, of: ep.of } : null;
+  // Episodes of none are none (19.C21).
+  const episodes = ep && ep.done !== null && ep.of !== null && ep.of >= 1 ? { done: ep.done, of: ep.of } : null;
   if (episodes) done = total = null;
   const speed = amount(v.speed);
   const left = amount(v.left, PROGRESS_LIMITS.left);
@@ -182,11 +183,23 @@ export function shareText(share: number, locale: string | undefined): string {
 /** The units of a size, a thousand apart. */
 const UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const;
 
-/** The unit a number of bytes is written in, and the number in it. */
+/** The unit a number of bytes is written in, and the number in it: the next
+ *  one up once it would round to a thousand. */
 function inUnit(bytes: number): { unit: (typeof UNITS)[number]; n: number; step: number } {
   let i = 0;
-  while (i < UNITS.length - 1 && bytes >= 1000 ** (i + 1)) i++;
+  while (i < UNITS.length - 1 && Math.round(bytes / 1000 ** i) >= 1000) i++;
   return { unit: UNITS[i], n: bytes / 1000 ** i, step: 1000 ** i };
+}
+
+/** A number with its unit. Below a kilobyte the unit is its symbol, as the
+ *  others are - "512 B", not "512 byte": the narrow form, set apart from the
+ *  number where the language's narrow form doesn't. */
+function unitNumber(n: number, unit: string, bytes: boolean, locale: string | undefined, options: Intl.NumberFormatOptions): string {
+  const f = numbers(locale, { style: 'unit', unit, unitDisplay: bytes ? 'narrow' : 'short', ...options });
+  if (!bytes) return f.format(n);
+  const parts = f.formatToParts(n);
+  const apart = parts.some((part) => part.type === 'literal');
+  return parts.map((part) => (part.type === 'unit' && !apart ? ` ${part.value}` : part.value)).join('');
 }
 
 /** Digits after the point: one below 10, none from 10 on - "2.2", "12". */
@@ -195,22 +208,24 @@ const digits = (n: number) => ({ maximumFractionDigits: n < 10 ? 1 : 0 });
 /** A number of bytes: "2.2 GB", "512 kB". */
 export function bytesText(bytes: number, locale: string | undefined): string {
   const { unit, n } = inUnit(bytes);
-  return numbers(locale, { style: 'unit', unit, unitDisplay: 'short', ...digits(n) }).format(n);
+  return unitNumber(n, unit, unit === 'byte', locale, digits(n));
 }
 
 /** The bytes done of the bytes in all, in the unit of the whole: "1.4 of 2.2 GB". */
 export function sizeText(done: number, total: number, locale: string | undefined): string {
-  const { step, n } = inUnit(total);
-  // The bytes done with as many digits after the point as the whole shows:
-  // "1.0 of 1.6 GB", "0.8 of 2.1 GB", "3 of 15 GB".
-  const places = n < 10 && Math.round(n * 10) % 10 !== 0 ? 1 : 0;
-  return `${numbers(locale, { minimumFractionDigits: places, maximumFractionDigits: places }).format(done / step)} of ${bytesText(total, locale)}`;
+  const { unit, step, n } = inUnit(total);
+  // Below 10, both with one digit after the point where either has one:
+  // "1.0 of 1.6 GB", "1.4 of 2.0 GB", "3 of 15 GB".
+  const fraction = (v: number) => Math.round(v * 10) % 10 !== 0;
+  const places = n < 10 && unit !== 'byte' && (fraction(n) || fraction(done / step)) ? 1 : 0;
+  const both = { minimumFractionDigits: places, maximumFractionDigits: places };
+  return `${numbers(locale, both).format(done / step)} of ${unitNumber(n, unit, unit === 'byte', locale, both)}`;
 }
 
 /** Bytes a second: "12 MB/s". */
 export function speedText(bytesPerSecond: number, locale: string | undefined): string {
   const { unit, n } = inUnit(bytesPerSecond);
-  return numbers(locale, { style: 'unit', unit: `${unit}-per-second`, unitDisplay: 'short', ...digits(n) }).format(n);
+  return unitNumber(n, `${unit}-per-second`, unit === 'byte', locale, digits(n));
 }
 
 /** The episodes there, of how many: "3 of 8 episodes". */
