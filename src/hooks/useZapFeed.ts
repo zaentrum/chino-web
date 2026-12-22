@@ -379,11 +379,11 @@ export function useZapFeed(opts: UseZapFeedOpts = {}): UseZapFeedResult {
   }, [token, fetchZapFeed]);
 
   // Cold-pool initial fill — runs if the server fetch above came back
-  // empty (or hasn't returned yet). Idempotent against the server
-  // path because of the `q.length > 0` early return.
+  // empty (or hasn't returned yet), and behind a single server card:
+  // that one could not be swiped past, so no refill would ever come.
   useEffect(() => {
     if (pool.length === 0) return;
-    setQueue((q) => (q.length > 0 ? q : sample(ZAP_FEED_LIMIT, q, pool)));
+    setQueue((q) => (q.length > 1 ? q : [...q, ...sample(ZAP_FEED_LIMIT - q.length, q, pool)]));
   }, [pool, sample]);
 
   const refill: UseZapFeedResult['refill'] = useCallback(() => {

@@ -58,8 +58,10 @@ describe('zap', () => {
     vi.unstubAllGlobals();
   });
 
+  // One card as the first fill cannot be left, so no refill would come.
   it.each([
     ['the same eight cards every time', MOVIES.slice(0, 8)],
+    ['the same one card every time', MOVIES.slice(0, 1)],
     ['no card', []],
   ])('comes to every title of theirs where the pool names %s', async (_name, pooled) => {
     const asked = api(pooled);
