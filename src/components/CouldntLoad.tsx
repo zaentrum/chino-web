@@ -60,6 +60,7 @@ export type SignInAgain = 'signing-in' | 'unreachable' | 'sign-in-refused';
  * A sign-in that expired renews itself; only a refused one leads to
  * sign-in, and back to where the viewer was (docs/chino, playback: when a
  * page couldn't load). On a 401: renewed silently once and asked again;
+ * when that gets no answer, the server can't be reached;
  * when that is refused, or the server still says 401, to sign-in; when it
  * still says 401 right after that sign-in, the screen says so and stops
  * (lib/signInAgain.ts). The steps are the tab's, not this screen's, so a
@@ -99,6 +100,17 @@ export function useSignInAgain(signedOut: boolean, retry?: () => void): SignInAg
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedOut]);
+  // The sign-in service gave no answer, and the renewal is tried again
+  // (auth/renewingUserManager.ts): once a try is answered, the screen loads
+  // again, as after a renewal of its own.
+  useEffect(() => {
+    if (!signedOut || state !== 'unreachable') return;
+    return oidcUserManager()?.events.addUserLoaded(() => {
+      markRenewed(Date.now());
+      retry?.();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedOut, state]);
   return signedOut ? state : null;
 }
 

@@ -1,5 +1,6 @@
 import type { AuthProviderProps } from 'react-oidc-context';
-import { UserManager, WebStorageStateStore } from 'oidc-client-ts';
+import { WebStorageStateStore, type UserManager } from 'oidc-client-ts';
+import { RenewingUserManager } from './renewingUserManager';
 import { toApp } from '../lib/basepath';
 import { returnPath } from '../lib/loadFailure';
 import { markSignedIn } from '../lib/signInAgain';
@@ -33,7 +34,7 @@ export function buildOidcConfig(cfg: RuntimeConfig): AuthProviderProps {
   const postLogoutRedirectUri =
     env.VITE_OIDC_POST_LOGOUT_REDIRECT_URI ?? window.location.origin;
 
-  manager = new UserManager({
+  manager = new RenewingUserManager({
     authority: cfg.oidcIssuer,
     client_id: cfg.oidcClientId.web,
     // The redirect_uri stays the SITE-ROOT `/auth/callback` (registered
