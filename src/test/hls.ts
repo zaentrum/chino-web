@@ -61,6 +61,7 @@ const names = () => new Proxy({} as Record<string, string>, { get: (_, key) => S
 export class FakeHls {
   static instances: FakeHls[] = [];
   static isSupported = () => true;
+  static DefaultConfig = { errorController: class {} };
   static Events = names();
   static ErrorTypes = names();
 
@@ -99,12 +100,14 @@ export class FakeHls {
     (this.heard.get(event) ?? []).forEach((l) => l(event, data));
   }
 
-  /** An error of a request the server answered `status`, with `body`. */
-  refuse(status: number, body: unknown, o: { fatal?: boolean; details?: string } = {}): void {
+  /** An error of a request the server answered `status`, with `body`; of the
+   *  fragment at `fragment`, where a test names one. */
+  refuse(status: number, body: unknown, o: { fatal?: boolean; details?: string; fragment?: string } = {}): void {
     this.emit('ERROR', {
       type: 'NETWORK_ERROR',
       details: o.details ?? 'fragLoadError',
       fatal: o.fatal ?? true,
+      ...(o.fragment ? { frag: { sn: 1, url: o.fragment } } : {}),
       response: { code: status },
       networkDetails: { response: JSON.stringify(body), getResponseHeader: () => '1' },
     });
