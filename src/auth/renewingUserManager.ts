@@ -18,6 +18,14 @@ export class RenewingUserManager extends UserManager {
     window.addEventListener('online', () => this.retries.networkBack());
   }
 
+  /** A 200 with a JSON body and no access token - a page's own words in the
+   *  answer's place - is taken by the library for a renewal, and would be
+   *  stored over the token there is. */
+  override storeUser(user: User | null): Promise<void> {
+    if (user && !user.access_token) return Promise.reject(new Error('the sign-in service answered without an access token'));
+    return super.storeUser(user);
+  }
+
   /** A renewal nobody answered within RENEWAL_LIMIT_MS counts as not
    *  answered: oidc-client-ts puts no time limit on it. Its request is not
    *  cut off, so a late answer is still kept. */
