@@ -291,6 +291,37 @@ describe('an automatic renewal that gets no answer', () => {
     expect(sent.length).toBe(tries);
   });
 
+  // The library's automatic renewal ended with no error raised: whoever finds
+  // the refusal has to tell it.
+  it('waiting for an answer, the tab is seen again and that renewal is refused: sign-in failed', async () => {
+    answer = page(503);
+    await open(90);
+    await toFirstRenewal();
+    answer = refused;
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await pass(3_000);
+    expect(signInFailed()).not.toBeNull();
+    const tries = sent.length;
+    await pass(600_000);
+    expect(sent.length).toBe(tries);
+  });
+
+  it('waiting for an answer, a screen’s renewal is refused: to sign-in, once, as without the wait', async () => {
+    answer = page(503);
+    const { CouldntLoad, show } = await open(90);
+    await toFirstRenewal();
+    answer = refused;
+    const { HttpError } = await import('../lib/loadFailure');
+    await show(<CouldntLoad title="couldn't load the movies" error={new HttpError(401)} onRetry={() => undefined} />);
+    await pass(3_000);
+    expect(went.length).toBe(1);
+    expect(went[0].startsWith(`${ISSUER}/auth`)).toBe(true);
+    await pass(600_000);
+    expect(went.length).toBe(1);
+  });
+
   it('stops being tried once the sign-in is removed: no token sent, no frame to the sign-in page', async () => {
     answer = page(503);
     const { manager } = await open(90);

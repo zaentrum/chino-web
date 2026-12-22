@@ -33,10 +33,8 @@ export class RenewingUserManager extends UserManager {
   override signinSilent(args?: SigninSilentArgs): Promise<User | null> {
     if (this.underway) return this.underway;
     const request = this.renewOnce(args);
-    let givenUp = false;
     const heard = new Promise<User | null>((resolve, reject) => {
       const limit = setTimeout(() => {
-        givenUp = true;
         this.retries.noAnswer();
         reject(new RenewalUnanswered(new Error('no answer in time')));
       }, RENEWAL_LIMIT_MS);
@@ -51,11 +49,7 @@ export class RenewingUserManager extends UserManager {
       over();
       this.retries.noAnswer();
     }, GIVE_UP_MS);
-    void request.then(over, (error: Error) => {
-      over();
-      // Refused after it was waited for: nobody waits for this answer.
-      if (givenUp && signInEnded(error)) void this.events._raiseSilentRenewError(error);
-    });
+    void request.then(over, over);
     return heard;
   }
 
@@ -74,7 +68,13 @@ export class RenewingUserManager extends UserManager {
       return user;
     } catch (error) {
       if (signInEnded(error)) {
+        const waited = this.retries.waiting;
         this.retries.answered();
+        // A renewal waited for an answer, and this is it. Who asked may only
+        // swallow it (the gate, when the tab is seen again; a late answer has
+        // nobody at all), so it is told as the library tells a failed
+        // automatic renewal.
+        if (waited) await this.events._raiseSilentRenewError(error as Error);
         throw error;
       }
       this.retries.noAnswer();
@@ -88,12 +88,7 @@ export class RenewingUserManager extends UserManager {
       this.retries.answered();
       return;
     }
-    try {
-      await this.signinSilent();
-    } catch (error) {
-      // Refused at a later try: the sign-in has ended, and it is told as the
-      // library tells a failed automatic renewal.
-      if (signInEnded(error)) await this.events._raiseSilentRenewError(error as Error);
-    }
+    // What it comes to is told where it happens (renewOnce).
+    await this.signinSilent().catch(() => undefined);
   }
 }

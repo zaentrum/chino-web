@@ -53,6 +53,11 @@ export class Retries {
     this.again = again;
   }
 
+  /** Whether the last renewal got no answer, and another is to come. */
+  get waiting(): boolean {
+    return this.waits;
+  }
+
   /** A renewal got no answer: a try is set up, unless one is already - what
    *  else is asked meanwhile doesn't lengthen the pause. */
   noAnswer(): void {
