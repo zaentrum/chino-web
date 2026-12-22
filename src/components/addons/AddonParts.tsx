@@ -701,7 +701,7 @@ export function Snake({ size: shown = '0.875rem' }: { size?: string } = {}) {
 
 /** The design system's empty-state illustrations, of the nothing-yet kind
  *  and of the error kind. */
-function Illustration({ kind, small = false }: { kind: 'empty' | 'error'; small?: boolean }) {
+export function Illustration({ kind, small = false }: { kind: 'empty' | 'error'; small?: boolean }) {
   const frame = '#646C7A';
   const soft = '#2A3142';
   const accent = kind === 'error' ? '#F85149' : '#58A6FF';

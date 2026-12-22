@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { BUTTON_LG_MD } from '../lib/chromeWords';
 import type { PlaySession, PlaySessionState, PlayingSession } from '../lib/playSession';
@@ -12,7 +12,7 @@ import {
   sinceWords,
   stoppedSentence,
 } from '../lib/playSessionWords';
-import { BUTTON_LOOK } from './addons/AddonParts';
+import { BUTTON_LOOK, Illustration } from './addons/AddonParts';
 import { Dialog } from './Dialog';
 import { StatusPage } from './StatusPage';
 
@@ -28,7 +28,14 @@ export function StreamStopped({
   state: Extract<PlaySessionState, { kind: 'stopped' }>;
   inPlace?: boolean;
 }) {
-  return <StatusPage title={STREAM_STOPPED} message={stoppedSentence(state) || undefined} inPlace={inPlace} />;
+  return (
+    <StatusPage
+      drawing={<Illustration kind="error" />}
+      title={STREAM_STOPPED}
+      message={stoppedSentence(state) || undefined}
+      inPlace={inPlace}
+    />
+  );
 }
 
 /**
@@ -48,11 +55,21 @@ export function PlayingElsewhere({
   onCancel: () => void;
 }) {
   const sentenceId = useId();
+  // What tells one stop button from the next: its row's device and title.
+  const rowId = useId();
   const cancel = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // A pressed row that goes takes the focus with it: it goes to cancel.
+  const pressed = useRef<string | null>(null);
+  useEffect(() => {
+    if (pressed.current === null || sessions.some((s) => s.id === pressed.current)) return;
+    pressed.current = null;
+    cancel.current?.focus();
+  }, [sessions]);
   const stop = async (id: string) => {
     if (busy) return;
+    pressed.current = id;
     setBusy(id);
     setFailed(null);
     const r = await session.stopStream(id);
@@ -84,12 +101,13 @@ export function PlayingElsewhere({
         {sessions.map((s) => (
           <li key={s.id} className="flex items-center gap-3 py-3 border-t border-chino-border">
             <div className="flex-1 min-w-0">
-              <p className="m-0 font-mono text-sm text-chino-fg break-words">{s.device?.name}</p>
-              <p className="m-0 text-sm break-words">{s.title}</p>
+              <p id={`${rowId}-${s.id}-device`} className="m-0 font-mono text-sm text-chino-fg break-words">{s.device?.name}</p>
+              <p id={`${rowId}-${s.id}-title`} className="m-0 text-sm break-words">{s.title}</p>
               <p className="m-0 text-xs text-chino-muted">{sinceWords(s.startedAt, s.state)}</p>
             </div>
             <button
               type="button"
+              aria-describedby={`${rowId}-${s.id}-device ${rowId}-${s.id}-title`}
               onClick={() => void stop(s.id)}
               aria-busy={busy === s.id || undefined}
               className={`${BUTTON_LG_MD} ${BUTTON_LOOK.default} shrink-0`}

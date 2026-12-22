@@ -116,6 +116,10 @@ test('stopped by an admin: the screen says who, the player is gone, and nothing 
   expect(screen.getByRole('heading').textContent).toBe('this stream was stopped');
   expect(screen.getByText('Alex Urban, an admin of this server, stopped it.')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'back' })).toBeTruthy();
+  // The empty state's error drawing, above the heading.
+  const drawing = view.container.querySelector('svg.w-40')!;
+  expect(drawing?.innerHTML).toContain('#F85149');
+  expect(drawing.compareDocumentPosition(screen.getByRole('heading')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(view.container.querySelector('video')).toBeNull();
   expect(hls.destroyed).toBe(true);
   const asked = server.asked.length;
@@ -188,6 +192,212 @@ test('leaving the page ends the session with a request that outlives it, as unmo
   view.unmount();
   expect(server.sessions()).toEqual(['POST /', 'DELETE /s1']);
 });
+
+const gone = { error: 'session_ended', by: 'timeout' };
+/** The beat's first answer says the session ran out. */
+function ranOutOnce(server: ReturnType<typeof playServer>) {
+  let ran = true;
+  server.answer = (r) => (r.url.endsWith('/beat') && ran ? ((ran = false), { status: 410, body: gone }) : undefined);
+}
+const videoOf = (view: { container: HTMLElement }) => view.container.querySelector('video') as HTMLVideoElement;
+
+/** The tab goes into the background for `ms`, and is seen again. */
+async function away(ms: number) {
+  const seen = vi.spyOn(Document.prototype, 'visibilityState', 'get').mockReturnValue('hidden');
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+  await pass(ms);
+  seen.mockReturnValue('visible');
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+}
+
+test('a stream token refused while the session is lost is minted again, and the source built with it', async () => {
+  const server = playServer();
+  let beats = 0;
+  let openings = 0;
+  server.answer = (r) => {
+    if (r.url.endsWith('/beat') && beats++ === 0) return { status: 410, body: gone };
+    return r.url === '/api/v1/play/sessions' && ++openings === 2 ? { status: 502 } : undefined;
+  };
+  const view = await open();
+  fireEvent.loadedData(videoOf(view));
+  const hls = FakeHls.last;
+  await pass(30_000);
+  await settle();
+  await act(async () => hls.refuse(401, {}));
+  await settle();
+  expect(hls.destroyed).toBe(true);
+  expect(FakeHls.instances.length).toBe(2);
+});
+
+test('a resumed tab builds its source again after a few seconds at most, beat answered or not', async () => {
+  const server = playServer();
+  server.answer = (r) => (r.url.endsWith('/beat') ? { never: true } : undefined);
+  const view = await open();
+  fireEvent.loadedData(videoOf(view));
+  await away(20_000);
+  await pass(3_000);
+  await settle();
+  expect(FakeHls.instances.length).toBe(2);
+});
+
+test('a lost session and an opening that fails: playing goes on with the stream token, then with the next pass, the source kept', async () => {
+  const server = playServer();
+  let beats = 0;
+  let openings = 0;
+  server.answer = (r) => {
+    if (r.url.endsWith('/beat') && beats++ === 0) return { status: 410, body: gone };
+    return r.url === '/api/v1/play/sessions' && ++openings === 2 ? { status: 502 } : undefined;
+  };
+  const view = await open();
+  fireEvent.loadedData(videoOf(view));
+  const hls = FakeHls.last;
+  await pass(30_000);
+  await settle();
+  expect(sent('http://app.test/seg.m4s?stream=pass1')).toBe('http://app.test/seg.m4s?stream=stream-token');
+  await pass(5_000);
+  await settle();
+  expect(sent('http://app.test/seg.m4s?stream=pass1')).toBe('http://app.test/seg.m4s?stream=pass2');
+  expect(FakeHls.instances).toEqual([hls]);
+  expect(hls.destroyed).toBe(false);
+});
+
+test('left while the session was opening and shown again from the back/forward cache: the player comes', async () => {
+  const server = playServer();
+  let first = true;
+  server.answer = (r) => (r.url === '/api/v1/play/sessions' && first ? ((first = false), { never: true }) : undefined);
+  const view = render(<PlayerPage itemId="title-1" />);
+  await pass(100);
+  await act(async () => void window.dispatchEvent(new Event('pagehide')));
+  await pass(5_000);
+  const back = Object.defineProperty(new Event('pageshow'), 'persisted', { value: true });
+  await act(async () => void window.dispatchEvent(back));
+  await settle();
+  expect(view.container.querySelector('video')).not.toBeNull();
+  expect(param(FakeHls.last.source, 'stream')).toBe('pass1');
+});
+
+test('media refused while the beat says the session is alive: built again once, then not for 5 s', async () => {
+  const server = playServer();
+  const view = await open();
+  fireEvent.loadedData(videoOf(view));
+  await act(async () => FakeHls.last.refuse(410, gone, { details: 'manifestLoadError' }));
+  await settle();
+  expect(FakeHls.instances.length).toBe(2);
+  await act(async () => FakeHls.last.refuse(410, gone, { details: 'manifestLoadError' }));
+  await settle();
+  expect(FakeHls.instances.length).toBe(2);
+  await pass(4_999);
+  expect(FakeHls.instances.length).toBe(2);
+  await pass(1);
+  await settle();
+  expect(FakeHls.instances.length).toBe(3);
+});
+
+test('a paused player whose session ran out while another tab plays keeps its source on return, until it plays', async () => {
+  const server = playServer();
+  ranOutOnce(server);
+  const view = await open();
+  fireEvent.loadedData(videoOf(view));
+  localStorage.setItem('chino:playingTab', 'another');
+  await pass(30_000);
+  await away(20_000);
+  await pass(5_000);
+  await settle();
+  expect(FakeHls.instances.length).toBe(1);
+  expect(FakeHls.last.destroyed).toBe(false);
+  await act(async () => void fireEvent.play(videoOf(view)));
+  await settle();
+  expect(FakeHls.instances.length).toBe(2);
+  expect(param(FakeHls.last.source, 'stream')).toBe('pass2');
+});
+
+test('the same where the return is what finds the session ran out', async () => {
+  const server = playServer();
+  ranOutOnce(server);
+  const view = await open();
+  fireEvent.loadedData(videoOf(view));
+  localStorage.setItem('chino:playingTab', 'another');
+  await away(20_000);
+  await pass(5_000);
+  await settle();
+  expect(FakeHls.instances.length).toBe(1);
+});
+
+test('a paused player refused while it rests holds its picture, and is built again when it plays', async () => {
+  const server = playServer();
+  ranOutOnce(server);
+  const view = await open();
+  const video = videoOf(view);
+  fireEvent.loadedData(video);
+  Object.defineProperties(video, { readyState: { value: 4 }, videoWidth: { value: 1920 }, videoHeight: { value: 800 } });
+  localStorage.setItem('chino:playingTab', 'another');
+  await pass(30_000);
+  await act(async () => FakeHls.last.refuse(410, gone));
+  await pass(60_000);
+  expect(FakeHls.instances.length).toBe(1);
+  expect(view.container.querySelector('canvas.object-contain')?.classList.contains('hidden')).toBe(false);
+  await act(async () => void fireEvent.play(video));
+  await settle();
+  expect(FakeHls.instances.length).toBe(2);
+});
+
+test('each stop of the dialog names its row, and the focus goes to cancel when the pressed row is gone', async () => {
+  const server = playServer();
+  const rows = [
+    { id: 'tv', device: { name: 'Living room' }, title: 'One film' },
+    { id: 'tablet', device: { name: 'Kitchen' }, title: 'Another' },
+  ];
+  let playing = rows;
+  server.answer = (r) => {
+    if (r.method === 'DELETE') {
+      playing = rows.slice(1);
+      return undefined;
+    }
+    return r.url === '/api/v1/play/sessions' ? { status: 409, body: { error: 'too_many_streams', maxStreams: 1, sessions: playing } } : undefined;
+  };
+  await open();
+  const described = (button: HTMLElement) =>
+    (button.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ');
+  const stops = screen.getAllByRole('button', { name: 'stop' });
+  expect(stops.map(described)).toEqual(['Living room One film', 'Kitchen Another']);
+  stops[0].focus();
+  await act(async () => fireEvent.click(stops[0]));
+  await settle();
+  expect(screen.getAllByRole('button', { name: 'stop' }).length).toBe(1);
+  expect(document.activeElement?.textContent).toBe('cancel');
+});
+
+test('no line of the console and no report carries the pass or the installation id', async () => {
+  const server = playServer();
+  const view = await open();
+  fireEvent.loadedData(videoOf(view));
+  await act(async () => FakeHls.last.refuse(502, {}, { fragment: 'http://app.test/seg.m4s?stream=pass1' }));
+  await pass(20_000);
+  await act(async () => void window.dispatchEvent(new Event('pagehide')));
+  const lines = [console.log, console.warn, console.error].flatMap((f) => vi.mocked(f).mock.calls.map((c) => JSON.stringify(c)));
+  const reports = server.asked.filter((r) => r.url.startsWith('/api/v1/play/events')).map((r) => JSON.stringify(r.body));
+  expect(reports.join()).toContain('hls_fatal');
+  const id = localStorage.getItem('chino:installationId') as string;
+  expect([...lines, ...reports].filter((s) => s.includes('pass1') || s.includes(id))).toEqual([]);
+});
+
+for (const [name, route] of [
+  ['the info', '/play/info?'],
+  ['the scrub previews', '/play/trickplay/thumbnails.vtt?'],
+]) {
+  test(`${name} refused because the session ran out: the beat is asked at once`, async () => {
+    const server = playServer();
+    let refused = false;
+    server.answer = (r) => (r.url.includes(route) && !refused ? ((refused = true), { status: 410, body: gone }) : undefined);
+    await open();
+    await settle();
+    expect(refused).toBe(true);
+    expect(server.sessions()).toContain('POST /s1/beat');
+  });
+}
 
 test('unmounting ends the session, as going to another page of the app does', async () => {
   const server = playServer();

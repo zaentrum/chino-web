@@ -30,6 +30,8 @@ interface StatusPageProps {
   /** In the place of a part of a page - Zap's pager - under the frame's own
    *  header: no page of its own. */
   inPlace?: boolean;
+  /** The empty state's drawing, above the heading. */
+  drawing?: ReactNode;
 }
 
 /**
@@ -39,7 +41,7 @@ interface StatusPageProps {
  * can help, else "back" (home when the viewer came from nowhere); with
  * "back" beside it, quiet, where that is not already the way.
  */
-export function StatusPage({ title, message, onRetry, link, status, inPlace }: StatusPageProps) {
+export function StatusPage({ title, message, onRetry, link, status, inPlace, drawing }: StatusPageProps) {
   const Frame = inPlace ? 'div' : 'main';
   const Heading = inPlace ? 'h2' : 'h1';
   const back = () => {
@@ -52,6 +54,7 @@ export function StatusPage({ title, message, onRetry, link, status, inPlace }: S
   return (
     <Frame className={`${inPlace ? 'h-full w-full' : 'min-h-screen'} bg-chino-bg text-white flex items-center justify-center p-6`}>
       <div className="max-w-md w-full text-center">
+        {drawing ? <div className="flex justify-center">{drawing}</div> : null}
         <Heading className="font-mono text-2xl md:text-3xl font-semibold mb-3">{title}</Heading>
         {message ? <p className="text-chino-muted leading-relaxed">{message}</p> : null}
         <div className="mt-8 flex flex-wrap justify-center gap-2">
