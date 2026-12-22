@@ -81,13 +81,17 @@ export class RenewingUserManager extends UserManager {
       }
       // The sign-in this was sent for is gone: what the store holds in its
       // place is the answer. Another account loads the app anew
-      // (auth/tabAccount.ts).
-      if (now !== undefined) {
+      // (auth/tabAccount.ts). One that has run out is no answer: loaded, it
+      // would read as signed out, and the gate would go to sign-in while the
+      // service may be out of reach. It is left to be renewed, below.
+      if (now !== undefined && !now?.expired) {
         this.retries.answered();
         if (now) await this._events.load(now);
         return now;
       }
-      if (signInEnded(error)) {
+      // A refusal ends the sign-in only while the token sent is still the
+      // stored one.
+      if (now === undefined && signInEnded(error)) {
         const waited = this.retries.waiting;
         this.retries.answered();
         // A renewal waited for an answer, and this is it. Who asked may only

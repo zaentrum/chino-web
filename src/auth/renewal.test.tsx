@@ -518,6 +518,24 @@ describe('an answer about a sign-in that is gone', () => {
     expect(sent.length).toBe(1);
   });
 
+  // Loaded, it would read as signed out, and the gate would go to sign-in
+  // while the service may be out of reach.
+  it.each(ANSWERS)('the sign-in stored meanwhile has run out: %s loads nothing, and it is renewed', async (_, what) => {
+    const lapsed = { access_token: token(5), refresh_token: 'refresh-5' };
+    await answeredAfter(what, () =>
+      localStorage.setItem(KEY, JSON.stringify({ ...stored(), ...lapsed, expires_at: Math.floor(Date.now() / 1000) - 10 })),
+    );
+    expect(went).toEqual([]);
+    expect(app()).not.toBeNull();
+    expect(signInFailed()).toBeNull();
+    expect(stored()).toMatchObject(lapsed);
+    answer = renewed;
+    await pass(10_000);
+    expect(sent.length).toBe(2);
+    expect(stored()).toMatchObject({ access_token: token(2), refresh_token: 'refresh-2' });
+    expect(app()).not.toBeNull();
+  });
+
   it.each(ANSWERS)('another account signed in meanwhile: %s leaves that sign-in', async (_, what) => {
     const bob = { access_token: token(1, 'bob'), refresh_token: 'bob-1', profile: { sub: 'bob' } };
     await answeredAfter(what, () =>
