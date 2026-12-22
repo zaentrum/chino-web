@@ -108,7 +108,9 @@ export class RenewingUserManager extends UserManager {
 
   /** The library's renewal, but its answer is stored only while the store
    *  still holds the refresh token it was sent with: signed out in another
-   *  tab, or another sign-in there now, it is about one that is gone. */
+   *  tab, or another sign-in there now, it is about one that is gone. A copy
+   *  of oidc-client-ts's own with that check added; renewal.test.tsx fails on
+   *  another version of the library, until the two are compared. */
   protected override async _useRefreshToken(args: UseRefreshTokenArgs): Promise<User> {
     const response = await this._client.useRefreshToken({
       timeoutInSeconds: this.settings.silentRequestTimeoutInSeconds,

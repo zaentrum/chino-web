@@ -4,7 +4,7 @@
 // is moved by hand.
 
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { InMemoryWebStorage, type UserManager } from 'oidc-client-ts';
+import { InMemoryWebStorage, Version, type UserManager } from 'oidc-client-ts';
 import type { ReactNode } from 'react';
 import { AuthProvider, useAuth } from 'react-oidc-context';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -549,6 +549,15 @@ describe('an answer about a sign-in that is gone', () => {
 });
 
 describe('the app’s renewals', () => {
+  // RenewingUserManager puts its own _useRefreshToken in the place of the
+  // library's: a copy of it with one check added.
+  it('oidc-client-ts is the version that copy was made from', () => {
+    expect(
+      Version,
+      'oidc-client-ts changed: compare _useRefreshToken in src/auth/renewingUserManager.ts with the new version’s, then name that version here',
+    ).toBe('3.5.0');
+  });
+
   it('who asks while a renewal is under way gets it too: the refresh token goes out once', async () => {
     answer = 'silence';
     const { manager } = await open(3600);
