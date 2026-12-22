@@ -14,6 +14,9 @@ const hls = vi.hoisted(() => {
     static isSupported = () => true;
     static Events = new Proxy({} as Record<string, string>, { get: (_, key) => String(key) });
     static ErrorTypes = FakeHls.Events;
+    // Read by a player with its own error controller, as the players in a
+    // play session have.
+    static DefaultConfig = { errorController: class {} };
     private readonly heard = new Map<string, ((event: string, data: unknown) => void)[]>();
     levels: unknown[] = [];
     allAudioTracks: unknown[] = [];
