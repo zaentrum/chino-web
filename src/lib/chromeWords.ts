@@ -151,6 +151,23 @@ export const BROWSE_HEADING = 'font-mono text-4xl font-bold text-white mb-6';
  *  fit at 190 px. */
 export const BROWSE_GRID = 'grid grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-4';
 
+/** The filter bar of movies and shows (docs/chino, browse 5.11; 5.C1). Its
+ *  other words are the design system's own: clear all, filters, clear genres
+ *  and "2 chosen". */
+export const BROWSE_WORDS = {
+  search: { movie: 'search movies', series: 'search shows' },
+  genres: 'genres',
+  any: 'any',
+  decade: 'decade',
+  all: 'all',
+  /** decade's choices after "all" (lib/browse.ts holds their years). */
+  decades: ['2020s', '2010s', '2000s', '1990s', '1980s', 'before 1980'],
+  sort: 'sort',
+  sorts: { title: 'title', newest: 'newest added', rating: 'rating', year: 'year (newest)' },
+  /** The count's "9 of 10". */
+  of: 'of',
+} as const;
+
 /** A part of a list split by kind, "movies · 4", under the list's own
  *  heading (docs/chino, watchlist 8.8.1): mono, lowercase, quieter. */
 export const PART_HEADING = 'font-mono text-lg text-chino-text';
