@@ -36,6 +36,20 @@ export const HANDOVER_MS = 30_000;
 /** A session that runs out this soon after it opened counts against opening
  *  another: twice in a row and the player plays without one. */
 const SHORT_LIVED_MS = 10_000;
+/** How long a beat or a closing waits for its answer. */
+export const REQUEST_LIMIT_MS = 10_000;
+/** A beat answered with anything else is sent again soon this often, then at
+ *  the beat's own pace. */
+const BEAT_TRIES = 3;
+/** The pause before another opening after a session was lost: it doubles, up
+ *  to the longest. */
+const REOPEN_MS = 5_000;
+const REOPEN_MAX_MS = 60_000;
+/** A source is built again for a session that is alive no sooner than this
+ *  after the last such build. */
+export const REBUILD_GAP_MS = 5_000;
+/** How long a resumed tab's reload waits for the session's answer. */
+export const RESUME_WAIT_MS = 3_000;
 
 export type PlayKind = 'play' | 'zap';
 
@@ -140,6 +154,20 @@ export function retryAfterMs(header: string | null | undefined): number | null {
 
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
+/** `run`, with `ms` to answer in: given up after that, and aborted. */
+function within<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const abort = new AbortController();
+  return new Promise<T>((resolve, reject) => {
+    const limit = setTimeout(() => {
+      abort.abort();
+      reject(new Error('no answer'));
+    }, ms);
+    void run(abort.signal)
+      .then(resolve, reject)
+      .finally(() => clearTimeout(limit));
+  });
+}
+
 /** A request of a session's pass, asked again after the Retry-After of a 503
  *  (session_unchecked: nothing was played, the session has not ended). */
 export async function askAgain(ask: () => Promise<Response>, tries = 3): Promise<Response> {
@@ -223,6 +251,14 @@ export class PlaySession {
    *  again only when this player plays. */
   private parked = false;
   private shortLived = 0;
+  /** Beats in a row answered with anything but a beat's word. */
+  private failures = 0;
+  /** A session was open here: losing it is not the end of it. */
+  private had = false;
+  /** The pause before the last opening tried again, 0 once a beat was heard,
+   *  and when the next one is due. */
+  private pauseMs = 0;
+  private retryAt = 0;
 
   constructor(deps: PlaySessionDeps) {
     this.d = deps;
@@ -240,10 +276,21 @@ export class PlaySession {
     return this.state.kind === 'open' && this.session ? this.session.pass : null;
   }
 
+  /** Whether this player has played in a session. */
+  held(): boolean {
+    return this.had;
+  }
+
+  /** Whether the player rests without a session until it plays again. */
+  isParked(): boolean {
+    return this.parked;
+  }
+
   private set(state: PlaySessionState): void {
     const before = this.state.kind === 'open' ? this.state.pass : null;
     const after = state.kind === 'open' ? state.pass : null;
-    if (before !== null && before !== after && (state.kind === 'open' || state.kind === 'none')) this.onRenew?.(after);
+    const plays = (s: PlaySessionState) => s.kind === 'open' || s.kind === 'none';
+    if (plays(this.state) && plays(state) && before !== after) this.onRenew?.(after);
     this.state = state;
     this.listeners.forEach((l) => l(state));
   }
@@ -287,6 +334,8 @@ export class PlaySession {
       return 'unknown';
     }
     if (opened.kind === 'open') {
+      this.had = true;
+      this.failures = 0;
       this.session = opened.session;
       this.told = opened.title;
       this.sentAt = Date.now();
@@ -294,13 +343,35 @@ export class PlaySession {
       this.schedule(opened.session.beatMs);
       return 'renewed';
     }
-    this.session = null;
     if (opened.kind === 'none') {
-      this.set({ kind: 'none' });
+      this.without();
       return 'renewed';
     }
+    this.session = null;
     this.set(opened);
     return 'ended';
+  }
+
+  /** No session: the player plays with its stream token. Where one was open
+   *  before, another is tried for, with growing pauses. */
+  private without(): void {
+    this.session = null;
+    this.stopTimer();
+    this.set({ kind: 'none' });
+    if (!this.had) return;
+    this.pauseMs = this.pauseMs ? Math.min(REOPEN_MAX_MS, this.pauseMs * 2) : REOPEN_MS;
+    this.retryAt = Date.now() + this.pauseMs;
+    this.timer = setTimeout(() => this.retry(), this.pauseMs);
+  }
+
+  private retry(): void {
+    if (this.closed || this.parked || this.state.kind !== 'none') return;
+    // Not while this player rests and another tab plays (ended).
+    if (this.report().state !== 'playing' && this.anotherTab()) {
+      this.parked = true;
+      return;
+    }
+    void this.reopen();
   }
 
   /** The opening, given up on after OPEN_LIMIT_MS: a session that opens later
@@ -373,11 +444,15 @@ export class PlaySession {
     this.timer = null;
   }
 
-  /** A beat, where one is due: called on what a throttled tab still hears -
-   *  the video's time, the tab seen again, the network back. */
+  /** A beat, or another opening, where one is due: called on what a throttled
+   *  tab still hears - the video's time, the tab seen again, the network
+   *  back. */
   tick(): void {
+    if (this.closed || this.parked) return;
     const s = this.session;
-    if (s && !this.closed && !this.parked && Date.now() - this.sentAt >= s.beatMs) void this.beat();
+    if (s) {
+      if (Date.now() - this.sentAt >= s.beatMs) void this.beat();
+    } else if (this.had && !this.opening && Date.now() >= this.retryAt) this.retry();
   }
 
   /** The player plays again: a session that ran out meanwhile opens anew. */
@@ -424,28 +499,36 @@ export class PlaySession {
       ...report,
       ...(named === this.told ? {} : { itemId: title.itemId, extraId: title.extraId ?? null }),
     });
-    let r: Response;
+    let answer: [Response, Record<string, unknown>];
     try {
-      r = await this.d.fetch(`${SESSIONS_URL}/${s.id}/beat`, { method: 'POST', headers: this.headers(bearer), body });
+      answer = await within(REQUEST_LIMIT_MS, async (signal) => {
+        const url = `${SESSIONS_URL}/${s.id}/beat`;
+        const res = await this.d.fetch(url, { method: 'POST', headers: this.headers(bearer), body, signal });
+        return [res, res.status === 410 ? await bodyOf(res) : {}];
+      });
     } catch {
       if (this.session === s && !this.closed) this.schedule(BEAT_RETRY_MS);
       return 'unknown';
     }
-    const j = r.status === 410 ? await bodyOf(r) : {};
+    const [r, j] = answer;
     if (this.session !== s || this.closed) return 'unknown';
     if (r.status === 204) {
       this.told = named;
+      this.failures = 0;
+      this.pauseMs = 0;
       this.schedule(s.beatMs - (Date.now() - this.sentAt));
       return 'alive';
     }
     if (r.status === 410) return this.ended(s, j, report.state === 'playing');
     // The server keeps no sessions any more.
     if (r.status === 404) {
-      this.session = null;
-      this.set({ kind: 'none' });
+      this.without();
       return 'renewed';
     }
-    this.schedule(retryAfterMs(r.headers.get('Retry-After')) ?? BEAT_RETRY_MS);
+    // A wait the server names is kept; any other answer is asked again soon,
+    // a few times.
+    const wait = retryAfterMs(r.headers.get('Retry-After'));
+    this.schedule(wait ?? (++this.failures > BEAT_TRIES ? s.beatMs : BEAT_RETRY_MS));
     return 'unknown';
   }
 
@@ -465,8 +548,7 @@ export class PlaySession {
     }
     this.shortLived = Date.now() - s.openedAt < SHORT_LIVED_MS ? this.shortLived + 1 : 0;
     if (this.shortLived >= 2) {
-      this.session = null;
-      this.set({ kind: 'none' });
+      this.without();
       return 'renewed';
     }
     return this.reopen();
@@ -486,8 +568,9 @@ export class PlaySession {
     const bearer = this.d.bearer();
     if (!bearer || !this.d.mayWrite(bearer)) return { ok: false, status: null };
     try {
+      const url = `${SESSIONS_URL}/${encodeURIComponent(id)}`;
       const r = await askAgain(
-        () => this.d.fetch(`${SESSIONS_URL}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: this.headers(bearer) }),
+        () => within(REQUEST_LIMIT_MS, (signal) => this.d.fetch(url, { method: 'DELETE', headers: this.headers(bearer), signal })),
         2,
       );
       if (!r.ok) return { ok: false, status: r.status };
@@ -502,9 +585,10 @@ export class PlaySession {
     const bearer = this.d.bearer();
     if (!bearer || !this.d.mayWrite(bearer)) return;
     // keepalive: it leaves as the page goes.
-    void this.d
-      .fetch(`${SESSIONS_URL}/${id}`, { method: 'DELETE', headers: this.headers(bearer), keepalive: true })
-      .catch(() => undefined);
+    const url = `${SESSIONS_URL}/${id}`;
+    void within(REQUEST_LIMIT_MS, (signal) =>
+      this.d.fetch(url, { method: 'DELETE', headers: this.headers(bearer), keepalive: true, signal }),
+    ).catch(() => undefined);
   }
 
   /** The player leaves: its session is closed, unless it was handed over. */
@@ -515,12 +599,14 @@ export class PlaySession {
     if (this.session && !this.handed) this.end(this.session.id);
   }
 
-  /** A page the browser kept and shows again: a new session. */
+  /** A page the browser kept and shows again: a new session, also where it
+   *  was left while one was opening. */
   revive(): void {
     if (!this.closed) return;
     this.closed = false;
     this.handed = false;
-    if (this.session && this.state.kind === 'open') void this.reopen();
+    const { kind } = this.state;
+    if (kind === 'opening' || (kind === 'open' && this.session) || (kind === 'none' && this.had)) void this.reopen();
   }
 
   /** The player goes on to another page of the same player (the next
@@ -555,11 +641,81 @@ export class PlaySession {
     }
     if (h.kind !== this.d.kind || h.sub !== subjectOf(bearer) || !h.id || !h.pass) return false;
     if (!(Date.now() - (h.at ?? 0) < HANDOVER_MS)) return false;
+    this.had = true;
     this.session = { id: h.id, pass: h.pass, beatMs: h.beatMs || BEAT_MS, openedAt: Date.now() };
     this.told = '';
     this.sentAt = Date.now();
     this.markTab();
     this.set({ kind: 'open', pass: h.pass });
     return true;
+  }
+}
+
+/**
+ * A player's source that is down - a request of it was refused - or is to be
+ * built again: `build` is called once the session has an answer for it.
+ */
+export class DroppedSource {
+  private down = false;
+  /** Which drop an answer is for: one that came too late is not heard. */
+  private turn = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private builtAt = -Infinity;
+  private readonly session: { check(): Promise<CheckResult> };
+  private readonly build: () => void;
+
+  constructor(session: { check(): Promise<CheckResult> }, build: () => void) {
+    this.session = session;
+    this.build = build;
+  }
+
+  /** The source is down; `checked` is what the session answers for it. */
+  drop(checked: Promise<CheckResult>): void {
+    this.later();
+    this.hear(checked);
+  }
+
+  /** To be built again, once the pass is another one: a parked player. */
+  later(): void {
+    this.stop();
+    this.down = true;
+  }
+
+  /** The pass is another one, or none. */
+  renewed(): void {
+    if (this.down) this.now();
+  }
+
+  /** Nothing is down: a source was built, or the player left. */
+  stop(): void {
+    this.turn++;
+    this.down = false;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private hear(checked: Promise<CheckResult>): void {
+    const turn = this.turn;
+    void checked.then((result) => {
+      if (turn !== this.turn) return;
+      if (result === 'renewed') this.now();
+      // The same pass again: what refused it may refuse it again.
+      else if (result === 'alive') {
+        this.after(this.builtAt + REBUILD_GAP_MS - Date.now(), () => {
+          this.builtAt = Date.now();
+          this.now();
+        });
+      } else if (result === 'unknown') this.after(BEAT_RETRY_MS, () => this.hear(this.session.check()));
+    });
+  }
+
+  private after(ms: number, then: () => void): void {
+    if (ms <= 0) then();
+    else this.timer = setTimeout(then, ms);
+  }
+
+  private now(): void {
+    this.stop();
+    this.build();
   }
 }

@@ -47,7 +47,7 @@ import { fullscreenWay, pressFullscreen, type FullscreenVideo } from '../lib/ful
 import { usePictureLayers } from '../hooks/usePictureLayers';
 import { renewStreamToken, useStreamToken } from '../hooks/useStreamToken';
 import { usePlaySession } from '../hooks/usePlaySession';
-import { BEAT_RETRY_MS, askAgain, refusalCode, reportOf, retryAfterMs, withPass, type CheckResult, type PlaySession } from '../lib/playSession';
+import { DroppedSource, RESUME_WAIT_MS, askAgain, refusalCode, reportOf, retryAfterMs, withPass, type PlaySession } from '../lib/playSession';
 import { PlayingElsewhere, StreamStopped } from './StreamLimits';
 import { parseTrickplayVTT, findTrickplayCue, type TrickplayCue } from '../lib/trickplay';
 import { fileAutoReport } from '../lib/errorReporter';
@@ -972,14 +972,15 @@ function Player({
   playPassRef.current = playPass;
   const sessionPassRef = useRef(sessionPass);
   sessionPassRef.current = sessionPass;
-  // In a session hls.js takes the pass as it is when it asks (xhrSetup), so
-  // another pass builds no new source; a browser playing HLS itself asks by
+  // Once in a session, hls.js takes the pass as it is when it asks
+  // (xhrSetup) - the next session's, or the stream token while there is none -
+  // so another pass builds no new source; a browser playing HLS itself asks by
   // itself, and is given one.
-  const sourcePass = sessionPass && Hls.isSupported() ? 'session' : playPass;
-  // The source a refused request dropped, to be built again once the session
-  // is there (rebuildSource).
-  const droppedRef = useRef(false);
-  const sessionRetryRef = useRef<number | null>(null);
+  const sourcePass = session.held() && Hls.isSupported() ? 'session' : playPass;
+  // A source that is down - a request of it refused - or that is to be built
+  // again, is built where it was once the session has answered.
+  const buildRef = useRef(() => {});
+  const [dropped] = useState(() => new DroppedSource(session, () => buildRef.current()));
   const uncheckedAtRef = useRef(-Infinity);
 
   // What this browser decodes (lib/caps.ts), sent with /play/info and with
@@ -1024,7 +1025,7 @@ function Player({
       url = `/api/v1/items/${itemId}/play/master.m3u8?${params.toString()}`;
     }
     // eslint-disable-next-line no-console
-    console.log('[playUrl] recomputed', { itemId, q: streamQuality, caps: capsParam, reload: reloadKey, tokenHash: pass.slice(0, 8) });
+    console.log('[playUrl] recomputed', { itemId, q: streamQuality, caps: capsParam, reload: reloadKey });
     return url;
   }, [itemId, extraPlayPath, sourcePass, streamQuality, capsParam, reloadKey, notFound]);
 
@@ -1046,7 +1047,11 @@ function Player({
     const url = `/api/v1/items/${itemId}/play/trickplay/thumbnails.vtt?stream=${enc}`;
     const ctrl = new AbortController();
     askAgain(() => fetch(url, { signal: ctrl.signal }))
-      .then((r) => (r.ok ? r.text() : ''))
+      .then((r) => {
+        // The session ended: the beat says by whom.
+        if (r.status === 410) void session.check();
+        return r.ok ? r.text() : '';
+      })
       .then((text) => {
         if (text) setTrickplayCues(parseTrickplayVTT(text));
         else setTrickplayCues([]);
@@ -1077,40 +1082,31 @@ function Player({
   // plays HLS itself, the picture's size. With the q of the source it is of.
   const [playingLevel, setPlayingLevel] = useState<PlayingLevel | null>(null);
 
-  // A source a refused request dropped, built again where it was.
-  const rebuildSource = () => {
-    if (!droppedRef.current) return;
-    droppedRef.current = false;
-    setReloadKey((k) => k + 1);
-  };
-  // What the session answered for a dropped source: there, or another one,
-  // and the source is built again; no answer, asked again; ended, the page
-  // says so in the player's place.
-  const afterSession = (result: CheckResult) => {
-    if (result === 'alive' || result === 'renewed') rebuildSource();
-    else if (result === 'unknown') {
-      if (sessionRetryRef.current !== null) window.clearTimeout(sessionRetryRef.current);
-      sessionRetryRef.current = window.setTimeout(() => {
-        if (droppedRef.current) void session.check().then(afterSession);
-      }, BEAT_RETRY_MS);
+  // A source still there - it rested, the player paused - keeps its picture
+  // and its place over the next.
+  buildRef.current = () => {
+    if (hlsRef.current) {
+      holdFrame();
+      keepPosition();
     }
+    setReloadKey((k) => k + 1);
   };
 
   // What the beat says of this player, and what another pass needs of it.
   useEffect(() => {
     session.report = () => reportOf(videoRef.current);
-    session.onRenew = (next) => {
+    session.onRenew = () => {
       // hls.js takes a new pass with its next request (xhrSetup); a browser
-      // playing HLS itself, or no pass at all, takes a new source.
-      if (next === null || !Hls.isSupported()) {
+      // playing HLS itself takes a new source.
+      if (!Hls.isSupported()) {
         holdFrame();
         keepPosition();
       }
-      rebuildSource();
+      dropped.renewed();
     };
     return () => {
       session.onRenew = null;
-      if (sessionRetryRef.current !== null) window.clearTimeout(sessionRetryRef.current);
+      dropped.stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session]);
@@ -1124,8 +1120,10 @@ function Player({
     // token or caps change must not start a new attempt silently, with
     // no deadline left to end it.
     if (gaveUpRef.current) return;
+    // The query carries the pass: not logged.
     // eslint-disable-next-line no-console
-    console.log('[hls-effect] SETUP', playUrl.slice(0, 100));
+    console.log('[hls-effect] SETUP', playUrl.split('?')[0]);
+    dropped.stop();
     // A new source: what it plays is not known until it says.
     setPlayingLevel(null);
     const sourceQ = new URLSearchParams(playUrl.split('?')[1] ?? '').get('q') ?? undefined;
@@ -1218,7 +1216,7 @@ function Player({
       // Every request goes out with the session's pass as it is now; the
       // playlists' addresses carry the one they were written with.
       xhrSetup: (xhr, url) => {
-        const pass = session.pass();
+        const pass = session.pass() ?? (session.held() ? streamTokenRef.current : null);
         if (!pass) return;
         const next = withPass(url, pass);
         if (next !== url) xhr.open('GET', next, true);
@@ -1320,12 +1318,13 @@ function Player({
       };
       const status = lastStreamErrorRef.current.status;
       // The session ended: its beat says by whom, and whether another is
-      // opened and the title plays on (afterSession).
+      // opened and the title plays on (lib/playSession.ts DroppedSource).
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR && status === 410 && refusalCode(data.networkDetails) === 'session_ended') {
         const checked = session.check();
+        holdFrame();
         leaveSource(v, keepPosition, () => hls.destroy());
-        droppedRef.current = true;
-        void checked.then(afterSession);
+        hlsRef.current = null;
+        dropped.drop(checked);
         return;
       }
       // The server could not check the session: nothing was played and it
@@ -1352,13 +1351,16 @@ function Player({
         streamRenewedRef.current = true;
         leaveSource(v, keepPosition, () => hls.destroy());
         if (session.pass()) {
-          droppedRef.current = true;
-          void session.reopen().then(afterSession);
+          dropped.drop(session.reopen());
           return;
         }
         reportEvent('stream_token_renew', { details: data.details });
         void renewStreamToken(bearerRef.current).then((fresh) => {
-          if (fresh) return;
+          if (fresh) {
+            // A source once in a session is not built by its token.
+            if (session.held() && Hls.isSupported()) setReloadKey((k) => k + 1);
+            return;
+          }
           giveUp(
             PLAYBACK_FAILED,
             streamFailureReason(401),
@@ -1438,7 +1440,8 @@ function Player({
         details: data.details,
         reason: data.reason || '',
         frag: data.frag?.sn ?? null,
-        url: (data.frag as { url?: string } | undefined)?.url || (data as { url?: string }).url || null,
+        // Without its query, which carries the pass.
+        url: lastStreamErrorRef.current.url?.split('?')[0] ?? null,
         httpStatus: (data.response as { code?: number } | undefined)?.code ?? null,
       });
       // The technical signature of what failed. It pre-fills the manual
@@ -1537,7 +1540,7 @@ function Player({
     hlsRef.current = hls;
     return () => {
       // eslint-disable-next-line no-console
-      console.log('[hls-effect] CLEANUP', playUrl.slice(0, 100));
+      console.log('[hls-effect] CLEANUP', playUrl.split('?')[0]);
       // The source going is no stall, whatever the element says of it.
       qoe.rebuffer.source();
       hls.destroy();
@@ -1591,7 +1594,10 @@ function Player({
     const qs = new URLSearchParams({ caps: capsParam, q: isLadderQuality(streamQuality) && streamQuality !== 'high' ? streamQuality : 'medium' });
     if (sessionPassRef.current) qs.set('stream', sessionPassRef.current);
     askAgain(() => fetch(`/api/v1/items/${itemId}/play/info?${qs.toString()}`, { signal: ctrl.signal, headers: { Authorization: `Bearer ${token}` } }))
-      .then((r) => (r.ok ? (r.json() as Promise<PlayInfo>) : null))
+      .then((r) => {
+        if (r.status === 410) void session.check();
+        return r.ok ? (r.json() as Promise<PlayInfo>) : null;
+      })
       .then((j) => {
         if (j?.mode === 'transcode' && Array.isArray(j.qualities)) setMovedLadder(j.qualities);
       })
@@ -1814,7 +1820,10 @@ function Player({
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${token}` },
     }))
-      .then((r) => (r.ok ? (r.json() as Promise<PlayInfo>) : null))
+      .then((r) => {
+        if (r.status === 410) void session.check();
+        return r.ok ? (r.json() as Promise<PlayInfo>) : null;
+      })
       .then((j) => {
         if (j) applyInfo(j, capsParam);
       })
@@ -3369,10 +3378,19 @@ function Player({
       // eslint-disable-next-line no-console
       console.log(`[player] tab-resume reload after ${(hiddenMs/1000).toFixed(1)}s @ wall=${wall.toFixed(1)}`);
       reportEvent('tab_resume_reload', { hiddenMs, wall });
-      // In a session, once it is known to be alive: a computer that slept
-      // has none left, and another is opened before anything is asked.
-      if (!session.pass()) setReloadKey((k) => k + 1);
-      else void session.check().then(() => setReloadKey((k) => k + 1));
+      // In a session, once it is known to be alive - a computer that slept
+      // has none left, and another is opened before anything is asked - or
+      // after a few seconds without an answer. A player resting without one
+      // keeps its source until it plays (dropped).
+      const reload = () => {
+        if (session.isParked()) dropped.later();
+        else setReloadKey((k) => k + 1);
+      };
+      if (session.isParked() || !session.pass()) reload();
+      else {
+        const waited = new Promise((done) => window.setTimeout(done, RESUME_WAIT_MS));
+        void Promise.race([session.check(), waited]).then(reload);
+      }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
