@@ -2,6 +2,9 @@
 // on plain http (docs/platform, home, the web apps). Used there alone
 // (plainHttp.ts provideSha256). Pure: plainHttp.test.ts runs it under
 // node --test, against the standard's example values.
+//
+// The same file, with the same tests, is in zaentrum/zaentrum-portal and
+// zaentrum/katalog-manager-ui.
 
 /** The first 32 bits of the fractional parts of the cube roots of the first
  *  64 primes (FIPS 180-4, 4.2.2). */

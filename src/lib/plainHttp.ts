@@ -4,6 +4,11 @@
 // the app needs of them it brings itself, only where the browser offers none;
 // and at a host that is no home address it starts no sign-in at all. Pure:
 // plainHttp.test.ts runs it under node --test.
+//
+// The same module, with the same tests, is in zaentrum/zaentrum-portal and
+// zaentrum/katalog-manager-ui (src/lib/plainHttp.ts, sha256.ts,
+// plainHttp.test.ts). The rule for home addresses is the same in each,
+// letter for letter: a change to it goes to all three.
 
 import { sha256 } from './sha256.ts';
 

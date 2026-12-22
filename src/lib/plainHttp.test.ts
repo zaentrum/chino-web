@@ -1,6 +1,8 @@
 // node --test (type stripping, Node >= 22.18). Excluded from the app's tsc program.
 //
-// The app on plain http (docs/platform, home, the web apps; N.C3).
+// The app on plain http (docs/platform, home, the web apps; N.C3). The same
+// tests are in zaentrum/zaentrum-portal and zaentrum/katalog-manager-ui
+// (src/lib/plainHttp.test.ts); only those of this app's own files differ.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, webcrypto } from 'node:crypto';
@@ -72,6 +74,14 @@ test("https is never given one, and a browser's own is never replaced", () => {
     assert.equal(provideSha256({ protocol }, crypto), false, protocol);
     assert.equal(crypto.subtle, own, protocol);
   }
+});
+
+test('given a second time, by another console in the same document, the first one stays', () => {
+  const crypto = insecure();
+  assert.equal(provideSha256({ protocol: 'http:' }, crypto), true);
+  const first = crypto.subtle;
+  assert.equal(provideSha256({ protocol: 'http:' }, crypto), false);
+  assert.equal(crypto.subtle, first);
 });
 
 test("a digest asked without an algorithm is a rejected promise, as the browser's own", async () => {
