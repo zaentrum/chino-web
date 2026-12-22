@@ -213,7 +213,7 @@ test('the gate hears once that the tab loads anew, before the old screens would 
 // What only the app wires up, read from its source; what it decides is above.
 test("every sign-in a tab loads is checked; the gate gives way; the player's, the Zap's and the reports' writes check; the tab's data goes", () => {
   const oidc = readFileSync(join(SRC, 'auth', 'oidc.ts'), 'utf8');
-  const made = oidc.indexOf('manager = new UserManager(');
+  const made = oidc.indexOf('manager = new RenewingUserManager(');
   const added = oidc.indexOf('manager.events.addUserLoaded((user) => tabLoaded(user.access_token));');
   assert.ok(made >= 0 && added > made, 'the UserManager checks each sign-in it loads');
   assert.ok(added < oidc.indexOf('userManager: manager,'), 'before the provider has it');
