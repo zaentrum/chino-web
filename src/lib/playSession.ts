@@ -322,6 +322,8 @@ export class PlaySession {
 
   /** Opens a session, a new one where there was one. */
   reopen(): Promise<CheckResult> {
+    // A page that is left, or has handed its session on, opens nothing.
+    if (this.closed || this.handed) return Promise.resolve('unknown');
     if (this.opening) return this.opening;
     this.parked = false;
     this.stopTimer();
@@ -333,9 +335,10 @@ export class PlaySession {
   }
 
   private take(opened: Opened): CheckResult {
-    if (this.closed) {
+    // Left, or stopped while it was opening: not taken.
+    if (this.closed || this.state.kind === 'stopped') {
       if (opened.kind === 'open') this.end(opened.session.id);
-      return 'unknown';
+      return this.closed ? 'unknown' : 'ended';
     }
     if (opened.kind === 'open') {
       this.had = true;
@@ -524,6 +527,9 @@ export class PlaySession {
     }
     const [r, j] = answer;
     if (this.session !== s || this.closed) return 'unknown';
+    // Another session is being opened over this one: its word no longer
+    // counts - but an admin's stop, which stands.
+    if (this.opening && !(r.status === 410 && j.by === 'admin')) return this.opening;
     if (r.status === 204) {
       this.told = named;
       this.failures = 0;

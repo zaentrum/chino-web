@@ -188,6 +188,18 @@ test('a session that opens late keeps the clip\'s place', async () => {
   expect((FakeHls.last.config as { startPosition?: number }).startPosition).toBe(123);
 });
 
+test('a pass refused again and again opens one session more, and no row of them', async () => {
+  let openings = 0;
+  zapServer(11, (r) => ((r.url === '/api/v1/play/sessions' && openings++, undefined)));
+  await visit();
+  for (let i = 0; i < 12; i++) {
+    await act(async () => FakeHls.last.refuse(401, {}));
+    await pass(2_000);
+    for (let j = 0; j < 4; j++) await pass();
+  }
+  expect(openings).toBe(2);
+});
+
 test('stopped by an admin: the screen in the pager\'s place, and no card left', async () => {
   zapServer(5, (r) => (r.url.endsWith('/beat') ? { status: 410, body: { error: 'session_ended', by: 'admin' } } : undefined));
   const view = await visit();

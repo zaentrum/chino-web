@@ -632,6 +632,7 @@ test('a film paused by a media key stays paused over the source built as the tab
   const view = await open();
   const video = playingAt(view, 300);
   await pausedByElement(video);
+  await pass(5_000);
   const before = plays();
   await away(20_000);
   await settle();
@@ -672,6 +673,92 @@ test('a playing film whose source is taken down is not taken for paused', async 
   await settle();
   await loads(video);
   expect(plays()).toBeGreaterThan(before);
+});
+
+/** The page goes into the background, or is seen again. */
+async function page(state: 'hidden' | 'visible') {
+  vi.spyOn(Document.prototype, 'visibilityState', 'get').mockReturnValue(state);
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+}
+/** Back after `ms` in the background: the source is built anew. Returns how
+ *  often it asked to play. */
+async function backAfter(ms: number, video: HTMLVideoElement) {
+  await pass(ms);
+  const before = plays();
+  await page('visible');
+  await settle();
+  expect(FakeHls.instances.length).toBe(2);
+  await loads(video);
+  return plays() - before;
+}
+
+for (const [order, leave] of [
+  ['as the page goes', async (video: HTMLVideoElement) => (await page('hidden'), await pass(300), await pausedByElement(video))],
+  ['just before the page says it went', async (video: HTMLVideoElement) => (await pausedByElement(video), await pass(300), await page('hidden'))],
+] as const) {
+  test(`a film the browser paused ${order} plays on when the tab returns`, async () => {
+    playServer();
+    const view = await open();
+    const video = playingAt(view, 300);
+    await leave(video);
+    expect(await backAfter(20_000, video)).toBeGreaterThan(0);
+  });
+}
+
+test('a pause in a hidden page, long after it went, is the viewer\'s and stays', async () => {
+  playServer();
+  const view = await open();
+  const video = playingAt(view, 300);
+  await page('hidden');
+  await pass(5_000);
+  await pausedByElement(video);
+  expect(await backAfter(20_000, video)).toBe(0);
+});
+
+for (const [name, enter] of [
+  ['the picture-in-picture window', (video: HTMLVideoElement) => Object.defineProperty(document, 'pictureInPictureElement', { configurable: true, value: video })],
+  ['Safari\'s picture-in-picture', (video: HTMLVideoElement) => Object.defineProperty(video, 'webkitPresentationMode', { configurable: true, value: 'picture-in-picture' })],
+] as const) {
+  test(`a pause in ${name} is the viewer's, also as the page goes`, async () => {
+    onTestFinished(() => void delete (document as { pictureInPictureElement?: unknown }).pictureInPictureElement);
+    playServer();
+    const view = await open();
+    const video = playingAt(view, 300);
+    enter(video);
+    await page('hidden');
+    await pass(300);
+    await pausedByElement(video);
+    expect(await backAfter(20_000, video)).toBe(0);
+  });
+}
+
+test('try again on a player resting while another tab held the device opens a session, and plays', async () => {
+  const server = playServer();
+  ranOutOnce(server);
+  const view = await open();
+  localStorage.setItem('chino:playingTab', 'another');
+  // The network fails for good, and the session runs out meanwhile.
+  for (let i = 0; i < 4; i++) await act(async () => FakeHls.last.refuse(500, {}));
+  await pass(30_000);
+  await settle();
+  expect(server.sessions().filter((s) => s === 'POST /').length).toBe(1);
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /again/i })));
+  await settle();
+  expect(server.sessions().filter((s) => s === 'POST /').length).toBe(2);
+  expect(param(sent(FakeHls.last.source), 'stream')).toBe('pass2');
+  expect(view.container.querySelector('video')).not.toBeNull();
+});
+
+test('a pass refused again and again opens one session more, then the player says it failed', async () => {
+  const server = playServer();
+  await open();
+  for (let i = 0; i < 12; i++) {
+    await act(async () => FakeHls.last.refuse(401, {}));
+    await pass(2_000);
+    await settle();
+  }
+  expect(server.sessions().filter((s) => s === 'POST /').length).toBe(2);
+  expect(screen.getByRole('button', { name: /again/i })).toBeTruthy();
 });
 
 test('unmounting ends the session, as going to another page of the app does', async () => {
