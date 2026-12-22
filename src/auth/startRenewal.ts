@@ -40,13 +40,25 @@ export function useStartRenewal(auth: AuthContextProps): { start: StartRenewal |
   useEffect(() => {
     if (!manager || !ranOut) return;
     // A later try, made by itself (auth/renewingUserManager.ts), was refused.
-    const heard = manager.events.addSilentRenewError((error) => setCame(renewalFailure(error)));
-    // Another tab signed out, or stored its own sign-in.
-    const onStorage = () => void manager.takeStored(ranOut);
-    window.addEventListener('storage', onStorage);
+    const refused = manager.events.addSilentRenewError((error) => setCame(renewalFailure(error)));
+    // Any try answered with an access token that has run out too: nothing to
+    // open the app with, and asked again it would go round.
+    const loaded = manager.events.addUserLoaded((user) => {
+      if (user.expired && user.profile.sub === ranOut.profile.sub) setCame('refused');
+    });
+    manager.startedWith = ranOut;
+    // Another tab signed out, or stored its own sign-in. A page back from the
+    // browser's back/forward cache heard nothing of it. A stored sign-in that
+    // can't be read changes nothing, and its error would quote it.
+    const look = () => void manager.takeStored(ranOut).catch(() => undefined);
+    window.addEventListener('storage', look);
+    window.addEventListener('pageshow', look);
     return () => {
-      heard();
-      window.removeEventListener('storage', onStorage);
+      refused();
+      loaded();
+      manager.startedWith = null;
+      window.removeEventListener('storage', look);
+      window.removeEventListener('pageshow', look);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waits]);

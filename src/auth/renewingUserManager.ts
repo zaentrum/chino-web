@@ -9,7 +9,12 @@ import { subjectOf } from '../lib/streamTokenCache';
 import { GIVE_UP_MS, RENEWAL_LIMIT_MS, RenewalUnanswered, Retries, SECOND_LOOK_MS, signInEnded } from '../lib/renewal';
 
 export class RenewingUserManager extends UserManager {
-  private readonly retries = new Retries(() => void this.tryAgain());
+  // A stored sign-in that can't be read is not tried again; its error would
+  // quote it.
+  private readonly retries = new Retries(() => void this.tryAgain().catch(() => undefined));
+  /** The sign-in the app started with, while it is still to be renewed
+   *  (auth/startRenewal.ts). */
+  startedWith: User | null = null;
   /** What is heard of the renewal under way, kept until its request ends or
    *  is given up (GIVE_UP_MS): who asks meanwhile gets it too, so one refresh
    *  token is not sent twice. */
@@ -59,11 +64,8 @@ export class RenewingUserManager extends UserManager {
    *  heard what came of it; fails as signinSilent does. */
   async renewAtStart(ranOut: User): Promise<void> {
     if (await this.takeStored(ranOut)) return;
-    const user = await this.signinSilent();
-    // Signed out in another tab meanwhile.
-    if (!user) await this._events.unload();
-    // Nothing to open the app with, and asked again it would go round.
-    else if (user.expired) throw new Error('the access token had run out as it came');
+    // None: signed out in another tab meanwhile.
+    if (!(await this.signinSilent())) await this._events.unload();
   }
 
   /** Takes what another tab stored in the place of `ranOut`: its newer
@@ -71,15 +73,17 @@ export class RenewingUserManager extends UserManager {
    *  anew (auth/tabAccount.ts), run out or not - that one is renewed by the
    *  app started for it. False where there is still a renewal to make. */
   async takeStored(ranOut: User): Promise<boolean> {
-    const now = await this.inPlaceOf(ranOut.refresh_token);
-    if (now === undefined) return false;
+    const now = await this._loadUser();
     if (!now || (now.expired && !now.refresh_token)) {
       await this._events.unload();
       return true;
     }
+    // Newer or not is told by whether it has run out, not by its refresh
+    // token: a service may keep that one.
     const mine = subjectOf(ranOut.access_token);
     const theirs = subjectOf(now.access_token);
     if (now.expired && (mine === null || theirs === null || mine === theirs)) return false;
+    this.retries.answered();
     await this._events.load(now);
     return true;
   }
@@ -164,6 +168,9 @@ export class RenewingUserManager extends UserManager {
   }
 
   private async tryAgain(): Promise<void> {
+    // Another account's sign-in may be stored by now, not heard of yet: it is
+    // not this tab's to renew.
+    if (this.startedWith && (await this.takeStored(this.startedWith))) return;
     // Signed out meanwhile, in this tab or another: nothing to try.
     if (!(await this._loadUser())?.refresh_token) {
       this.retries.answered();

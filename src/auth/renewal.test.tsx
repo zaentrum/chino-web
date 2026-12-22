@@ -755,6 +755,18 @@ describe('the app started with an access token that has run out', () => {
     expect(app()).toBeNull();
   });
 
+  it('a later try renewed with an access token that has run out too: to the sign-in page', async () => {
+    answer = page(503);
+    await open(-600);
+    await shown(unreachable);
+    answer = json(200, { access_token: token(2), refresh_token: 'refresh-2', token_type: 'Bearer', expires_in: 0 });
+    await pass(6_000);
+    await toSignIn();
+    await pass(600_000);
+    expect(sent.length).toBe(2);
+    expect(went.length).toBe(1);
+  });
+
   it.each([
     ['nothing stored', () => localStorage.removeItem(KEY)],
     ['no refresh token', () => keep(-600, { refresh_token: undefined })],
@@ -876,6 +888,107 @@ describe('the app started with an access token that has run out', () => {
       await shown(app);
       expect(sent.length).toBe(1);
       expect(went).toEqual([]);
+    });
+
+    /** The page comes back from the browser's back/forward cache, which told
+     *  it nothing of what was stored meanwhile. */
+    const backFromCache = async () => {
+      await act(async () => {
+        window.dispatchEvent(new Event('pageshow'));
+      });
+      await pass();
+    };
+
+    it('signed out while this page was in the back cache: to the sign-in page', async () => {
+      answer = page(503);
+      await open(-600);
+      await shown(unreachable);
+      localStorage.removeItem(KEY);
+      await backFromCache();
+      expect(unreachable()).toBeNull();
+      await toSignIn();
+      await pass(600_000);
+      expect(sent.length).toBe(1);
+    });
+
+    it('signed in as another account while this page was in the back cache: its refresh token is not sent from here', async () => {
+      answer = page(503);
+      await open(-600);
+      await shown(unreachable);
+      keep(-10, bobs);
+      await backFromCache();
+      expect(splash()).not.toBeNull();
+      await pass(600_000);
+      expect(carried).toEqual(['refresh-1']);
+      expect(went).toEqual([]);
+    });
+
+    it('signed in as another account during the renewal, run out too and not heard: its refresh token is not sent from here', async () => {
+      answer = 'silence';
+      await open(-600);
+      keep(-10, bobs);
+      answer = page(503);
+      await act(async () => answerLate(page(503)));
+      await pass(600_000);
+      expect(carried).toEqual(['refresh-1']);
+      expect(splash()).not.toBeNull();
+      expect(stored()).toMatchObject(bobs);
+      expect(went).toEqual([]);
+    });
+
+    it('stored a newer access token with the same refresh token: the app opens with it, and nothing more is sent', async () => {
+      answer = page(503);
+      await open(-600);
+      await shown(unreachable);
+      keep(3600, { access_token: token(2) });
+      await otherTabStored();
+      await shown(app);
+      await pass(600_000);
+      expect(sent.length).toBe(1);
+      expect(went).toEqual([]);
+    });
+
+    it('stored newer tokens just as this one starts: the app opens with them, and nothing is sent', async () => {
+      keep(-600);
+      const { UserManager: Library } = await import('oidc-client-ts');
+      const getUser = Library.prototype.getUser;
+      let ranOut: boolean | undefined;
+      const read = vi.spyOn(Library.prototype, 'getUser').mockImplementation(async function (this: UserManager) {
+        const user = await getUser.call(this);
+        ranOut = user?.expired;
+        keep(3600, { access_token: token(2), refresh_token: 'refresh-2' });
+        return user;
+      });
+      await start();
+      await shown(app);
+      read.mockRestore();
+      expect(ranOut).toBe(true);
+      expect(sent.length).toBe(0);
+      expect(went).toEqual([]);
+    });
+
+    it('stored a sign-in that has run out and has no refresh token: to the sign-in page', async () => {
+      answer = page(503);
+      await open(-600);
+      await shown(unreachable);
+      keep(-10, { access_token: token(5), refresh_token: undefined });
+      await otherTabStored();
+      await toSignIn();
+      await pass(600_000);
+      expect(sent.length).toBe(1);
+    });
+
+    // The error of reading it quotes it, and an unhandled one is reported
+    // (lib/errorReporter.ts); Vitest fails on one, too.
+    it('stored something that can’t be read: no error comes of it', async () => {
+      answer = page(503);
+      await open(-600);
+      await shown(unreachable);
+      localStorage.setItem(KEY, 'refresh-1 {');
+      await otherTabStored();
+      await pass(600_000);
+      expect(unreachable()).not.toBeNull();
+      expect(sent.length).toBe(1);
     });
 
     it('stores something else: nothing more is sent', async () => {
