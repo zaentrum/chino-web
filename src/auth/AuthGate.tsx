@@ -4,13 +4,21 @@ import { useCatalogEvents } from '../hooks/useCatalogEvents';
 import { useContributionsReading } from '../hooks/useContributions';
 import { LoadingState } from '../components/LoadingState';
 import { FailureDetails } from '../components/CouldntLoad';
+import { CouldntStart } from '../components/CouldntStart';
 import { signInFailureReason } from '../lib/signInAgain';
 import { toApp } from '../lib/basepath';
 import { accountWasDeleted, forgetAccountDeleted } from './accountDeleted';
 import { oidcUserManager } from './oidc';
+import { useStartRenewal } from './startRenewal';
 import { tabLoaded, useTabLeaving } from './tabAccount';
 import { gateScreen, signInFailed } from '../lib/authGate';
 import chinoIcon from '../imports/chino_icon.svg';
+
+/** The sign-in brings the person back to the page they opened
+ *  (auth/oidc.ts). */
+const backHere = () => ({
+  state: { returnTo: `${window.location.pathname}${window.location.search}${window.location.hash}` },
+});
 
 interface AuthGateProps {
   children: ReactNode;
@@ -28,18 +36,21 @@ export function AuthGate({ children }: AuthGateProps) {
   const leaving = useTabLeaving();
 
   // A renewal nobody answered is not a failed sign-in (lib/authGate.ts).
-  const failed = signInFailed(auth);
+  const { start, again } = useStartRenewal(auth);
+  const failed = signInFailed(auth, start);
 
   // Auto-redirect to the IdP when we're not in flight and not signed
   // in. Same guard as before, plus we skip if the sign-in failed
   // — let the user click "sign in again" instead of looping back to the
   // failing redirect — and right after the person deleted their
-  // account: the start screen says so first (below).
+  // account: the start screen says so first (below). A sign-in that has run
+  // out is renewed first (auth/startRenewal.ts): only a refused one goes.
   useEffect(() => {
     if (!auth.isLoading && !auth.isAuthenticated && !failed && !auth.activeNavigator && !accountWasDeleted()) {
-      auth.signinRedirect();
+      if (start === null) auth.signinRedirect();
+      else if (start === 'refused') auth.signinRedirect(backHere());
     }
-  }, [auth.isLoading, auth.isAuthenticated, failed, auth.activeNavigator]);
+  }, [auth.isLoading, auth.isAuthenticated, failed, auth.activeNavigator, start]);
 
   // Signed in again, by whatever way: the notice is done.
   useEffect(() => {
@@ -84,6 +95,7 @@ export function AuthGate({ children }: AuthGateProps) {
     isAuthenticated: auth.isAuthenticated,
     error: failed,
     accountDeleted: accountWasDeleted(),
+    start,
   });
 
   // The person deleted their account (ProfilePage's Delete Account): it is
@@ -145,6 +157,11 @@ export function AuthGate({ children }: AuthGateProps) {
         </div>
       </div>
     );
+  }
+
+  // Nobody answered the renewal at the start; it is tried again by itself.
+  if (screen === 'unreachable') {
+    return <CouldntStart error={null} onRetry={again} onSignIn={() => void auth.signinRedirect(backHere())} />;
   }
 
   if (screen !== 'app') {

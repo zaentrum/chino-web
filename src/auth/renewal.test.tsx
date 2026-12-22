@@ -5,7 +5,7 @@
 
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { InMemoryWebStorage, Version, type UserManager } from 'oidc-client-ts';
-import type { ReactNode } from 'react';
+import { StrictMode, type ReactNode } from 'react';
 import { AuthProvider, useAuth } from 'react-oidc-context';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -68,6 +68,8 @@ let answer: (() => Response | Promise<Response>) | 'silence';
 let answerLate: (what: () => Response) => void;
 /** When each renewal was sent, in ms of the test's clock. */
 let sent: number[];
+/** The refresh token each one carried. */
+let carried: Array<string | null>;
 /** What may cut each one off; undefined where nothing does. */
 let signals: Array<AbortSignal | undefined>;
 /** Where the page was sent: the sign-in or the sign-out. */
@@ -89,6 +91,7 @@ function service() {
     }
     if (url === `${ISSUER}/token`) {
       sent.push(Date.now());
+      carried.push(new URLSearchParams(String(init?.body)).get('refresh_token'));
       const signal = init?.signal ?? undefined;
       signals.push(signal);
       return new Promise<Response>((resolve, reject) => {
@@ -109,12 +112,9 @@ async function pass(ms = 0): Promise<void> {
   });
 }
 
-/**
- * The app, signed in with an access token that has `expiresIn` seconds left:
- * the library renews it by itself 60 s before it runs out. `show` puts a
- * screen into the app.
- */
-async function open(expiresIn: number) {
+/** Anna's sign-in in the browser, its access token with `expiresIn` seconds
+ *  left; `other` changes it. */
+const keep = (expiresIn: number, other: object = {}) =>
   localStorage.setItem(
     KEY,
     JSON.stringify({
@@ -124,8 +124,22 @@ async function open(expiresIn: number) {
       scope: 'openid profile email',
       profile: { sub: 'anna' },
       expires_at: Math.floor(Date.now() / 1000) + expiresIn,
+      ...other,
     }),
   );
+
+/**
+ * The app, signed in with an access token that has `expiresIn` seconds left:
+ * the library renews it by itself 60 s before it runs out. `show` puts a
+ * screen into the app.
+ */
+async function open(expiresIn: number) {
+  keep(expiresIn);
+  return start();
+}
+
+/** The app, started on what the browser keeps. */
+async function start() {
   vi.resetModules();
   const { buildOidcConfig } = await import('./oidc');
   const { AuthGate } = await import('./AuthGate');
@@ -144,12 +158,14 @@ async function open(expiresIn: number) {
     }),
   };
   const tree = (inApp?: ReactNode) => (
-    <AuthProvider {...config}>
-      <AuthGate>
-        <p>the app</p>
-        {inApp}
-      </AuthGate>
-    </AuthProvider>
+    <StrictMode>
+      <AuthProvider {...config}>
+        <AuthGate>
+          <p>the app</p>
+          {inApp}
+        </AuthGate>
+      </AuthProvider>
+    </StrictMode>
   );
   const { rerender } = render(tree());
   await pass();
@@ -169,6 +185,26 @@ function SignOut() {
   return <button onClick={() => void auth.signoutRedirect()}>sign out</button>;
 }
 
+/** A service that takes a refresh token once: the tokens come after
+ *  `tokensIn`, the second use's refusal after `refusalIn`. */
+const takenOnce = (tokensIn: number, refusalIn: number) => {
+  let taken = false;
+  return () => {
+    const [what, ms] = taken ? [refused, refusalIn] : [renewed, tokensIn];
+    taken = true;
+    return new Promise<Response>((resolve) => setTimeout(() => resolve(what()), ms));
+  };
+};
+
+/** A second tab on the same storage, with no screen of its own. */
+async function otherTab(): Promise<UserManager> {
+  vi.resetModules();
+  const { buildOidcConfig } = await import('./oidc');
+  const manager = buildOidcConfig(CONFIG).userManager!;
+  opened.push(manager);
+  return manager;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   // The browser's storage, anew for each test: a newer Node has a
@@ -176,6 +212,7 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', new InMemoryWebStorage());
   vi.stubGlobal('sessionStorage', new InMemoryWebStorage());
   sent = [];
+  carried = [];
   signals = [];
   went = [];
   answer = renewed;
@@ -448,26 +485,6 @@ describe('a renewal that never ends', () => {
 });
 
 describe('two tabs that send the same refresh token', () => {
-  /** A service that takes a refresh token once: the tokens come after
-   *  `tokensIn`, the second use's refusal after `refusalIn`. */
-  const takenOnce = (tokensIn: number, refusalIn: number) => {
-    let taken = false;
-    return () => {
-      const [what, ms] = taken ? [refused, refusalIn] : [renewed, tokensIn];
-      taken = true;
-      return new Promise<Response>((resolve) => setTimeout(() => resolve(what()), ms));
-    };
-  };
-
-  /** A second tab on the same storage, with no screen of its own. */
-  async function otherTab(): Promise<UserManager> {
-    vi.resetModules();
-    const { buildOidcConfig } = await import('./oidc');
-    const manager = buildOidcConfig(CONFIG).userManager!;
-    opened.push(manager);
-    return manager;
-  }
-
   // The refusal costs less than new tokens, so it may well come first.
   it.each([
     ['before', 0, 300],
@@ -601,6 +618,331 @@ describe('an automatic renewal that is refused', () => {
     await pass(600_000);
     expect(sent.length).toBe(1);
     expect(went).toEqual([]);
+  });
+});
+
+describe('the app started with an access token that has run out', () => {
+  const DEEP = '/i/demo-sintel?from=search#episodes';
+  const address = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const splash = () => screen.queryByText('Signing you in…');
+  const unreachable = () => screen.queryByText("Can't reach the server.");
+  /** Where the sign-in page sends the person back to; null for home. */
+  const returnTo = () => {
+    const id = new URL(went[0]).searchParams.get('state');
+    return JSON.parse(localStorage.getItem(`oidc.${id}`)!).data?.returnTo ?? null;
+  };
+  /** Sent to the sign-in page. Waited for: its address needs a SHA-256, which
+   *  the test's clock doesn't move. */
+  const toSignIn = () =>
+    vi.waitFor(() => {
+      expect(went.length).toBe(1);
+      expect(went[0].startsWith(`${ISSUER}/auth`)).toBe(true);
+    });
+  /** On screen soon: an answer's body, too, is read off the test's clock. */
+  const shown = (what: () => HTMLElement | null) => vi.waitFor(() => expect(what()).not.toBeNull());
+  /** As the browser tells the other tabs that the store changed. */
+  const otherTabStored = async () => {
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: KEY }));
+    });
+    await pass();
+  };
+  const bobs = { access_token: token(1, 'bob'), refresh_token: 'bob-1', profile: { sub: 'bob' } };
+
+  beforeEach(() => window.history.replaceState(null, '', DEEP));
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('is renewed: the splash until the answer, then the app at the same address, and no sign-in page', async () => {
+    answer = 'silence';
+    await open(-600);
+    await pass(5_000);
+    expect(splash()).not.toBeNull();
+    expect(app()).toBeNull();
+    await act(async () => answerLate(renewed));
+    await shown(app);
+    expect(address()).toBe(DEEP);
+    expect(went).toEqual([]);
+    expect(carried).toEqual(['refresh-1']);
+    expect(stored()).toMatchObject({ access_token: token(2), refresh_token: 'refresh-2' });
+  });
+
+  it.each(NOT_ANSWERED)('%s: "Can’t reach the server.", tried again, and the app opens once answered', async (_, what) => {
+    answer = what;
+    await open(-600);
+    await shown(unreachable);
+    expect(signInFailed()).toBeNull();
+    expect(app()).toBeNull();
+    await pass(4_000);
+    expect(sent.length).toBe(1);
+    expect(stored()).toMatchObject({ access_token: token(1), refresh_token: 'refresh-1' });
+    answer = renewed;
+    await pass(2_000);
+    await shown(app);
+    expect(sent.length).toBe(2);
+    expect(unreachable()).toBeNull();
+    expect(address()).toBe(DEEP);
+    expect(went).toEqual([]);
+  });
+
+  it('no answer at all: the splash for 30 s, then "Can’t reach the server.", and a late answer opens the app', async () => {
+    answer = 'silence';
+    await open(-600);
+    await pass(25_000);
+    expect(splash()).not.toBeNull();
+    await pass(6_000);
+    expect(unreachable()).not.toBeNull();
+    await act(async () => answerLate(renewed));
+    await shown(app);
+    expect(sent.length).toBe(1);
+    expect(went).toEqual([]);
+  });
+
+  it('"try again" asks at once, with the splash while it does', async () => {
+    answer = page(503);
+    await open(-600);
+    await shown(unreachable);
+    answer = 'silence';
+    await act(async () => screen.getByText('try again').click());
+    await pass();
+    expect(sent.length).toBe(2);
+    expect(splash()).not.toBeNull();
+    await act(async () => answerLate(page(503)));
+    await shown(unreachable);
+  });
+
+  it('"sign in again" goes to the sign-in page, and back to the address', async () => {
+    answer = page(503);
+    await open(-600);
+    await shown(unreachable);
+    await act(async () => screen.getByText('sign in again').click());
+    await toSignIn();
+    expect(returnTo()).toBe(DEEP);
+  });
+
+  it('invalid_grant: to the sign-in page, once, and back to the address', async () => {
+    answer = refused;
+    await open(-600);
+    await pass(3_000);
+    await toSignIn();
+    expect(returnTo()).toBe(DEEP);
+    await pass(600_000);
+    expect(went.length).toBe(1);
+    expect(sent.length).toBe(1);
+    expect(signInFailed()).toBeNull();
+    expect(app()).toBeNull();
+  });
+
+  it('a later try is refused: to the sign-in page, once', async () => {
+    answer = page(503);
+    await open(-600);
+    await shown(unreachable);
+    answer = refused;
+    await pass(8_000);
+    await toSignIn();
+    expect(signInFailed()).toBeNull();
+    await pass(600_000);
+    expect(went.length).toBe(1);
+    expect(sent.length).toBe(2);
+  });
+
+  it('renewed with an access token that has run out too: to the sign-in page, not round again', async () => {
+    answer = json(200, { access_token: token(2), refresh_token: 'refresh-2', token_type: 'Bearer', expires_in: 0 });
+    await open(-600);
+    await toSignIn();
+    await pass(600_000);
+    expect(sent.length).toBe(1);
+    expect(went.length).toBe(1);
+    expect(app()).toBeNull();
+  });
+
+  it.each([
+    ['nothing stored', () => localStorage.removeItem(KEY)],
+    ['no refresh token', () => keep(-600, { refresh_token: undefined })],
+  ])('%s: to the sign-in page at once, as before, and no renewal', async (_, before) => {
+    before();
+    await start();
+    await toSignIn();
+    expect(returnTo()).toBeNull();
+    expect(sent.length).toBe(0);
+  });
+
+  it('an account deleted in this tab: its start screen, and no renewal, nor on the way to the sign-in page', async () => {
+    sessionStorage.setItem('chino:accountDeleted', '1');
+    await open(-600);
+    expect(screen.queryByText('account deleted')).not.toBeNull();
+    await act(async () => screen.getByText('sign in').click());
+    await toSignIn();
+    expect(sent.length).toBe(0);
+  });
+
+  describe('back from the sign-in page', () => {
+    const back = (query: string) => {
+      localStorage.setItem(
+        'oidc.s1',
+        JSON.stringify({
+          id: 's1',
+          created: Math.floor(Date.now() / 1000),
+          request_type: 'si:r',
+          code_verifier: 'verifier',
+          authority: ISSUER,
+          client_id: 'chino',
+          redirect_uri: `${window.location.origin}/auth/callback`,
+          scope: 'openid profile email',
+          data: { returnTo: DEEP },
+        }),
+      );
+      window.history.replaceState(null, '', `/auth/callback?${query}&state=s1`);
+    };
+
+    it('with a code: that sign-in opens the app, and the one that had run out is not renewed', async () => {
+      const seconds = Math.floor(Date.now() / 1000);
+      const claims = { iss: ISSUER, aud: 'chino', sub: 'anna', iat: seconds, exp: seconds + 3600 };
+      answer = json(200, {
+        access_token: token(3),
+        refresh_token: 'refresh-3',
+        id_token: `${btoa('{"alg":"RS256"}')}.${btoa(JSON.stringify(claims))}.signature`,
+        token_type: 'Bearer',
+        expires_in: 3600,
+      });
+      back('code=c1');
+      await open(-600);
+      await shown(app);
+      expect(address()).toBe(DEEP);
+      expect(carried).toEqual([null]);
+      expect(went).toEqual([]);
+      expect(stored()).toMatchObject({ refresh_token: 'refresh-3' });
+    });
+
+    it('with an error: "couldn’t sign you in", and no renewal', async () => {
+      back('error=access_denied');
+      await open(-600);
+      await shown(signInFailed);
+      expect(sent.length).toBe(0);
+      expect(went).toEqual([]);
+    });
+  });
+
+  describe('and another tab', () => {
+    it('signs out during the renewal: to the sign-in page at once, and the answer stores nothing', async () => {
+      answer = 'silence';
+      await open(-600);
+      localStorage.removeItem(KEY);
+      await otherTabStored();
+      await toSignIn();
+      expect(returnTo()).toBeNull();
+      await act(async () => answerLate(renewed));
+      await pass(600_000);
+      expect(stored()).toBeNull();
+      expect(app()).toBeNull();
+      expect(went.length).toBe(1);
+      expect(sent.length).toBe(1);
+    });
+
+    // The browser may tell this tab of the change only after the answer.
+    it.each([
+      ['new tokens', renewed],
+      ['a refusal', refused],
+      ['nothing usable', page(503)],
+    ])('signs out during the renewal, heard with the answer, %s: to the sign-in page', async (_, what) => {
+      answer = 'silence';
+      await open(-600);
+      localStorage.removeItem(KEY);
+      await act(async () => answerLate(what));
+      await pass(3_000);
+      await toSignIn();
+      expect(stored()).toBeNull();
+      expect(app()).toBeNull();
+      expect(signInFailed()).toBeNull();
+    });
+
+    it('signs out while this one can’t reach the server: to the sign-in page', async () => {
+      answer = page(503);
+      await open(-600);
+      await shown(unreachable);
+      localStorage.removeItem(KEY);
+      await otherTabStored();
+      await toSignIn();
+      expect(unreachable()).toBeNull();
+      await pass(600_000);
+      expect(sent.length).toBe(1);
+    });
+
+    it('stored newer tokens while this one can’t reach the server: the app opens with them', async () => {
+      answer = page(503);
+      await open(-600);
+      await shown(unreachable);
+      keep(3600, { access_token: token(2), refresh_token: 'refresh-2' });
+      await otherTabStored();
+      await shown(app);
+      expect(sent.length).toBe(1);
+      expect(went).toEqual([]);
+    });
+
+    it('stores something else: nothing more is sent', async () => {
+      answer = page(503);
+      await open(-600);
+      await shown(unreachable);
+      await otherTabStored();
+      expect(unreachable()).not.toBeNull();
+      expect(sent.length).toBe(1);
+    });
+
+    // Starting at once, both send the one refresh token; it is taken once.
+    it.each([
+      ['first', 'before', 100, 300],
+      ['first', 'after', 300, 100],
+      ['second', 'before', 100, 300],
+      ['second', 'after', 300, 100],
+    ])('starts at once, this one %s, the tokens %s the refusal: the app opens', async (place, _, tokensIn, refusalIn) => {
+      answer = takenOnce(tokensIn, refusalIn);
+      keep(-600);
+      const other = await otherTab();
+      const renews = () => other.signinSilent().then((user) => user?.refresh_token);
+      let theirs: Promise<string | undefined>;
+      if (place === 'second') {
+        theirs = renews();
+        await start();
+      } else {
+        await start();
+        theirs = renews();
+      }
+      await pass(3_000);
+      expect(carried).toEqual(['refresh-1', 'refresh-1']);
+      expect(await theirs).toBe('refresh-2');
+      expect(app()).not.toBeNull();
+      expect(went).toEqual([]);
+      expect(signInFailed()).toBeNull();
+      expect(stored()).toMatchObject({ access_token: token(2), refresh_token: 'refresh-2' });
+    });
+
+    it('signed in as another account, its access token run out too: this tab leaves it to the app started anew', async () => {
+      answer = page(503);
+      await open(-600);
+      await shown(unreachable);
+      keep(-10, bobs);
+      await otherTabStored();
+      await shown(splash);
+      expect(unreachable()).toBeNull();
+      expect(carried).toEqual(['refresh-1']);
+      expect(went).toEqual([]);
+    });
+
+    it.each([
+      ['new tokens', renewed],
+      ['a refusal', refused],
+      ['nothing usable', page(503)],
+    ])('signs in as another account during the renewal, %s: that sign-in stays, and nothing opens under it here', async (_, what) => {
+      answer = 'silence';
+      await open(-600);
+      keep(3600, bobs);
+      await act(async () => answerLate(what));
+      await pass(3_000);
+      expect(stored()).toMatchObject(bobs);
+      expect(app()).toBeNull();
+      expect(splash()).not.toBeNull();
+      expect(went).toEqual([]);
+      expect(carried).toEqual(['refresh-1']);
+    });
   });
 });
 

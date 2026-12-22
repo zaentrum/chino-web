@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { gateScreen, signInFailed } from './authGate.ts';
 import { tabAccount } from './tabAccount.ts';
 
-const base = { leaving: false, isLoading: false, isAuthenticated: true, error: false, accountDeleted: false };
+const base = { leaving: false, isLoading: false, isAuthenticated: true, error: false, accountDeleted: false, start: null };
 
 function tokenFor(sub: string): string {
   const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -16,7 +16,7 @@ test('once the tab loads anew for another account, the gate shows its splash in 
     for (const isAuthenticated of [false, true]) {
       for (const error of [false, true]) {
         for (const accountDeleted of [false, true]) {
-          assert.equal(gateScreen({ leaving: true, isLoading, isAuthenticated, error, accountDeleted }), 'splash');
+          assert.equal(gateScreen({ leaving: true, isLoading, isAuthenticated, error, accountDeleted, start: 'unreachable' }), 'splash');
         }
       }
     }
@@ -45,6 +45,20 @@ test('a renewal nobody answered is not a failed sign-in while signed in or on th
     }
   }
   assert.equal(signInFailed({ isLoading: false, isAuthenticated: true }), false);
+});
+
+test('the renewal at the start: the splash while it is made and once refused, its own screen while nobody answers, and no failed sign-in of its refusal', () => {
+  const out = { ...base, isAuthenticated: false };
+  assert.equal(gateScreen({ ...out, start: 'renewing' }), 'splash');
+  assert.equal(gateScreen({ ...out, start: 'refused' }), 'splash');
+  assert.equal(gateScreen({ ...out, start: 'unreachable' }), 'unreachable');
+  // On the way to the sign-in page, and where that failed.
+  assert.equal(gateScreen({ ...out, isLoading: true, start: 'unreachable' }), 'splash');
+  assert.equal(gateScreen({ ...out, error: true, start: 'unreachable' }), 'sign-in-failed');
+  const refusal = { isLoading: false, isAuthenticated: false, error: { name: 'ErrorResponse', source: 'renewSilent' } };
+  assert.equal(signInFailed(refusal, 'refused'), false);
+  assert.equal(signInFailed(refusal), true);
+  assert.equal(signInFailed({ ...refusal, error: { name: 'TypeError', source: 'signinRedirect' } }, 'refused'), true);
 });
 
 test('otherwise, as before: account deleted, the failed sign-in, the splash while signing in, the app', () => {

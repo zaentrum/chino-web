@@ -5,6 +5,7 @@
 // and where one not answered is tried again.
 
 import { User, UserManager, type SigninSilentArgs, type UseRefreshTokenArgs, type UserManagerSettings } from 'oidc-client-ts';
+import { subjectOf } from '../lib/streamTokenCache';
 import { GIVE_UP_MS, RENEWAL_LIMIT_MS, RenewalUnanswered, Retries, SECOND_LOOK_MS, signInEnded } from '../lib/renewal';
 
 export class RenewingUserManager extends UserManager {
@@ -51,6 +52,36 @@ export class RenewingUserManager extends UserManager {
     }, GIVE_UP_MS);
     void request.then(over, over);
     return heard;
+  }
+
+  /** The renewal of `ranOut`, the sign-in the app started with, whose access
+   *  token has run out (auth/startRenewal.ts). Ends once the provider has
+   *  heard what came of it; fails as signinSilent does. */
+  async renewAtStart(ranOut: User): Promise<void> {
+    if (await this.takeStored(ranOut)) return;
+    const user = await this.signinSilent();
+    // Signed out in another tab meanwhile.
+    if (!user) await this._events.unload();
+    // Nothing to open the app with, and asked again it would go round.
+    else if (user.expired) throw new Error('the access token had run out as it came');
+  }
+
+  /** Takes what another tab stored in the place of `ranOut`: its newer
+   *  tokens, a sign-out, or another account's sign-in, which loads the app
+   *  anew (auth/tabAccount.ts), run out or not - that one is renewed by the
+   *  app started for it. False where there is still a renewal to make. */
+  async takeStored(ranOut: User): Promise<boolean> {
+    const now = await this.inPlaceOf(ranOut.refresh_token);
+    if (now === undefined) return false;
+    if (!now || (now.expired && !now.refresh_token)) {
+      await this._events.unload();
+      return true;
+    }
+    const mine = subjectOf(ranOut.access_token);
+    const theirs = subjectOf(now.access_token);
+    if (now.expired && (mine === null || theirs === null || mine === theirs)) return false;
+    await this._events.load(now);
+    return true;
   }
 
   override stopSilentRenew(): void {

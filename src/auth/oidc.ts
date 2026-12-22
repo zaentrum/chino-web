@@ -1,5 +1,5 @@
 import type { AuthProviderProps } from 'react-oidc-context';
-import { WebStorageStateStore, type UserManager } from 'oidc-client-ts';
+import { WebStorageStateStore } from 'oidc-client-ts';
 import { RenewingUserManager } from './renewingUserManager';
 import { toApp } from '../lib/basepath';
 import { returnPath } from '../lib/loadFailure';
@@ -21,10 +21,10 @@ const env = import.meta.env;
 // no, and the app stays on screen while it renews - the provider's own
 // signinSilent shows the sign-in splash, unmounting the page, and keeps the
 // error for the sign-in screen.
-let manager: UserManager | null = null;
+let manager: RenewingUserManager | null = null;
 
 /** The app's one UserManager, once the runtime config made it. */
-export function oidcUserManager(): UserManager | null {
+export function oidcUserManager(): RenewingUserManager | null {
   return manager;
 }
 
