@@ -12,6 +12,7 @@ import {
   signInFailureReason,
   type SignInMarks,
 } from './signInAgain.ts';
+import { RenewalUnanswered } from './renewal.ts';
 
 const none = { renewedAt: null, signedInAt: null };
 
@@ -86,6 +87,7 @@ test('the loop the screens made: renew, sign-in, stop - whichever screen asks', 
 test("a renewal that can't reach the sign-in service is the connection case; any other failure goes to sign-in", () => {
   assert.equal(renewalFailure(new TypeError('Failed to fetch')), 'unreachable');
   assert.equal(renewalFailure(Object.assign(new Error('Network timed out'), { name: 'ErrorTimeout' })), 'unreachable');
+  assert.equal(renewalFailure(new RenewalUnanswered(new Error('Unauthorized (401)'))), 'unreachable');
   assert.equal(renewalFailure(Object.assign(new Error('invalid_grant'), { name: 'ErrorResponse' })), 'refused');
   assert.equal(renewalFailure(new Error('No silent_redirect_uri configured')), 'refused');
   assert.equal(renewalFailure(null), 'refused');
@@ -96,6 +98,7 @@ test('a sign-in that failed says why by the kind of its error, never by its mess
   assert.equal(signInFailureReason({ name: 'TypeError', message: 'Failed to fetch' }), "Can't reach the sign-in service.");
   assert.equal(signInFailureReason({ name: 'ErrorTimeout', message: 'IFrame timed out without a response' }), "Can't reach the sign-in service.");
   assert.equal(signInFailureReason(new TypeError('Failed to fetch')), "Can't reach the sign-in service.");
+  assert.equal(signInFailureReason({ name: 'RenewalUnanswered', message: 'Unauthorized (401)' }), "Can't reach the sign-in service.");
   assert.equal(signInFailureReason({ name: 'ErrorResponse', message: 'access_denied' }), "The sign-in service didn't accept the request.");
   assert.equal(signInFailureReason({ name: 'Error', message: 'No matching state found in storage' }), "The sign-in didn't finish.");
   for (const e of [{ name: 'TypeError' }, { name: 'ErrorResponse' }, { name: 'Error' }, null]) {

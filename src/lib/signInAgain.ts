@@ -12,6 +12,8 @@
 // the sign-in reloads the page. Pure but for the storage: signInAgain.test.ts
 // runs it under node --test.
 
+import { UNANSWERED } from './renewal.ts';
+
 /** How long a renewal or a sign-in counts as just made. */
 export const JUST_SIGNED_IN_MS = 60_000;
 
@@ -62,15 +64,16 @@ export function onSignedOut(
 }
 
 /**
- * Why a silent renewal failed: no answer from the sign-in service (the
- * network, a timeout) is the connection case; anything else - the service
- * said no, there is no refresh token - is a refused one, which goes to
- * sign-in.
+ * Why a silent renewal failed: no answer from the sign-in service
+ * (lib/renewal.ts: of a renewal with a refresh token, everything but
+ * `invalid_grant`; else the network or a timeout) is the connection case;
+ * anything else - the service said no, there is no sign-in to renew - is a
+ * refused one, which goes to sign-in.
  */
 export function renewalFailure(error: unknown): 'unreachable' | 'refused' {
   if (error instanceof TypeError) return 'unreachable';
   const name = (error as { name?: unknown } | null)?.name;
-  return name === 'ErrorTimeout' ? 'unreachable' : 'refused';
+  return name === 'ErrorTimeout' || name === UNANSWERED ? 'unreachable' : 'refused';
 }
 
 /**
@@ -84,7 +87,7 @@ export function renewalFailure(error: unknown): 'unreachable' | 'refused' {
 export function signInFailureReason(error: unknown): string {
   const e = error as { name?: unknown; innerError?: unknown } | null;
   const name = typeof e?.name === 'string' ? e.name : '';
-  if (error instanceof TypeError || name === 'TypeError' || name === 'ErrorTimeout' || e?.innerError instanceof TypeError) {
+  if (error instanceof TypeError || name === 'TypeError' || name === 'ErrorTimeout' || name === UNANSWERED || e?.innerError instanceof TypeError) {
     return "Can't reach the sign-in service.";
   }
   if (name === 'ErrorResponse') return "The sign-in service didn't accept the request.";
