@@ -38,6 +38,8 @@ export const SETTINGS_WORDS = {
   reportBug: 'report a bug',
   /** What the server's addons add (docs/chino, addons in the apps, 19.10). */
   addons: 'addons',
+  /** The page's last group, the app's version in it (16.4.6). */
+  about: 'about',
   reset: 'reset to defaults',
 } as const;
 
@@ -46,6 +48,7 @@ export const SETTINGS_LABELS = {
   audio: 'Audio',
   subtitles: 'Subtitles',
   countdown: 'Countdown',
+  version: 'Version',
 } as const;
 
 /** Settings' hints under a field, in the body face: sentence case - the

@@ -27,6 +27,7 @@ import {
   SETTINGS_LABELS,
   SETTINGS_WORDS,
 } from '../../lib/chromeWords';
+import { APP_VERSION } from '../../lib/appVersion';
 
 /**
  * The server's subtitle languages for Settings (GET
@@ -68,8 +69,9 @@ function useSubtitleLanguages() {
  *
  * Its groups, in their order (docs/chino, settings 16.3, 16.4; 16.C1):
  * language, binge watching, watchlist, home, feedback, then the server's addons
- * (19.10); each the design system's card with its name as the title, in
- * two columns from a computer's width on - language alone in the first.
+ * (19.10), about last (16.4.6); each the design system's card with its
+ * name as the title, in two columns from a computer's width on - language
+ * alone in the first.
  * On a phone the bar shows the back arrow and "settings" in place of the
  * page's heading (ChinoApp, 2.C5).
  */
@@ -223,6 +225,8 @@ export function SettingsPage() {
           )}
 
           <AddonsGroup />
+
+          <AboutGroup />
         </div>
       </div>
 
@@ -259,6 +263,19 @@ function AddonsGroup() {
           </li>
         ))}
       </ul>
+    </Group>
+  );
+}
+
+/** The page's last group (16.4.6): the version this build of the app was
+ *  given, a name and its value. */
+function AboutGroup() {
+  return (
+    <Group title={SETTINGS_WORDS.about}>
+      <dl className="m-0 flex items-baseline justify-between gap-4 p-4">
+        <dt className="text-white font-medium">{SETTINGS_LABELS.version}</dt>
+        <dd className="m-0 min-w-0 break-all font-mono text-[0.8125rem] text-chino-fg">{APP_VERSION}</dd>
+      </dl>
     </Group>
   );
 }

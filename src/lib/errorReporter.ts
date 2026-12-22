@@ -1,6 +1,7 @@
 import { mayReport, submitBugReport, type FeedbackKind, type FeedbackResult } from './feedback';
 import { feedbackAvailable } from './runtimeConfig';
 import { isNotFoundError } from './reportPolicy';
+import { APP_VERSION } from './appVersion';
 
 /**
  * Automatic error reporting. installErrorReporting() hooks window
@@ -21,10 +22,6 @@ import { isNotFoundError } from './reportPolicy';
  * (offline API, 429 rate limit, 503 unconfigured) is swallowed
  * silently. Only the MANUAL dialog surfaces submit errors.
  */
-
-// No build-time version constant exists yet (package.json's version
-// isn't injected into the bundle) — report 'dev' until one does.
-const APP_VERSION = 'dev';
 
 const MAX_AUTO_REPORTS_PER_SESSION = 3;
 

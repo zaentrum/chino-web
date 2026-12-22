@@ -44,6 +44,7 @@ test("Settings' chrome in the mono face, lowercase: the heading, the groups' nam
     feedback: 'feedback',
     reportBug: 'report a bug',
     addons: 'addons',
+    about: 'about',
     reset: 'reset to defaults',
   });
   for (const w of Object.values(SETTINGS_WORDS)) assert.equal(w, w.toLowerCase(), w);
@@ -284,19 +285,21 @@ test("8.7.1: the dialog of create list - Name, cancel the quiet button, create l
   assert.match(source('addons/AddonActions.tsx'), /<Dialog\s+title=\{question\.title\}/);
 });
 
-test("16.C1: settings' groups in their order - language, binge watching, watchlist, home, feedback, then the addons - each the design system's card titled with its name", () => {
+test("16.C1: settings' groups in their order - language, binge watching, watchlist, home, feedback, then the addons, about last - each the design system's card titled with its name", () => {
   const page = source('sections/SettingsPage.tsx');
   const order = [...page.matchAll(/<Group title=\{([\w.]+)\}[^>]*>/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['SETTINGS_WORDS.language', 'SETTINGS_WORDS.binge', 'BY_KIND_GROUP', 'HOME_ROWS_GROUP', 'SETTINGS_WORDS.feedback', 'SETTINGS_WORDS.addons']);
+  assert.deepEqual(order, ['SETTINGS_WORDS.language', 'SETTINGS_WORDS.binge', 'BY_KIND_GROUP', 'HOME_ROWS_GROUP', 'SETTINGS_WORDS.feedback', 'SETTINGS_WORDS.addons', 'SETTINGS_WORDS.about']);
   // A card, its name as the title in its head; no line of a group's own.
   assert.match(page, /<section className=\{CARD\}>\s*<div className=\{CARD_HEAD\}>\s*<h2 className=\{CARD_TITLE\}[^>]*>\s*\{title\}\s*<\/h2>/);
   assert.doesNotMatch(page, /subtitle=|function Section\(/);
   for (const c of ['font-mono', 'font-semibold', 'text-chino-fg']) assert.ok(classes(CARD_TITLE).includes(c), c);
   for (const c of ['bg-chino-surface', 'border', 'border-chino-border']) assert.ok(classes(CARD).includes(c), c);
+  // about's version is a name and its value (16.4.6).
+  assert.match(page, /<dt [^>]*>\{SETTINGS_LABELS\.version\}<\/dt>\s*<dd [^>]*>\{APP_VERSION\}<\/dd>/);
   // Two columns from a computer's width on, language alone in the first.
   assert.match(page, /<div className="grid gap-6 md:grid-cols-2 md:items-start">\s*<div className="space-y-6">[\s\S]*?<Group title=\{SETTINGS_WORDS\.language\}>[\s\S]*?<\/Group>\s*<\/div>\s*<div className="space-y-6">\s*<Group title=\{SETTINGS_WORDS\.binge\}>/);
   // The language group's fields by their names, their texts as the hints.
-  assert.deepEqual(SETTINGS_LABELS, { audio: 'Audio', subtitles: 'Subtitles', countdown: 'Countdown' });
+  assert.deepEqual(SETTINGS_LABELS, { audio: 'Audio', subtitles: 'Subtitles', countdown: 'Countdown', version: 'Version' });
   assert.match(page, /label=\{SETTINGS_LABELS\.audio\}\s+hint=\{AUDIO_SETTING_TEXT\}/);
   assert.match(page, /label=\{SETTINGS_LABELS\.subtitles\}\s+hint=\{SUBTITLE_SETTING_TEXT\}/);
   assert.doesNotMatch(page, /Preferred language/);
