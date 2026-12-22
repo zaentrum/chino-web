@@ -68,8 +68,9 @@ hashed assets, and a `/healthz` endpoint.
 
 The app works on a plain-http origin at a home address
 ([reaching it at home](https://github.com/zaentrum/zaentrum/blob/main/spec/platform/home.md#the-web-apps),
-`src/lib/plainHttp.ts`): a private or link-local address, this device, or a
-name ending in `.local` or `.localhost`. A browser offers no `crypto.subtle`
+`src/lib/plainHttp.ts`): a private or link-local address (for IPv6 the unique
+local addresses, `fc00::/7`, and `fe80::/10`), this device, or a name ending
+in `.local` or `.localhost`. A browser offers no `crypto.subtle`
 and no `crypto.randomUUID()` there, so the app brings SHA-256 (`digest` alone,
 `src/lib/sha256.ts`) for the sign-in's check value and a bug report's
 fingerprint, and makes identifiers from `crypto.getRandomValues()`. On https
