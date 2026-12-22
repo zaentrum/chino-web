@@ -17,7 +17,8 @@ const DEBOUNCE_MS = 1500;
 /** Mount once (AuthGate). Connects the SSE bridge and dispatches CATALOG_UPDATED. */
 export function useCatalogEvents() {
   const auth = useAuth();
-  const token = auth.user?.access_token;
+  // Not with one that has run out, while the start renews it (AuthGate).
+  const token = auth.isAuthenticated ? auth.user?.access_token : undefined;
 
   useEffect(() => {
     if (!token) return;
