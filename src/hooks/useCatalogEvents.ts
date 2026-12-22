@@ -12,7 +12,7 @@ import { useAuth } from 'react-oidc-context';
 // events may have been missed while disconnected - also when it is a renewed
 // sign-in that reconnects. A renewal that finds the stream open dispatches
 // nothing: the grids would start at their first page again every few minutes.
-// A token the server refuses is not tried again.
+// A token that has run out is not tried again once the server refuses it.
 
 export const CATALOG_UPDATED = 'chino:catalog-updated';
 const DEBOUNCE_MS = 1500;
@@ -49,8 +49,8 @@ export function useCatalogEvents() {
             headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
             signal: abort.signal,
           });
-          // Refused: this token stays refused. A renewed one starts anew.
-          if (res.status === 401) {
+          // Run out and refused: it stays refused, a renewed one starts anew.
+          if (res.status === 401 && auth.user?.expired) {
             missed.current = true;
             return;
           }

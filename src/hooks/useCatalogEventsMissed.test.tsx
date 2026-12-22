@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pass } from '../test/server';
 import { CATALOG_UPDATED, useCatalogEvents } from './useCatalogEvents';
 
-const sign = vi.hoisted(() => ({ token: 'first' }));
+const sign = vi.hoisted(() => ({ token: 'first', expired: false }));
 vi.mock('react-oidc-context', () => ({
-  useAuth: () => ({ isAuthenticated: true, user: { access_token: sign.token } }),
+  useAuth: () => ({ isAuthenticated: true, user: { access_token: sign.token, expired: sign.expired } }),
 }));
 
 /** The token of each request for the stream, in order. */
@@ -40,6 +40,7 @@ describe('the event stream', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     sign.token = 'first';
+    sign.expired = false;
     asked = [];
     status = 200;
     reads = 0;
@@ -105,15 +106,29 @@ describe('the event stream', () => {
     expect(reads).toBe(1);
   });
 
-  it('asks no more with a sign-in that is refused, until it is renewed', async () => {
+  it('asks no more with a sign-in that has run out and is refused, until it is renewed', async () => {
     status = 401;
+    sign.expired = true;
     const renew = mount();
     await pass(10 * 60_000);
     expect(asked).toEqual(['first']);
     status = 200;
+    sign.expired = false;
     await renew('second');
     await pass(2_000);
     expect(asked).toEqual(['first', 'second']);
+    expect(reads).toBe(1);
+  });
+
+  it('asks again, slowly, where a sign-in that still holds is refused', async () => {
+    status = 401;
+    mount();
+    await pass(10 * 60_000);
+    // 2, 4, 8 and 16 seconds apart, then every 30.
+    expect(asked).toHaveLength(24);
+    status = 200;
+    await pass(40_000);
+    expect(asked).toHaveLength(25);
     expect(reads).toBe(1);
   });
 });
