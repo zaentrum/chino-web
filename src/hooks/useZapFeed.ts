@@ -396,25 +396,20 @@ export function useZapFeed(opts: UseZapFeedOpts = {}): UseZapFeedResult {
     fetchInFlightRef.current = true;
     void fetchZapFeed(need)
       .then((serverItems) => {
-        if (serverItems.length === 0) {
-          // Server gave us nothing — fall back to client sample from
-          // the cold pool. Uses functional setQueue so the read is
-          // current at apply time.
-          setQueue((q2) => {
-            if (q2.length >= 5) return q2;
-            const more = sample(ZAP_FEED_LIMIT - q2.length, q2, pool);
-            if (more.length === 0 && q2.length === 0) setEmpty(true);
-            return [...q2, ...more];
-          });
-          return;
-        }
+        // Functional setQueue so the read is current at apply time.
         setQueue((q2) => {
           const inQ = new Set(q2.map((it) => it.id));
           const fresh = serverItems.filter(
             (it) => !inQ.has(it.id) && !shownRef.current.has(it.id),
           );
-          if (fresh.length === 0) return q2;
-          return [...q2, ...fresh];
+          if (fresh.length > 0) return [...q2, ...fresh];
+          // Nothing new from the server - no card, or only cards already
+          // shown or queued, as for a person with few titles of their own:
+          // fall back to client sample from the cold pool.
+          if (q2.length >= 5) return q2;
+          const more = sample(ZAP_FEED_LIMIT - q2.length, q2, pool);
+          if (more.length === 0 && q2.length === 0) setEmpty(true);
+          return [...q2, ...more];
         });
       })
       .finally(() => {
