@@ -198,7 +198,7 @@ export function AddonProgress({
       {look.bar ? (
         <span className="relative block h-1 bg-chino-border-2 overflow-hidden">
           <span
-            className={`absolute inset-y-0 left-0 ${PROGRESS_TONE[look.state]} transition-[width] duration-200 ease-out motion-reduce:transition-none`}
+            className={`absolute inset-y-0 start-0 ${PROGRESS_TONE[look.state]} transition-[width] duration-200 ease-out motion-reduce:transition-none`}
             style={{ width: `${look.share}%` }}
           />
         </span>

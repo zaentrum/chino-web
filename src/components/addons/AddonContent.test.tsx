@@ -192,6 +192,14 @@ test('19.C21: a list draws each row its bar, at its share', async () => {
   }
 });
 
+test('19.C21: the bar fills from where a line starts, so from the right in a right-to-left page', async () => {
+  const { page } = await listPage(() => kept.body);
+  const filled = page.container.querySelector<HTMLElement>('[data-progress] [style*="width"]')!;
+  // jsdom lays nothing out: the class is Tailwind's inset-inline-start.
+  expect(filled.classList.contains('start-0')).toBe(true);
+  expect(filled.classList.contains('left-0')).toBe(false);
+});
+
 test('19.C21: the bar is blue while it moves, grey while it waits and red once it failed', async () => {
   const { page } = await listPage(() => kept.body);
   const items = kept.body.items as { title: string; progress?: { state: string; share?: number } }[];
