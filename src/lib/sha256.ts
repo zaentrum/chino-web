@@ -1,6 +1,6 @@
 // SHA-256 (FIPS 180-4) for a page whose browser offers no crypto.subtle: one
 // on plain http (docs/platform, home, the web apps). Used there alone
-// (plainHttp.ts provideSha256). Pure: sha256.test.ts runs it under
+// (plainHttp.ts provideSha256). Pure: plainHttp.test.ts runs it under
 // node --test, against the standard's example values.
 
 /** The first 32 bits of the fractional parts of the cube roots of the first
