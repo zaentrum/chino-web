@@ -27,6 +27,13 @@ export class RenewalUnanswered extends Error {
 /** How long a renewal is waited for before it counts as not answered. */
 export const RENEWAL_LIMIT_MS = 30_000;
 
+/** How long a renewal's request stays the one under way: who asks meanwhile
+ *  gets it, and no second one carries the same refresh token. Then a new one
+ *  may go - a request that never ends would block them all for ever. 3 min is
+ *  past the minute or so a gateway usually keeps a request open, and short of
+ *  the 5 an access token usually lasts. */
+export const GIVE_UP_MS = 3 * 60_000;
+
 /** The pause before a renewal nobody answered is tried again, doubled after
  *  each try that gets none either, up to the longest. */
 export const FIRST_PAUSE_MS = 5_000;

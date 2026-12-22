@@ -5,12 +5,13 @@
 // and where one not answered is tried again.
 
 import { UserManager, type SigninSilentArgs, type User, type UserManagerSettings } from 'oidc-client-ts';
-import { RENEWAL_LIMIT_MS, RenewalUnanswered, Retries, signInEnded } from '../lib/renewal';
+import { GIVE_UP_MS, RENEWAL_LIMIT_MS, RenewalUnanswered, Retries, signInEnded } from '../lib/renewal';
 
 export class RenewingUserManager extends UserManager {
   private readonly retries = new Retries(() => void this.tryAgain());
-  /** What is heard of the renewal under way, kept until its request ends:
-   *  who asks meanwhile gets it too, so one refresh token is not sent twice. */
+  /** What is heard of the renewal under way, kept until its request ends or
+   *  is given up (GIVE_UP_MS): who asks meanwhile gets it too, so one refresh
+   *  token is not sent twice. */
   private underway: Promise<User | null> | null = null;
 
   constructor(settings: UserManagerSettings) {
@@ -27,8 +28,8 @@ export class RenewingUserManager extends UserManager {
   }
 
   /** A renewal nobody answered within RENEWAL_LIMIT_MS counts as not
-   *  answered: oidc-client-ts puts no time limit on it. Its request is not
-   *  cut off, so a late answer is still kept. */
+   *  answered. Its request goes on, so a late answer is still kept - also
+   *  one that comes after it was given up as the one under way. */
   override signinSilent(args?: SigninSilentArgs): Promise<User | null> {
     if (this.underway) return this.underway;
     const request = this.renewOnce(args);
@@ -42,16 +43,19 @@ export class RenewingUserManager extends UserManager {
       void request.then(resolve, reject).finally(() => clearTimeout(limit));
     });
     this.underway = heard;
-    void request.then(
-      () => {
-        this.underway = null;
-      },
-      (error: Error) => {
-        this.underway = null;
-        // Refused after it was given up: nobody waits for this answer.
-        if (givenUp && signInEnded(error)) void this.events._raiseSilentRenewError(error);
-      },
-    );
+    const over = () => {
+      clearTimeout(giveUp);
+      if (this.underway === heard) this.underway = null;
+    };
+    const giveUp = setTimeout(() => {
+      over();
+      this.retries.noAnswer();
+    }, GIVE_UP_MS);
+    void request.then(over, (error: Error) => {
+      over();
+      // Refused after it was waited for: nobody waits for this answer.
+      if (givenUp && signInEnded(error)) void this.events._raiseSilentRenewError(error);
+    });
     return heard;
   }
 

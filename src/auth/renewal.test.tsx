@@ -194,11 +194,11 @@ describe('an automatic renewal that gets no answer', () => {
     expect(went).toEqual([]);
   });
 
-  it('no answer at all: the same, and the refresh token is not sent again', async () => {
+  it('no answer at all: the same, and the refresh token is not sent again while it is waited for', async () => {
     answer = 'silence';
     await open(90);
     await toFirstRenewal();
-    await pass(600_000);
+    await pass(170_000);
     expect(sent.length).toBe(1);
     expect(signInFailed()).toBeNull();
     expect(app()).not.toBeNull();
@@ -330,6 +330,60 @@ describe('an automatic renewal that gets no answer', () => {
     const tries = sent.length;
     await pass(600_000);
     expect(sent.length).toBe(tries);
+  });
+});
+
+describe('a renewal that never ends', () => {
+  /** The headers come, the body never does. */
+  const unending = () =>
+    new Response(new ReadableStream({ start() {} }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+  it.each([
+    ['no answer at all', 'silence' as const],
+    ['headers and no end', unending],
+  ])('%s: given up after 3 min, and a new one is sent', async (_, what) => {
+    answer = what;
+    await open(90);
+    await toFirstRenewal();
+    await pass(170_000);
+    expect(sent.length).toBe(1);
+    answer = renewed;
+    await pass(60_000);
+    expect(sent.length).toBe(2);
+    expect(stored()).toMatchObject({ access_token: token(2), refresh_token: 'refresh-2' });
+    expect(signInFailed()).toBeNull();
+    expect(app()).not.toBeNull();
+  });
+
+  // The renewal went out at 30 s: given up at 210 s, and tried by itself
+  // again only 10 s later.
+  it.each([
+    ['a screen’s "try again"', (manager: UserManager) => void manager.signinSilent().catch(() => undefined)],
+    ['the network returning', () => window.dispatchEvent(new Event('online'))],
+    ['the tab seen again', () => document.dispatchEvent(new Event('visibilitychange'))],
+  ])('once given up, %s sends a new one at once', async (_, ask) => {
+    answer = unending;
+    const { manager } = await open(90);
+    await pass(212_000);
+    expect(sent.length).toBe(1);
+    answer = renewed;
+    await act(async () => {
+      ask(manager);
+    });
+    await pass();
+    expect(sent.length).toBe(2);
+    expect(stored()).toMatchObject({ refresh_token: 'refresh-2' });
+  });
+
+  it('a late answer of the one given up is still kept', async () => {
+    answer = 'silence';
+    await open(90);
+    await toFirstRenewal();
+    const late = answerLate;
+    await pass(185_000);
+    await act(async () => late(renewed));
+    await vi.waitFor(() => expect(stored()).toMatchObject({ access_token: token(2), refresh_token: 'refresh-2' }));
+    expect(app()).not.toBeNull();
   });
 });
 
