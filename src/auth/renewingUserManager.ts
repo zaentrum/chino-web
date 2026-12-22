@@ -28,8 +28,8 @@ export class RenewingUserManager extends UserManager {
   }
 
   /** A renewal nobody answered within RENEWAL_LIMIT_MS counts as not
-   *  answered. Its request goes on, so a late answer is still kept - also
-   *  one that comes after it was given up as the one under way. */
+   *  answered. Its request goes on, so a late answer is still kept - also,
+   *  where the headers came within GIVE_UP_MS, one that ends after it. */
   override signinSilent(args?: SigninSilentArgs): Promise<User | null> {
     if (this.underway) return this.underway;
     const request = this.renewOnce(args);
@@ -64,7 +64,10 @@ export class RenewingUserManager extends UserManager {
     const held = await this._loadUser();
     if (!held?.refresh_token) return super.signinSilent(args);
     try {
-      const user = await super.signinSilent(args);
+      // Named here: signinSilent otherwise puts its own unset argument over
+      // the library's 10 s, and a later version may not. The request is cut
+      // off when it is given up, not while its headers may still come.
+      const user = await super.signinSilent({ ...args, silentRequestTimeoutInSeconds: GIVE_UP_MS / 1000 });
       this.retries.answered();
       return user;
     } catch (error) {

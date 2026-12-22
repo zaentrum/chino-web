@@ -68,13 +68,16 @@ let answer: (() => Response | Promise<Response>) | 'silence';
 let answerLate: (what: () => Response) => void;
 /** When each renewal was sent, in ms of the test's clock. */
 let sent: number[];
+/** What may cut each one off; undefined where nothing does. */
+let signals: Array<AbortSignal | undefined>;
 /** Where the page was sent: the sign-in or the sign-out. */
 let went: string[];
 /** The test's managers: stopped after it, so none tries again in the next. */
 const opened: UserManager[] = [];
 
 function service() {
-  vi.stubGlobal('fetch', async (input: string) => {
+  // As a browser's fetch: an aborted request fails, answered or not.
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith('/.well-known/openid-configuration')) {
       return json(200, {
@@ -86,12 +89,13 @@ function service() {
     }
     if (url === `${ISSUER}/token`) {
       sent.push(Date.now());
-      if (answer === 'silence') {
-        return new Promise<Response>((resolve) => {
-          answerLate = (what) => resolve(what());
-        });
-      }
-      return answer();
+      const signal = init?.signal ?? undefined;
+      signals.push(signal);
+      return new Promise<Response>((resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        if (answer === 'silence') answerLate = (what) => resolve(what());
+        else Promise.resolve().then(answer).then(resolve, reject);
+      });
     }
     return new Response('', { status: 404 });
   });
@@ -172,6 +176,7 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', new InMemoryWebStorage());
   vi.stubGlobal('sessionStorage', new InMemoryWebStorage());
   sent = [];
+  signals = [];
   went = [];
   answer = renewed;
   service();
@@ -410,13 +415,33 @@ describe('a renewal that never ends', () => {
     expect(stored()).toMatchObject({ refresh_token: 'refresh-2' });
   });
 
-  it('a late answer of the one given up is still kept', async () => {
+  // The library would cut a request off after 10 s of its own, and a refresh
+  // token is taken once: the answer given up on may carry the only one left.
+  it('the request is cut off after the same 3 min, not before', async () => {
     answer = 'silence';
     await open(90);
     await toFirstRenewal();
-    const late = answerLate;
+    await pass(170_000);
+    expect(signals[0]?.aborted).toBe(false);
+    await pass(10_000);
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  // Its headers came in time, so nothing cut it off.
+  it('a late answer of the one given up is still kept', async () => {
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    answer = () =>
+      new Response(new ReadableStream<Uint8Array>({ start: (controller) => void (body = controller) }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    await open(90);
+    await toFirstRenewal();
     await pass(185_000);
-    await act(async () => late(renewed));
+    await act(async () => {
+      body.enqueue(new TextEncoder().encode(await renewed().text()));
+      body.close();
+    });
     await vi.waitFor(() => expect(stored()).toMatchObject({ access_token: token(2), refresh_token: 'refresh-2' }));
     expect(app()).not.toBeNull();
   });
