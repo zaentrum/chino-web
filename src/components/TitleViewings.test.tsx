@@ -8,13 +8,15 @@ import { DetailPage } from './DetailPage';
 
 vi.mock('react-oidc-context', () => import('../test/auth'));
 
-const movie = { id: 'm1', type: 'movie', title: 'The Paper Lighthouse' };
-const show = { id: 's1', type: 'series', title: 'Harbour Lights' };
+const movie = { id: 'm1', type: 'movie', title: 'The Marzipan Barometer' };
+const show = { id: 's1', type: 'series', title: 'Quibbleton Teapots' };
 const episode = (id: string, n: number) => ({ id, type: 'episode', title: `Part ${n}`, season_number: 1, episode_number: n, duration_ms: 2_460_000 });
 
 /** What the viewings route answers next; a test changes it. */
 let viewings: Answer | undefined;
 let item: typeof movie;
+
+let episodes: object[];
 
 function open(shown: typeof movie) {
   item = shown;
@@ -23,7 +25,7 @@ function open(shown: typeof movie) {
     if (route === `/api/v1/me/items/${item.id}/viewings`) return viewings;
     if (route === `/api/v1/items/${item.id}`) return { body: item };
     if (route === `/api/v1/series/${item.id}/episodes`) {
-      return { body: { seasons: [{ season: 1, episodes: [episode('e1', 1), episode('e2', 2)] }] } };
+      return { body: { seasons: [{ season: 1, episodes }] } };
     }
     if (method !== 'GET' && route.endsWith('/watched')) return { status: 204 };
     return undefined;
@@ -40,6 +42,7 @@ describe('a title page and its viewings', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     viewings = undefined;
+    episodes = [episode('e1', 1), episode('e2', 2)];
   });
   afterEach(() => {
     cleanup();
@@ -91,10 +94,10 @@ describe('a title page and its viewings', () => {
     await pass(100);
     expect(view.getByText('watched 2 times')).toBeTruthy();
 
-    viewings = { body: { count: 0, days: [] } };
+    // Taking the mark off keeps the viewings (16.C31).
     fireEvent.click(view.getByRole('button', { name: 'watched' }));
     await pass(100);
-    expect(text()).not.toMatch(/watched (once|\d)/);
+    expect(view.getByText('watched 2 times')).toBeTruthy();
     expect(reads(asked)).toHaveLength(4);
   });
 
@@ -123,5 +126,14 @@ describe('a title page and its viewings', () => {
     await pass(100);
     expect(view.getByText('watched once')).toBeTruthy();
     expect(text()).not.toMatch(/watched through/);
+  });
+
+  it('6.C27: says a file’s viewings where only an episode it covers has them', async () => {
+    episodes = [{ ...episode('e1', 1), covers: ['e2'], episodeEnd: 2 }, { ...episode('e2', 2), coveredBy: 'e1' }];
+    viewings = { body: { count: 0, days: [], episodes: { e2: { count: 1, days: ['2026-11-05'] } } } };
+    const { view } = open(show);
+    await pass(100);
+    expect(view.getByText('watched once')).toBeTruthy();
+    expect(view.getByText('5 nov 2026')).toBeTruthy();
   });
 });
