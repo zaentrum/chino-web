@@ -41,9 +41,12 @@ interface MediaCardProps {
   dropWhenWatched?: boolean;
   // A line under the year/rating naming someone's credit on the title —
   // the person page's filmography sets it ("Director · Writer"). Cards
-  // without it look as they always have. Movies and shows say the number a
-  // most watched order ranks by in the same line (5.C23).
+  // without it look as they always have.
   credit?: string;
+  // The number a most watched order ranks by, "1.5 times" (5.C23). One
+  // line: on a narrow card it runs on under the menu's button, which ends
+  // above it.
+  times?: string;
   // A still, 16:9, in place of the poster: home's continue watching and
   // next up (docs/chino, home 4.6.2). The pictures it tries in order, one
   // that doesn't load giving way to the next and the last to the
@@ -66,7 +69,7 @@ interface MediaCardProps {
  * and on Continue watching its removal. A button over a picture has the
  * picture's contrast, and a smaller one reads as another button.
  */
-export function MediaCard({ id, title, image, year, rating, type, episode, progress, watchedAt, onRemoveFromContinueWatching, dropWhenWatched, credit, stills, caption }: MediaCardProps) {
+export function MediaCard({ id, title, image, year, rating, type, episode, progress, watchedAt, onRemoveFromContinueWatching, dropWhenWatched, credit, times, stills, caption }: MediaCardProps) {
   const still = stills !== undefined;
   const [picture, setPicture] = useState<StillPicture>(() => stills?.[0] ?? { src: '', fit: 'cover' });
   const watchlist = useWatchlist();
@@ -220,6 +223,7 @@ export function MediaCard({ id, title, image, year, rating, type, episode, progr
               )}
             </div>
           )}
+          {times ? <div className="mt-1 text-xs text-chino-muted whitespace-nowrap">{times}</div> : null}
           {credit ? (
             <div className="mt-1 text-xs text-chino-muted line-clamp-2" title={credit}>
               {credit}

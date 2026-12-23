@@ -57,7 +57,7 @@ export function SeriesSection() {
                 rating={it.rating ? it.rating.toFixed(1) : undefined}
                 type="series"
                 watchedAt={it.watched_at}
-                credit={timesLine(filter.sort, 'series', it.times_watched)}
+                times={timesLine(filter.sort, 'series', it.times_watched)}
               />
             ))}
           </div>
