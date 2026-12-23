@@ -3,6 +3,7 @@ import { useAuth } from 'react-oidc-context';
 import type { KatalogItem } from './useItems';
 import { useStreamToken } from './useStreamToken';
 import { useCatalogGen } from './useCatalogEvents';
+import { useMarks } from './useWatchedToggle';
 import { dismissProgress } from '../lib/continueWatching';
 
 export interface ContinueWatchingEntry extends KatalogItem {
@@ -55,6 +56,7 @@ export function useContinueWatching(opts?: { enabled?: boolean }): UseContinueWa
   const auth = useAuth();
   const streamToken = useStreamToken();
   const gen = useCatalogGen(); // live refresh
+  const marks = useMarks(); // a mark takes rows off, and a show's many
   const [items, setItems] = useState<ContinueWatchingEntry[] | null>(null);
 
   useEffect(() => {
@@ -86,7 +88,7 @@ export function useContinueWatching(opts?: { enabled?: boolean }): UseContinueWa
       })
       .catch(() => setItems([]));
     return () => ctrl.abort();
-  }, [enabled, auth.isAuthenticated, auth.isLoading, streamToken, gen]);
+  }, [enabled, auth.isAuthenticated, auth.isLoading, streamToken, gen, marks]);
 
   const dismiss = useCallback(
     (id: string) => {

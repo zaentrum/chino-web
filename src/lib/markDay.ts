@@ -45,8 +45,10 @@ export function markRequest(itemId: string, day: string | null, zone: string): {
 
 /** What the answer means for the question: kept, or a later day refused
  *  (shown under the day), or anything else - not a thing the viewer can
- *  fix in the question, so the mark is treated as sent, as before. */
-export type MarkOutcome = 'marked' | 'future';
+ *  fix in the question, so the mark is treated as sent, as before. A show's
+ *  mark that didn't go is 'failed' (6.C28): chino-api marks its episodes and
+ *  writes nothing where it can't list them (502), so it isn't marked. */
+export type MarkOutcome = 'marked' | 'future' | 'failed';
 
 export async function markOutcome(res: { status: number; json: () => Promise<unknown> }): Promise<MarkOutcome> {
   if (res.status !== 400) return 'marked';
@@ -60,13 +62,15 @@ export async function markOutcome(res: { status: number; json: () => Promise<unk
 
 /** Marks an item watched (on `day`, or as it goes today) and says whether
  *  the server refused the day. A network error is swallowed: the caller's
- *  optimism stands, a stale view resolves on the next load. */
+ *  optimism stands, a stale view resolves on the next load - but not for a
+ *  `show`, where that or any refusal is 'failed' (6.C28). */
 export async function postMark(
   send: (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ status: number; json: () => Promise<unknown> }>,
   token: string,
   itemId: string,
   day: string | null,
   zone: string,
+  show = false,
 ): Promise<MarkOutcome> {
   const req = markRequest(itemId, day, zone);
   try {
@@ -75,9 +79,10 @@ export async function postMark(
       headers: { Authorization: `Bearer ${token}`, ...req.headers },
       ...(req.body !== undefined ? { body: req.body } : {}),
     });
-    return await markOutcome(res);
+    const outcome = await markOutcome(res);
+    return show && outcome === 'marked' && res.status >= 300 ? 'failed' : outcome;
   } catch {
-    return 'marked';
+    return show ? 'failed' : 'marked';
   }
 }
 
@@ -96,9 +101,9 @@ export function watchedPress(watched: boolean): 'ask' | 'unmark' {
 }
 
 /** Whether the item shows as marked once a mark call is answered: a refused
- *  day changes nothing, any other answer leaves the mark on. */
+ *  day or a failed mark changes nothing, any other answer leaves the mark on. */
 export function markedAfter(wasMarked: boolean, outcome: MarkOutcome): boolean {
-  return outcome === 'future' ? wasMarked : true;
+  return outcome === 'marked' ? true : wasMarked;
 }
 
 /** The question closed by cancel: nothing is sent and the mark is as it was. */

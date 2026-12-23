@@ -3,6 +3,7 @@ import { useAuth } from 'react-oidc-context';
 import { viewerZone } from '../lib/markDay';
 import { viewingsPath, type Viewings } from '../lib/viewings';
 import { useCatalogGen } from './useCatalogEvents';
+import { useMarks } from './useWatchedToggle';
 
 /**
  * The viewings of a movie or a show (change 6.C27), one request for the whole
@@ -17,16 +18,8 @@ export function useViewings(itemId: string | undefined): Viewings | null {
   // A renewed sign-in alone is no reason to ask again.
   const token = useRef<string | undefined>(undefined);
   token.current = auth.user?.access_token;
-  const [marks, setMarks] = useState(0);
+  const marks = useMarks();
   const [answer, setAnswer] = useState<{ id: string; data: Viewings | null } | null>(null);
-
-  useEffect(() => {
-    const onChange = (e: Event) => {
-      if ((e as CustomEvent<{ kind?: string }>).detail?.kind === 'watched') setMarks((n) => n + 1);
-    };
-    window.addEventListener('chino:flag-changed', onChange);
-    return () => window.removeEventListener('chino:flag-changed', onChange);
-  }, []);
 
   useEffect(() => {
     if (!itemId || auth.isLoading || !auth.isAuthenticated) return;

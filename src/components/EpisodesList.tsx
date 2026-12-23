@@ -200,14 +200,16 @@ function EpisodeRow({
   const watchedAt = ep.watched_at || entry.covered.find((e) => e.watched_at)?.watched_at;
 
   // Seed from the catalogue stamp; flip locally on toggle so the row
-  // reflects the user's click without a refetch. Reset if the ep prop
-  // identity changes (e.g. season swap reuses the same row position).
+  // reflects the user's click at once. A fresh read of the episodes (after
+  // any mark, the show's too: 6.C28) says it again, and the flip is dropped.
   const toggleWatched = useWatchedToggle();
   const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
   // The list picker open lifts the actions line over the rows below it.
   const [pickerOpen, setPickerOpen] = useState(false);
   useEffect(() => {
     setWatchedOverride(null);
+  }, [ep]);
+  useEffect(() => {
     setPickerOpen(false);
   }, [ep.id]);
   const watched = watchedOverride ?? !!watchedAt;
