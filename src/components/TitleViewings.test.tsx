@@ -1,0 +1,139 @@
+// A title's page says how many times it was watched, and when (change 6.C27),
+// against a server the test answers.
+
+import { cleanup, fireEvent, render, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pass, serve, type Answer } from '../test/server';
+import { DetailPage } from './DetailPage';
+
+vi.mock('react-oidc-context', () => import('../test/auth'));
+
+const movie = { id: 'm1', type: 'movie', title: 'The Marzipan Barometer' };
+const show = { id: 's1', type: 'series', title: 'Quibbleton Teapots' };
+const episode = (id: string, n: number) => ({ id, type: 'episode', title: `Part ${n}`, season_number: 1, episode_number: n, duration_ms: 2_460_000 });
+
+/** What the viewings route answers next; a test changes it. */
+let viewings: Answer | undefined;
+let item: typeof movie;
+
+let episodes: object[];
+
+function open(shown: typeof movie) {
+  item = shown;
+  const asked = serve((method, path) => {
+    const [route] = path.split('?');
+    if (route === `/api/v1/me/items/${item.id}/viewings`) return viewings;
+    if (route === `/api/v1/items/${item.id}`) return { body: item };
+    if (route === `/api/v1/series/${item.id}/episodes`) {
+      return { body: { seasons: [{ season: 1, episodes }] } };
+    }
+    if (method !== 'GET' && route.endsWith('/watched')) return { status: 204 };
+    return undefined;
+  });
+  return { asked, view: render(<DetailPage itemId={shown.id} />) };
+}
+
+/** The day question's own button, with Today chosen as it opens. */
+const confirmDay = () => fireEvent.click(within(document.querySelector<HTMLElement>('[role="dialog"], dialog')!).getByRole('button', { name: 'mark as watched' }));
+const reads = (asked: string[]) => asked.filter((a) => a.includes('/viewings'));
+const text = () => document.body.textContent ?? '';
+
+describe('a title page and its viewings', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    viewings = undefined;
+    episodes = [episode('e1', 1), episode('e2', 2)];
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('6.C27: says how often a movie was watched and every day, newest first', async () => {
+    const days = ['2026-11-05', '2026-03-01', '2025-12-31'];
+    viewings = { body: { count: 3, days } };
+    const { asked, view } = open(movie);
+    await pass(100);
+    expect(view.getByText('watched 3 times')).toBeTruthy();
+    expect(view.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['5 nov 2026', '1 mar 2026', '31 dec 2025']);
+    expect(reads(asked)).toEqual([`GET /api/v1/me/items/m1/viewings?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`]);
+  });
+
+  it('6.C27: says nothing with no viewing', async () => {
+    viewings = { body: { count: 0, days: [] } };
+    const { asked } = open(movie);
+    await pass(100);
+    expect(reads(asked)).toHaveLength(1);
+    expect(text()).not.toMatch(/watched (once|\d)/);
+  });
+
+  it('6.C27: says nothing, and no error, where the server has no such route', async () => {
+    viewings = { status: 404 };
+    const { asked, view } = open(movie);
+    await pass(100);
+    expect(reads(asked)).toHaveLength(1);
+    expect(view.getByRole('heading', { name: movie.title })).toBeTruthy();
+    expect(text()).not.toMatch(/watched (once|\d)|couldn't/);
+  });
+
+  it('6.C27: reads again after a mark, a mark again and an unmark', async () => {
+    viewings = { body: { count: 0, days: [] } };
+    const { asked, view } = open(movie);
+    await pass(100);
+
+    viewings = { body: { count: 1, days: ['2026-12-23'] } };
+    fireEvent.click(view.getByRole('button', { name: 'mark as watched' }));
+    confirmDay();
+    await pass(100);
+    expect(view.getByText('watched once')).toBeTruthy();
+
+    viewings = { body: { count: 2, days: ['2026-12-23', '2026-12-23'] } };
+    fireEvent.click(view.getByRole('button', { name: 'mark again' }));
+    confirmDay();
+    await pass(100);
+    expect(view.getByText('watched 2 times')).toBeTruthy();
+
+    // Taking the mark off keeps the viewings (16.C31).
+    fireEvent.click(view.getByRole('button', { name: 'watched' }));
+    await pass(100);
+    expect(view.getByText('watched 2 times')).toBeTruthy();
+    expect(reads(asked)).toHaveLength(4);
+  });
+
+  it('6.C27: says a show’s run-throughs, and each episode’s viewings under its length, from one request', async () => {
+    viewings = {
+      body: {
+        count: 1,
+        days: ['2026-10-02'],
+        episodes: { e1: { count: 2, days: ['2026-11-05', '2026-10-01'] }, e2: { count: 0, days: [] } },
+      },
+    };
+    const { asked, view } = open(show);
+    await pass(100);
+    expect(view.getByText('watched through once')).toBeTruthy();
+    expect(view.getByText('2 oct 2026')).toBeTruthy();
+    const first = view.getByRole('group', { name: 'S01E01 Part 1' }).parentElement!;
+    expect(first.textContent).toMatch(/41m.*watched 2 times5 nov 20261 oct 2026/);
+    const second = view.getByRole('group', { name: 'S01E02 Part 2' }).parentElement!;
+    expect(second.textContent).not.toMatch(/watched/);
+    expect(reads(asked)).toHaveLength(1);
+  });
+
+  it('6.C27: says an episode’s viewings where no run of the show is complete', async () => {
+    viewings = { body: { count: 0, days: [], episodes: { e2: { count: 1, days: ['2026-11-05'] } } } };
+    const { view } = open(show);
+    await pass(100);
+    expect(view.getByText('watched once')).toBeTruthy();
+    expect(text()).not.toMatch(/watched through/);
+  });
+
+  it('6.C27: says a file’s viewings where only an episode it covers has them', async () => {
+    episodes = [{ ...episode('e1', 1), covers: ['e2'], episodeEnd: 2 }, { ...episode('e2', 2), coveredBy: 'e1' }];
+    viewings = { body: { count: 0, days: [], episodes: { e2: { count: 1, days: ['2026-11-05'] } } } };
+    const { view } = open(show);
+    await pass(100);
+    expect(view.getByText('watched once')).toBeTruthy();
+    expect(view.getByText('5 nov 2026')).toBeTruthy();
+  });
+});

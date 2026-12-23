@@ -7,6 +7,9 @@ import { useItem } from '../hooks/useItem';
 import { useSeriesEpisodes } from '../hooks/useSeriesEpisodes';
 import { useSimilarItems } from '../hooks/useSimilarItems';
 import { useContinueWatching } from '../hooks/useContinueWatching';
+import { useViewings } from '../hooks/useViewings';
+import { WatchedDays } from './WatchedDays';
+import { watchedThrough, watchedTimes } from '../lib/viewings';
 import { usePlayTitle } from '../hooks/usePlayTitle';
 import { useCatalogGen } from '../hooks/useCatalogEvents';
 import { AddToListControl, LikedToggle, WatchedToggle } from './TitleActions';
@@ -109,6 +112,9 @@ export function DetailPage({ itemId }: DetailPageProps) {
     }
     return map;
   }, [cwItems]);
+  // How many times it was watched, and when (6.C27): asked once the title is
+  // known to have a page of its own - an episode's id leads to its show's.
+  const viewings = useViewings(data?.type === 'movie' || data?.type === 'series' ? itemId : undefined);
   const likes = useLikes();
   const liked = likes.has(itemId);
 
@@ -426,6 +432,14 @@ export function DetailPage({ itemId }: DetailPageProps) {
               <LikedToggle liked={liked} onToggle={() => void likes.toggle(itemId, !liked)} />
             </div>
 
+            {/* After the title row, before the description (6.C27): a movie's
+                viewings, or a show's full run-throughs. */}
+            <WatchedDays
+              watched={viewings}
+              words={isSeries ? watchedThrough : watchedTimes}
+              className="-mt-2 mb-6 max-w-3xl text-sm"
+            />
+
             {data.description ? (
               <p className="text-chino-text leading-relaxed max-w-3xl whitespace-pre-line">
                 {data.description}
@@ -466,7 +480,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
             // series with nothing in it.
             <CouldntLoad title={couldntLoad('the episodes')} error={seasonsError} onRetry={retryEpisodes} quiet />
           ) : (
-            <EpisodesList seasons={seasons} focusEpisodeId={focusEpisodeId} progressById={episodeProgress} />
+            <EpisodesList seasons={seasons} focusEpisodeId={focusEpisodeId} progressById={episodeProgress} viewingsById={viewings?.episodes} />
           )
         ) : null}
 
