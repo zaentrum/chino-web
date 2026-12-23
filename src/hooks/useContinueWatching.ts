@@ -3,6 +3,7 @@ import { useAuth } from 'react-oidc-context';
 import type { KatalogItem } from './useItems';
 import { useStreamToken } from './useStreamToken';
 import { useCatalogGen } from './useCatalogEvents';
+import { useMarks } from './useWatchedToggle';
 import { dismissProgress } from '../lib/continueWatching';
 
 export interface ContinueWatchingEntry extends KatalogItem {
@@ -55,6 +56,7 @@ export function useContinueWatching(opts?: { enabled?: boolean }): UseContinueWa
   const auth = useAuth();
   const streamToken = useStreamToken();
   const gen = useCatalogGen(); // live refresh
+  const marks = useMarks(); // a mark takes rows off, and a show's many
   const [items, setItems] = useState<ContinueWatchingEntry[] | null>(null);
 
   useEffect(() => {
@@ -70,7 +72,10 @@ export function useContinueWatching(opts?: { enabled?: boolean }): UseContinueWa
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${auth.user?.access_token ?? ''}` },
     })
-      .then((r) => (r.ok ? r.json() : { items: [] }))
+      .then((r) => {
+        if (!r.ok) throw new Error(`continue watching ${r.status}`);
+        return r.json();
+      })
       .then((j) => {
         const enc = streamToken ? encodeURIComponent(streamToken) : '';
         const list = (j.items ?? []) as ContinueWatchingEntry[];
@@ -84,9 +89,13 @@ export function useContinueWatching(opts?: { enabled?: boolean }): UseContinueWa
           })),
         );
       })
-      .catch(() => setItems([]));
+      .catch(() => {
+        // A read that failed, or that a newer one took over, says nothing:
+        // the rows stay. Empty only where nothing was read yet.
+        if (!ctrl.signal.aborted) setItems((prev) => prev ?? []);
+      });
     return () => ctrl.abort();
-  }, [enabled, auth.isAuthenticated, auth.isLoading, streamToken, gen]);
+  }, [enabled, auth.isAuthenticated, auth.isLoading, streamToken, gen, marks]);
 
   const dismiss = useCallback(
     (id: string) => {

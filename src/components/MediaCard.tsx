@@ -96,9 +96,20 @@ export function MediaCard({ id, title, image, year, rating, type, episode, progr
   const onToggleWatched = () => {
     if (!id) return;
     const next = !watched;
-    setWatchedOverride(next);
+    const flip = () => {
+      setWatchedOverride(next);
+      if (next && dropWhenWatched) setDismissed(true);
+    };
+    // A show's card (not an episode's) waits for the answer: a mark that
+    // didn't go must not look marked (6.C28).
+    if (type === 'series' && !episode) {
+      void toggleWatched(id, next, null, true).then((outcome) => {
+        if (outcome === 'marked') flip();
+      });
+      return;
+    }
+    flip();
     void toggleWatched(id, next);
-    if (next && dropWhenWatched) setDismissed(true);
   };
 
   // Close the menu when the user clicks anywhere outside it, or presses
