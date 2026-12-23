@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
 import type { KatalogItem } from './useItems';
 import { useCatalogGen } from './useCatalogEvents';
+import { useMarks } from './useWatchedToggle';
 import { useStreamToken } from './useStreamToken';
 import { HttpError } from '../lib/loadFailure';
 
@@ -32,6 +33,8 @@ export function useSeriesEpisodes(seriesId: string | undefined) {
   // restore, so the per-episode watched checks don't stay stale next
   // to the freshly-refetched continue-watching row state.
   const gen = useCatalogGen();
+  // And after a mark: a show's marks or unmarks its episodes (6.C28).
+  const marks = useMarks();
   // Episode artwork carries the stream token, like every other image: it
   // lives 6 h and survives a silent renewal, so a renewal neither refetches
   // the list nor re-downloads every thumbnail, and the bearer stays out of
@@ -45,11 +48,13 @@ export function useSeriesEpisodes(seriesId: string | undefined) {
   // episodes shown as they were.
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
+  // The series whose episodes are here: reading them again is not loading.
+  const read = useRef<string>();
 
   useEffect(() => {
     if (!seriesId || auth.isLoading || !auth.isAuthenticated) return;
     const ctrl = new AbortController();
-    setLoading(true);
+    if (read.current !== seriesId) setLoading(true);
     fetch(`/api/v1/series/${seriesId}/episodes`, {
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${auth.user?.access_token ?? ''}` },
@@ -59,6 +64,7 @@ export function useSeriesEpisodes(seriesId: string | undefined) {
         return r.json() as Promise<{ seasons?: Season[] }>;
       })
       .then((j) => {
+        read.current = seriesId;
         setRaw(j.seasons ?? []);
         setError(null);
       })
@@ -73,7 +79,7 @@ export function useSeriesEpisodes(seriesId: string | undefined) {
     // The bearer is read when the effect runs, not tracked: a silent
     // renewal must not refetch the episodes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seriesId, auth.isAuthenticated, auth.isLoading, gen, attempt]);
+  }, [seriesId, auth.isAuthenticated, auth.isLoading, gen, marks, attempt]);
 
   const retry = () => {
     setLoading(true);

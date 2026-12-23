@@ -420,13 +420,15 @@ export function DetailPage({ itemId }: DetailPageProps) {
               <WatchedToggle
                 watched={watched}
                 onMark={async (day) => {
-                  const outcome = await toggleWatched(itemId, true, day);
+                  const outcome = await toggleWatched(itemId, true, day, isSeries);
                   setWatchedOverride(markedAfter(watched, outcome));
                   return outcome;
                 }}
                 onUnmark={() => {
                   setWatchedOverride(false);
-                  void toggleWatched(itemId, false);
+                  void toggleWatched(itemId, false, null, isSeries).then((outcome) => {
+                    if (outcome === 'failed') setWatchedOverride(true);
+                  });
                 }}
               />
               <LikedToggle liked={liked} onToggle={() => void likes.toggle(itemId, !liked)} />
