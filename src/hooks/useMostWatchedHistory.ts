@@ -36,6 +36,8 @@ export function useMostWatchedHistory(period: HistoryPeriod, kind: HistoryKind) 
   const [attempt, setAttempt] = useState(0);
   const offset = offsetFor(cursor, key);
   const view = pagingFor(state, key);
+  // Another period or choice starts at the top, also one paged before.
+  if (cursor.key !== key) setCursor({ key, offset: 0 });
 
   useEffect(() => {
     if (auth.isLoading || !auth.isAuthenticated) return;

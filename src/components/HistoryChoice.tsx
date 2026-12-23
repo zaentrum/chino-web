@@ -8,7 +8,7 @@ export function HistoryChoice<T extends string>({
   value,
   onChange,
 }: {
-  label?: string;
+  label: string;
   options: readonly { value: T; label: string }[];
   value: T;
   onChange: (v: T) => void;

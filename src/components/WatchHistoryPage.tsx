@@ -145,9 +145,9 @@ function WatchHistoryBody() {
     <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 text-chino-text">
       <h1 className="hidden md:block text-2xl font-semibold mb-4">{HISTORY_WORDS.title}</h1>
       <div className="flex flex-col gap-3 mb-6">
-        {offered ? <HistoryChoice options={HISTORY_VIEWS} value={view} onChange={setView} /> : null}
+        {offered ? <HistoryChoice label={HISTORY_WORDS.title} options={HISTORY_VIEWS} value={view} onChange={setView} /> : null}
         <HistoryChoice label={HISTORY_WORDS.title} options={HISTORY_KINDS} value={kind} onChange={setKind} />
-        {view === 'most' ? <HistoryChoice options={HISTORY_PERIODS} value={period} onChange={setPeriod} /> : null}
+        {view === 'most' ? <HistoryChoice label={HISTORY_WORDS.title} options={HISTORY_PERIODS} value={period} onChange={setPeriod} /> : null}
       </div>
       {view === 'most' ? (
         <MostWatchedHistory kind={kind} period={period} />

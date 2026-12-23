@@ -119,6 +119,25 @@ test('16.C32: the list loads in pages, and a page that failed keeps what is ther
   expect(rows()).toHaveLength(61);
 });
 
+test('16.C32: switching away from a paged list and back starts it at the top again', async () => {
+  const all = Array.from({ length: 61 }, (_, i) => movie(i));
+  const asked = await view(ON, (q) => {
+    const offset = Number(q.get('offset'));
+    return { body: { count: all.length, items: all.slice(offset, offset + Number(q.get('limit'))) } };
+  });
+  await press('most watched');
+  for (const [away, back] of [['this year', 'all time'], ['movies', 'all'], ['shows', 'all']]) {
+    await act(async () => atEnd([{ isIntersecting: true }]));
+    await pass();
+    expect(rows()).toHaveLength(61);
+    await press(away);
+    await press(back);
+    expect(last(asked).get('offset')).toBe('0');
+    expect(rows()).toHaveLength(60);
+    expect(rows()[0]).toContain('Paper Lantern 0');
+  }
+});
+
 test('16.C32: a server without features.history_most_watched is offered no such view', async () => {
   await view({ most_watched: true }, () => ({ status: 501 }));
   expect(screen.queryByRole('button', { name: 'most watched' })).toBeNull();
