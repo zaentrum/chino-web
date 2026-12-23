@@ -42,6 +42,9 @@ export interface RuntimeConfig {
     /** The server orders movies and shows by how often they were watched
      *  and says each title's number (docs/chino, movies and shows 5.C23). */
     mostWatched: boolean;
+    /** The server ranks the watch history's most watched
+     *  (`/me/viewings/most-watched`, docs/chino, settings 16.C32). */
+    historyMostWatched: boolean;
   };
 }
 
@@ -51,7 +54,7 @@ export interface RuntimeConfig {
  * gets the feature hidden rather than offered and then failing.
  */
 export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
-  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown; most_watched?: unknown } } | null)
+  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown; most_watched?: unknown; history_most_watched?: unknown } } | null)
     ?.features;
   return {
     feedback: features?.feedback === true,
@@ -59,6 +62,7 @@ export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
     homeRows: features?.home_rows === true,
     extensions: features?.extensions === true,
     mostWatched: features?.most_watched === true,
+    historyMostWatched: features?.history_most_watched === true,
   };
 }
 
@@ -98,6 +102,12 @@ export function extensionsOffered(): boolean {
  *  here (lib/mostWatched.ts). */
 export function mostWatchedOffered(): boolean {
   return RUNTIME?.features.mostWatched === true;
+}
+
+/** Whether this server ranks the watch history, so its page may offer most
+ *  watched (lib/historyMostWatched.ts). */
+export function historyMostWatchedOffered(): boolean {
+  return RUNTIME?.features.historyMostWatched === true;
 }
 
 /**

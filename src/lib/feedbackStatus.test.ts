@@ -17,16 +17,16 @@ import { readFileSync } from 'node:fs';
 import { tabAccount } from './tabAccount.ts';
 
 test('feedback is offered only when the server says true', () => {
-  assert.deepEqual(featuresFrom({ features: { feedback: true } }), { feedback: true, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false });
-  assert.deepEqual(featuresFrom({ features: { feedback: false } }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false });
+  assert.deepEqual(featuresFrom({ features: { feedback: true } }), { feedback: true, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false });
+  assert.deepEqual(featuresFrom({ features: { feedback: false } }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false });
 });
 
 test('a server that predates the flag, or sends anything else, gets it hidden', () => {
-  assert.deepEqual(featuresFrom({}), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false });
-  assert.deepEqual(featuresFrom({ features: {} }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false });
-  assert.deepEqual(featuresFrom({ features: { feedback: 'true' } }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false });
-  assert.deepEqual(featuresFrom({ features: null }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false });
-  assert.deepEqual(featuresFrom(null), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false });
+  assert.deepEqual(featuresFrom({}), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false });
+  assert.deepEqual(featuresFrom({ features: {} }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false });
+  assert.deepEqual(featuresFrom({ features: { feedback: 'true' } }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false });
+  assert.deepEqual(featuresFrom({ features: null }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false });
+  assert.deepEqual(featuresFrom(null), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false });
 });
 
 test('a 503 from the feedback endpoint means reporting is off', () => {

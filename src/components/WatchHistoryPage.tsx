@@ -10,6 +10,9 @@ import { ScreenBar } from './chino/ScreenBar';
 import { ChinoApp } from './chino/ChinoApp';
 import { CouldntLoad } from './CouldntLoad';
 import { FadeImage } from './FadeImage';
+import { HistoryChoice } from './HistoryChoice';
+import { HistorySkeleton } from './HistorySkeleton';
+import { MostWatchedHistory } from './MostWatchedHistory';
 import { leavePage, markEntry } from './leavePage';
 import { useWatchHistoryByMonth, type WatchHistoryEntry } from '../hooks/useWatchHistory';
 import {
@@ -33,9 +36,10 @@ import {
   type StoredExpansion,
 } from '../lib/historyMonths';
 import { dayOf } from '../lib/markDay';
+import { HISTORY_PERIODS, HISTORY_VIEWS, type HistoryPeriod, type HistoryView } from '../lib/historyMostWatched';
+import { historyMostWatchedOffered } from '../lib/runtimeConfig';
 import { toApp } from '../lib/basepath';
 import { episodeCode } from '../lib/episodeFiles';
-import { LOADING_NAME } from '../lib/playerStatus';
 import { SCREEN_BAR } from '../lib/phoneFrame';
 import { ACTION_FOCUS } from '../lib/titleActions';
 
@@ -73,6 +77,11 @@ export function WatchHistoryRoute() {
 function WatchHistoryBody() {
   const auth = useAuth();
   const [kind, setKind] = useState<HistoryKind>('all');
+  // By date or most watched (16.C32), by date when the page opens; the period
+  // of most watched, all time at first.
+  const offered = historyMostWatchedOffered();
+  const [view, setView] = useState<HistoryView>('date');
+  const [period, setPeriod] = useState<HistoryPeriod>('all_time');
   // The month now, in the viewer's zone: what the page opens on.
   const [current] = useState(() => currentMonth(new Date(), viewerZone()));
   // What the person expanded or collapsed, with the months it was for: a new
@@ -135,8 +144,14 @@ function WatchHistoryBody() {
   return (
     <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 text-chino-text">
       <h1 className="hidden md:block text-2xl font-semibold mb-4">{HISTORY_WORDS.title}</h1>
-      <HistoryChoice value={kind} onChange={setKind} />
-      {allMonths === null && history.error ? (
+      <div className="flex flex-col gap-3 mb-6">
+        {offered ? <HistoryChoice options={HISTORY_VIEWS} value={view} onChange={setView} /> : null}
+        <HistoryChoice label={HISTORY_WORDS.title} options={HISTORY_KINDS} value={kind} onChange={setKind} />
+        {view === 'most' ? <HistoryChoice options={HISTORY_PERIODS} value={period} onChange={setPeriod} /> : null}
+      </div>
+      {view === 'most' ? (
+        <MostWatchedHistory kind={kind} period={period} />
+      ) : allMonths === null && history.error ? (
         <CouldntLoad title={HISTORY_WORDS.failed} error={history.error} onRetry={history.retry} />
       ) : allMonths === null || expansion === null ? (
         <HistorySkeleton />
@@ -222,25 +237,6 @@ function WatchHistoryBody() {
           );
         })
       )}
-    </div>
-  );
-}
-
-/** Grey rows in the shape of the history (16.8) while it loads. */
-function HistorySkeleton({ rows = 3 }: { rows?: number }) {
-  return (
-    <div role="status" className="bg-chino-surface border border-chino-border-2 divide-y divide-chino-border-2">
-      <span className="sr-only">{LOADING_NAME}</span>
-      {Array.from({ length: Math.max(1, rows) }, (_, i) => (
-        <div key={i} className="flex items-center gap-3 px-3 py-2 animate-pulse" aria-hidden>
-          <div className="shrink-0 w-11 h-11 bg-chino-surface-2" />
-          <div className="h-14 aspect-[2/3] bg-chino-surface-2 shrink-0" />
-          <div className="flex-1 space-y-2">
-            <div className="h-3 w-1/2 bg-chino-surface-2" />
-            <div className="h-3 w-1/4 bg-chino-surface-2" />
-          </div>
-        </div>
-      ))}
     </div>
   );
 }
@@ -406,29 +402,6 @@ function HistoryRow({ entry, seriesTitle, onChanged }: { entry: WatchHistoryEntr
         <p className="m-0 text-[0.9375rem] text-chino-text">{VIEWING_WORDS.hint}</p>
       </Dialog>
     ) : null}
-    </div>
-  );
-}
-
-/** The choice above the history: all, movies, shows. */
-function HistoryChoice({ value, onChange }: { value: HistoryKind; onChange: (k: HistoryKind) => void }) {
-  return (
-    <div role="group" aria-label={HISTORY_WORDS.title} className="flex items-center gap-2 mb-6">
-      {HISTORY_KINDS.map((k) => (
-        <button
-          key={k.value}
-          type="button"
-          aria-pressed={value === k.value}
-          onClick={() => onChange(k.value)}
-          className={`shrink-0 px-3 py-1 text-xs font-mono border transition-colors ${ACTION_FOCUS} ${
-            value === k.value
-              ? 'bg-chino-accent border-chino-accent text-chino-bg'
-              : 'bg-chino-surface border-chino-border text-chino-text hover:bg-chino-surface-2'
-          }`}
-        >
-          {k.label}
-        </button>
-      ))}
     </div>
   );
 }
