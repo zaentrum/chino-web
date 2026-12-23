@@ -39,6 +39,9 @@ export interface RuntimeConfig {
      *  portal-api's /api/portal/contributions/chino (docs/chino, addons in
      *  the apps 19.4.1): without it the app asks nothing of them. */
     extensions: boolean;
+    /** The server orders movies and shows by how often they were watched
+     *  and says each title's number (docs/chino, movies and shows 5.C23). */
+    mostWatched: boolean;
   };
 }
 
@@ -48,13 +51,14 @@ export interface RuntimeConfig {
  * gets the feature hidden rather than offered and then failing.
  */
 export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
-  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown } } | null)
+  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown; most_watched?: unknown } } | null)
     ?.features;
   return {
     feedback: features?.feedback === true,
     watchlistKinds: features?.watchlist_kinds === true,
     homeRows: features?.home_rows === true,
     extensions: features?.extensions === true,
+    mostWatched: features?.most_watched === true,
   };
 }
 
@@ -88,6 +92,12 @@ export function homeRowsOffered(): boolean {
  *  may ask for it (lib/contributions.ts). */
 export function extensionsOffered(): boolean {
   return RUNTIME?.features.extensions === true;
+}
+
+/** Whether this server has the sorts most watched by me and most watched
+ *  here (lib/mostWatched.ts). */
+export function mostWatchedOffered(): boolean {
+  return RUNTIME?.features.mostWatched === true;
 }
 
 /**

@@ -41,7 +41,8 @@ interface MediaCardProps {
   dropWhenWatched?: boolean;
   // A line under the year/rating naming someone's credit on the title —
   // the person page's filmography sets it ("Director · Writer"). Cards
-  // without it look as they always have.
+  // without it look as they always have. Movies and shows say the number a
+  // most watched order ranks by in the same line (5.C23).
   credit?: string;
   // A still, 16:9, in place of the poster: home's continue watching and
   // next up (docs/chino, home 4.6.2). The pictures it tries in order, one

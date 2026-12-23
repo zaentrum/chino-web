@@ -14,6 +14,7 @@ import {
   type PagingState,
 } from '../lib/paging';
 import { HttpError } from '../lib/loadFailure';
+import type { MostWatchedSort } from '../lib/mostWatched';
 
 export interface KatalogItem {
   id: string;
@@ -39,6 +40,9 @@ export interface KatalogItem {
   // watched (entered credits OR crossed 95% of duration). The presence
   // of this field is what MediaCard reads to render the "Watched" pill.
   watched_at?: string | null;
+  // How often it was watched, only in a list sorted by it (5.C23): a movie's
+  // viewings, a show's per episode, by this account or by all of them.
+  times_watched?: number;
   // Zap warm-pool transport fields — chino-stream's /api/play/zap-feed
   // attaches a server-picked seekSec to each entry so the client
   // doesn't need to roll its own midpoint. ZapCard short-circuits its
@@ -67,7 +71,7 @@ export interface BrowseFilter {
   yearMin?: number;
   yearMax?: number;
   ratingMin?: number;
-  sort?: 'rating' | 'year' | 'title' | 'newest';
+  sort?: 'rating' | 'year' | 'title' | 'newest' | MostWatchedSort;
   // Home-only: when true, append `&unwatched=true` so chino-api hides
   // titles the user has finished and backfills from later pages to keep
   // a Home rail at `limit` fresh items. Left unset (and so omitted) by

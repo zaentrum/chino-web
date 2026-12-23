@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
+import { MOST_WATCHED_SORTS, type MostWatchedSort } from '../lib/mostWatched';
+import { mostWatchedOffered } from '../lib/runtimeConfig';
 
 export interface BrowseQuery {
   genre?: string;
   yearMin?: number;
   yearMax?: number;
   ratingMin?: number;
-  sort?: 'rating' | 'year' | 'title' | 'newest';
+  sort?: 'rating' | 'year' | 'title' | 'newest' | MostWatchedSort;
 }
 
 interface BrowseFiltersProps {
@@ -124,7 +126,7 @@ export function BrowseFilters({ value, onChange }: BrowseFiltersProps) {
           );
         })}
         <span className="text-chino-muted text-sm ml-4 mr-1 w-16">Sort</span>
-        {SORTS.map((s) => {
+        {[...SORTS, ...(mostWatchedOffered() ? MOST_WATCHED_SORTS : [])].map((s) => {
           // Default (undefined sort) and explicit 'title' both render the
           // catalogue's natural alphabetical order (katalog-api falls
           // through to ORDER BY sorttitle ASC when sort is empty), so the
