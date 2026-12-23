@@ -146,6 +146,23 @@ describe('6.C28: a show’s mark', () => {
     expect(view.queryByText(/S01E01 · /)).not.toBeNull();
   });
 
+  it('6.C28: a Continue Watching read that fails after a mark leaves the rows', async () => {
+    const { view } = await homeCard();
+    const inner = globalThis.fetch;
+    let failed = 0;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url !== '/api/v1/me/continue-watching') return inner(url, init);
+      failed += 1;
+      if (failed > 1) throw new TypeError('lost');
+      return { ok: false, status: 503, json: async () => ({}) };
+    });
+    await changed();
+    expect(view.queryByText(/S01E01 · /)).not.toBeNull();
+    await changed();
+    expect(failed).toBe(2);
+    expect(view.queryByText(/S01E01 · /)).not.toBeNull();
+  });
+
   it('6.C28: reading the episodes again after a mark leaves Play naming the episode', async () => {
     const { view, own } = await titlePage();
     const reads = hold((_, url) => url === '/api/v1/series/s1/episodes');
