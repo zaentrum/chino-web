@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { Season } from '../hooks/useSeriesEpisodes';
-import { useWatchedToggle } from '../hooks/useWatchedToggle';
+import { useShownMark, useWatchedToggle } from '../hooks/useWatchedToggle';
 import { toApp } from '../lib/basepath';
-import { markedAfter } from '../lib/markDay';
 import { entryIds, episodeCode, fileEntries, type FileEntry } from '../lib/episodeFiles';
 import { ACTION_GAP } from '../lib/titleActions';
 import { FadeImage } from './FadeImage';
@@ -203,19 +202,13 @@ function EpisodeRow({
   // reflects the user's click at once. A fresh read of the episodes (after
   // any mark, the show's too: 6.C28) says it again, and the flip is dropped.
   const toggleWatched = useWatchedToggle();
-  const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
+  const { shown, press } = useShownMark(ep.id, ep);
   // The list picker open lifts the actions line over the rows below it.
   const [pickerOpen, setPickerOpen] = useState(false);
-  // Not while the row's unmark is on its way: a read asked before it would
-  // put the check back.
-  const unmarking = useRef(0);
-  useEffect(() => {
-    if (!unmarking.current) setWatchedOverride(null);
-  }, [ep]);
   useEffect(() => {
     setPickerOpen(false);
   }, [ep.id]);
-  const watched = watchedOverride ?? !!watchedAt;
+  const watched = shown ?? !!watchedAt;
 
   // Resume state (from the continue-watching feed via progressById).
   // duration_sec can be 0 on rows that never recorded one — fall back
@@ -366,18 +359,8 @@ function EpisodeRow({
         >
           <WatchedToggle
             watched={watched}
-            onMark={async (day) => {
-              const outcome = await toggleWatched(ep.id, true, day);
-              setWatchedOverride(markedAfter(watched, outcome));
-              return outcome;
-            }}
-            onUnmark={() => {
-              setWatchedOverride(false);
-              unmarking.current += 1;
-              void toggleWatched(ep.id, false).finally(() => {
-                unmarking.current -= 1;
-              });
-            }}
+            onMark={(day) => press(true, false, () => toggleWatched(ep.id, true, day))}
+            onUnmark={() => void press(false, true, () => toggleWatched(ep.id, false))}
           />
           <AddToListControl key={ep.id} itemId={ep.id} alignX="left" onPickerOpenChange={setPickerOpen} />
         </div>
