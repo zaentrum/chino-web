@@ -206,8 +206,11 @@ function EpisodeRow({
   const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
   // The list picker open lifts the actions line over the rows below it.
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Not while the row's unmark is on its way: a read asked before it would
+  // put the check back.
+  const unmarking = useRef(0);
   useEffect(() => {
-    setWatchedOverride(null);
+    if (!unmarking.current) setWatchedOverride(null);
   }, [ep]);
   useEffect(() => {
     setPickerOpen(false);
@@ -370,7 +373,10 @@ function EpisodeRow({
             }}
             onUnmark={() => {
               setWatchedOverride(false);
-              void toggleWatched(ep.id, false);
+              unmarking.current += 1;
+              void toggleWatched(ep.id, false).finally(() => {
+                unmarking.current -= 1;
+              });
             }}
           />
           <AddToListControl key={ep.id} itemId={ep.id} alignX="left" onPickerOpenChange={setPickerOpen} />

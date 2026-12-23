@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
 import type { KatalogItem } from './useItems';
 import { useCatalogGen } from './useCatalogEvents';
@@ -48,11 +48,13 @@ export function useSeriesEpisodes(seriesId: string | undefined) {
   // episodes shown as they were.
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
+  // The series whose episodes are here: reading them again is not loading.
+  const read = useRef<string>();
 
   useEffect(() => {
     if (!seriesId || auth.isLoading || !auth.isAuthenticated) return;
     const ctrl = new AbortController();
-    setLoading(true);
+    if (read.current !== seriesId) setLoading(true);
     fetch(`/api/v1/series/${seriesId}/episodes`, {
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${auth.user?.access_token ?? ''}` },
@@ -62,6 +64,7 @@ export function useSeriesEpisodes(seriesId: string | undefined) {
         return r.json() as Promise<{ seasons?: Season[] }>;
       })
       .then((j) => {
+        read.current = seriesId;
         setRaw(j.seasons ?? []);
         setError(null);
       })

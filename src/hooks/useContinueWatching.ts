@@ -86,7 +86,10 @@ export function useContinueWatching(opts?: { enabled?: boolean }): UseContinueWa
           })),
         );
       })
-      .catch(() => setItems([]));
+      .catch(() => {
+        // A read a newer one took over says nothing: the rows stay.
+        if (!ctrl.signal.aborted) setItems([]);
+      });
     return () => ctrl.abort();
   }, [enabled, auth.isAuthenticated, auth.isLoading, streamToken, gen, marks]);
 

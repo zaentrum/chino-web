@@ -115,6 +115,63 @@ describe('6.C28: a show’s mark', () => {
     expect(own('watched')).toBeDefined();
   });
 
+  /** Holds the answers to `match` until released, as the server's `answer`
+   *  was when asked; an aborted request rejects, as fetch's does. */
+  function hold(match: (method: string, url: string) => boolean) {
+    const inner = globalThis.fetch;
+    const held: (() => void)[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const answer = inner(url, init);
+      if (!match(init?.method ?? 'GET', url)) return answer;
+      const got = await answer;
+      await new Promise<void>((release, reject) => {
+        held.push(release);
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+      return got;
+    });
+    return { held, release: async () => { held.splice(0).forEach((r) => r()); await pass(100); } };
+  }
+  const changed = async () => {
+    window.dispatchEvent(new CustomEvent('chino:flag-changed', { detail: { kind: 'watched' } }));
+    await pass(100);
+  };
+
+  it('6.C28: a Continue Watching read that a newer one takes over leaves the rows', async () => {
+    const { view } = await homeCard();
+    const reads = hold((_, url) => url === '/api/v1/me/continue-watching');
+    await changed();
+    await changed();
+    expect(reads.held).toHaveLength(2);
+    expect(view.queryByText(/S01E01 · /)).not.toBeNull();
+  });
+
+  it('6.C28: reading the episodes again after a mark leaves Play naming the episode', async () => {
+    const { view, own } = await titlePage();
+    const reads = hold((_, url) => url === '/api/v1/series/s1/episodes');
+    fireEvent.click(own('mark as watched')!);
+    await confirmDay();
+    expect(reads.held).toHaveLength(1);
+    expect(view.queryByRole('button', { name: 'play' })).toBeNull();
+    expect(view.queryByRole('button', { name: /S01E01$/ })).not.toBeNull();
+  });
+
+  it('6.C28: a row marked and at once unmarked does not flash its check back', async () => {
+    const { row } = await titlePage();
+    const reads = hold((_, url) => url === '/api/v1/series/s1/episodes');
+    fireEvent.click(button(row(), 'mark as watched')!);
+    await confirmDay();
+    const unmark = hold((method) => method === 'DELETE');
+    fireEvent.click(button(row(), 'watched')!);
+    await pass(100);
+    // The read the mark asked for answers while the unmark is on its way.
+    await reads.release();
+    expect(button(row(), 'mark as watched')).not.toBeNull();
+    await unmark.release();
+    await reads.release();
+    expect(button(row(), 'mark as watched')).not.toBeNull();
+  });
+
   async function homeCard() {
     server();
     const view = render(<HomeSection />);
