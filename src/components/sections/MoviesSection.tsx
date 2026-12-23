@@ -7,11 +7,14 @@ import { couldntLoad } from '../../lib/loadFailure';
 import { endOfList } from '../../lib/paging';
 import { BROWSE_GRID, BROWSE_HEADING, BROWSE_HEADINGS } from '../../lib/chromeWords';
 import { usePagedItems } from '../../hooks/useItems';
+import { offeredFilter, timesLine } from '../../lib/mostWatched';
+import { mostWatchedOffered } from '../../lib/runtimeConfig';
 
 const PAGE_SIZE = 48;
 
 export function MoviesSection() {
-  const [filter, setFilter] = useState<BrowseQuery>({});
+  const [kept, setFilter] = useState<BrowseQuery>({});
+  const filter = offeredFilter(kept, mostWatchedOffered());
   const { items, loading, error, hasMore, loadMore, retry } = usePagedItems('movie', PAGE_SIZE, filter);
 
   // IntersectionObserver-driven infinite scroll. The sentinel sits at
@@ -59,6 +62,7 @@ export function MoviesSection() {
                 rating={it.rating ? it.rating.toFixed(1) : undefined}
                 type="movie"
                 watchedAt={it.watched_at}
+                times={timesLine(filter.sort, 'movie', it.times_watched)}
               />
             ))}
           </div>

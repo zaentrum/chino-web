@@ -60,7 +60,7 @@ const CONFIG = {
   oidcIssuer: ISSUER,
   oidcAudience: '',
   oidcClientId: { web: 'chino' },
-  features: { feedback: false, watchlistKinds: false, homeRows: false, extensions: false },
+  features: { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false },
 };
 
 /** What the service answers next; 'silence' not until `answerLate`. */
