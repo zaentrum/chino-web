@@ -3,7 +3,7 @@ import { Check, MoreVertical, Play, X } from 'lucide-react';
 import { FadeImage } from './FadeImage';
 import { stillAfter, type StillPicture } from '../lib/homeStills';
 import { useWatchlist } from '../hooks/useUserFlags';
-import { useWatchedToggle } from '../hooks/useWatchedToggle';
+import { useShownMark, useWatchedToggle } from '../hooks/useWatchedToggle';
 import { usePlayTitle } from '../hooks/usePlayTitle';
 import { toApp } from '../lib/basepath';
 import { episodeCode } from '../lib/episodeFiles';
@@ -85,31 +85,22 @@ export function MediaCard({ id, title, image, year, rating, type, episode, progr
   // POST/DELETE to /me/items/{id}/watched and the chino:flag-changed
   // broadcast are not re-implemented here.
   const toggleWatched = useWatchedToggle();
-  const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
-  const watched = watchedOverride ?? !!watchedAt;
+  const { shown, press } = useShownMark(id ?? '');
+  const watched = shown ?? !!watchedAt;
   // On rails that hide watched titles (`dropWhenWatched`), a card the
   // user just marked watched is collapsed out of view immediately — the
-  // optimistic equivalent of the CW-remove. The chino:flag-changed
-  // broadcast lets the rail reconcile on its next refetch.
-  const [dismissed, setDismissed] = useState(false);
+  // optimistic equivalent of the CW-remove, and back if the mark is refused.
+  // The chino:flag-changed broadcast lets the rail reconcile on its next
+  // refetch.
+  const dismissed = !!dropWhenWatched && shown === true;
 
   const onToggleWatched = () => {
     if (!id) return;
     const next = !watched;
-    const flip = () => {
-      setWatchedOverride(next);
-      if (next && dropWhenWatched) setDismissed(true);
-    };
     // A show's card (not an episode's) waits for the answer: a mark that
     // didn't go must not look marked (6.C28).
-    if (type === 'series' && !episode) {
-      void toggleWatched(id, next, null, true).then((outcome) => {
-        if (outcome === 'marked') flip();
-      });
-      return;
-    }
-    flip();
-    void toggleWatched(id, next);
+    const atOnce = !(type === 'series' && !episode);
+    void press(next, atOnce, () => toggleWatched(id, next));
   };
 
   // Close the menu when the user clicks anywhere outside it, or presses

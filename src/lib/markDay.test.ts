@@ -3,7 +3,7 @@
 // Marking as watched asks for a day (docs/chino, 16.C30).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MARK_AGAIN_NAME, MARK_DAY_WORDS, askClosed, dayOf, isFuture, markAgainShown, markRequest, markedAfter, postMark, validDay, watchedPress } from './markDay.ts';
+import { MARK_AGAIN_NAME, MARK_DAY_WORDS, askClosed, dayOf, isFuture, markAgainShown, markRequest, postMark, validDay, watchedPress } from './markDay.ts';
 
 type Sent = { url: string; init: { method: string; headers: Record<string, string>; body?: string } };
 
@@ -34,14 +34,14 @@ test('16C30: a chosen day is sent as watched_on with the viewer\'s zone', async 
   assert.equal(s.sent[0].init.headers.Authorization, 'Bearer t');
 });
 
-test('16C30: a day the server refuses as later than today is reported, any other answer is not', async () => {
+test('16C30: a day the server refuses as later than today is reported as that, any other refusal as failed', async () => {
   assert.equal(await postMark(server(400, { error: 'watched_on_in_future' }).send, 't', 'a', '2999-01-01', 'UTC'), 'future');
-  assert.equal(await postMark(server(400, { error: 'watched_on_invalid' }).send, 't', 'a', 'x', 'UTC'), 'marked');
+  assert.equal(await postMark(server(400, { error: 'watched_on_invalid' }).send, 't', 'a', 'x', 'UTC'), 'failed');
   assert.equal(await postMark(server(204, null).send, 't', 'a', '2026-01-01', 'UTC'), 'marked');
   const down = async () => {
     throw new Error('offline');
   };
-  assert.equal(await postMark(down, 't', 'a', '2026-01-01', 'UTC'), 'marked');
+  assert.equal(await postMark(down, 't', 'a', '2026-01-01', 'UTC'), 'failed');
 });
 
 test('16C30: the latest pickable day is today in the viewer\'s zone, not UTC', () => {
@@ -82,10 +82,6 @@ test('16C30: mark again sends the same call as a mark, and the mark stays on', a
   await postMark(first.send, 't', 'a', '2026-12-01', 'UTC');
   await postMark(again.send, 't', 'a', '2026-12-01', 'UTC');
   assert.deepEqual(again.sent, first.sent);
-  assert.equal(markedAfter(true, 'marked'), true);
-  assert.equal(markedAfter(true, 'future'), true);
-  assert.equal(markedAfter(false, 'marked'), true);
-  assert.equal(markedAfter(false, 'future'), false);
 });
 
 test('16C30: cancelling mark again sends nothing and leaves the mark as it was', () => {

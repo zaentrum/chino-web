@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { ArrowLeft, Clapperboard, House, Loader2, Play, Star, Youtube } from 'lucide-react';
 import { useLikes } from '../hooks/useUserFlags';
-import { useWatchedToggle } from '../hooks/useWatchedToggle';
+import { useShownMark, useWatchedToggle } from '../hooks/useWatchedToggle';
 import { useItem } from '../hooks/useItem';
 import { useSeriesEpisodes } from '../hooks/useSeriesEpisodes';
 import { useSimilarItems } from '../hooks/useSimilarItems';
@@ -18,7 +18,6 @@ import { FadeImage } from './FadeImage';
 import { CastNames, Starring } from './Credits';
 import { MetaItem } from './MetaItem';
 import { toApp } from '../lib/basepath';
-import { markedAfter } from '../lib/markDay';
 import { groupCredits } from '../lib/credits';
 import { languageName } from '../lib/languages';
 import { ratingBadge } from '../lib/ratings';
@@ -133,14 +132,11 @@ export function DetailPage({ itemId }: DetailPageProps) {
 
   // Watched state: seed from the catalogue payload's watched_at stamp,
   // override locally on toggle so the button reflects the user's most
-  // recent click without a refetch. resetting when itemId changes
+  // recent click without a refetch. Starting over when itemId changes
   // matters because <DetailPage> is reused across navigations.
   const toggleWatched = useWatchedToggle();
-  const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
-  useEffect(() => {
-    setWatchedOverride(null);
-  }, [itemId]);
-  const watched = watchedOverride ?? !!data?.watched_at;
+  const { shown, press } = useShownMark(itemId);
+  const watched = shown ?? !!data?.watched_at;
 
   // Resume position. `gen` in the deps refetches it on catalog bumps —
   // most importantly the bfcache Back restore, where the pre-playback
@@ -419,17 +415,8 @@ export function DetailPage({ itemId }: DetailPageProps) {
               <AddToListControl key={itemId} itemId={itemId} />
               <WatchedToggle
                 watched={watched}
-                onMark={async (day) => {
-                  const outcome = await toggleWatched(itemId, true, day, isSeries);
-                  setWatchedOverride(markedAfter(watched, outcome));
-                  return outcome;
-                }}
-                onUnmark={() => {
-                  setWatchedOverride(false);
-                  void toggleWatched(itemId, false, null, isSeries).then((outcome) => {
-                    if (outcome === 'failed') setWatchedOverride(true);
-                  });
-                }}
+                onMark={(day) => press(true, false, () => toggleWatched(itemId, true, day))}
+                onUnmark={() => void press(false, true, () => toggleWatched(itemId, false))}
               />
               <LikedToggle liked={liked} onToggle={() => void likes.toggle(itemId, !liked)} />
             </div>
