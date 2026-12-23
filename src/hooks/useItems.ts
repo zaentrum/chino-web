@@ -199,6 +199,9 @@ export function usePagedItems(
   const fKey = JSON.stringify({ filter: filter ?? {}, q: q ?? '', type, pageSize, gen });
   const [state, setState] = useState<PagingState<KatalogItem>>(() => freshPaging(fKey));
   const [cursor, setCursor] = useState<PageCursor>({ key: fKey, offset: 0 });
+  // A page asked for under another key is forgotten with it: a list come back
+  // to (a search emptied, filters cleared) starts at its first page again.
+  if (cursor.key !== fKey) setCursor({ key: fKey, offset: 0 });
   const offset = offsetFor(cursor, fKey);
   const view = pagingFor(state, fKey);
 
