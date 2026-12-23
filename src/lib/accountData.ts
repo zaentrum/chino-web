@@ -24,8 +24,13 @@
 // (`chino:settings:v1`, this device's preferences, whoever signs in), the
 // fill (`chino:picture:fill`), the install hint dismissed
 // (`chino:ios-install-hint-dismissed`), the server's subtitle languages
-// (`chino:subtitleLanguages`), the tab's sign-in steps (`chino.signInAgain`)
-// and the mark that says the account is deleted (`chino:accountDeleted`).
+// (`chino:subtitleLanguages`), the tab's sign-in steps (`chino.signInAgain`),
+// the mark that says the account is deleted (`chino:accountDeleted`), and of
+// the play sessions (lib/playSession.ts) the installation id
+// (`chino:installationId`), the tab that opened one last
+// (`chino:playingTab`) and that the server keeps them (`chino:playSessions`).
+// A session handed to the next episode's page (sessionStorage
+// `chino:playHandover`) is taken only by the account that opened it.
 // Pure: accountData.test.ts runs it under node --test.
 
 import { STREAM_TOKEN_KEY } from './streamTokenCache.ts';

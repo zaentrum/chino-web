@@ -46,6 +46,9 @@ import { FILL_SCREEN, pictureAreaOf } from '../lib/pictureFit';
 import { fullscreenWay, pressFullscreen, type FullscreenVideo } from '../lib/fullscreen';
 import { usePictureLayers } from '../hooks/usePictureLayers';
 import { renewStreamToken, useStreamToken } from '../hooks/useStreamToken';
+import { usePlaySession } from '../hooks/usePlaySession';
+import { DroppedSource, RESUME_WAIT_MS, askAgain, refusalCode, reportOf, retryAfterMs, withPass, type PlaySession } from '../lib/playSession';
+import { PlayingElsewhere, StreamStopped } from './StreamLimits';
 import { parseTrickplayVTT, findTrickplayCue, type TrickplayCue } from '../lib/trickplay';
 import { fileAutoReport } from '../lib/errorReporter';
 import { isNotFoundStatus } from '../lib/reportPolicy';
@@ -330,6 +333,12 @@ function newQoeState(): QoeState {
   };
 }
 
+// How close to the page going into the background a pause is the browser's.
+const BROWSER_PAUSE_MS = 1_000;
+const inPictureInPicture = (v: HTMLVideoElement) =>
+  document.pictureInPictureElement === v
+  || (v as { webkitPresentationMode?: string }).webkitPresentationMode === 'picture-in-picture';
+
 // How long a title may take to show its first frame before the player
 // gives up and says so.
 const STARTUP_DEADLINE_MS = 20_000;
@@ -423,8 +432,62 @@ type NativeAudioVideo = HTMLVideoElement & {
  * next or next episode either, and nothing in Continue watching; one
  * trailer_play is all it reports. It starts at 0, and closes at its end,
  * on Escape and on Back: back where the viewer came from.
+ *
+ * Either way it is a play session (spec/portal/people.md), opened before
+ * anything is asked for a stream: the player mounts once the session is
+ * open, or once there is none (a server from before them, an opening that
+ * failed), and is gone when the session is stopped.
  */
 export function PlayerPage({ itemId, extra }: PlayerPageProps) {
+  const { state, session } = usePlaySession('play', { itemId, extraId: extra?.ref.id });
+  switch (state.kind) {
+    case 'open':
+    case 'none':
+      if (session) {
+        return <Player itemId={itemId} extra={extra} session={session} sessionPass={state.kind === 'open' ? state.pass : undefined} />;
+      }
+      break;
+    case 'stopped':
+      return <StreamStopped state={state} />;
+    case 'missing':
+      return extra ? <TrailerNotAvailable online={extra.online} /> : <StatusPage title={removedTitle('title')} />;
+    case 'busy':
+      return (
+        <div className="fixed inset-0 bg-black">
+          {session ? (
+            <PlayingElsewhere
+              maxStreams={state.maxStreams}
+              sessions={state.sessions}
+              session={session}
+              onCancel={() => {
+                if (window.history.length > 1) window.history.back();
+                else window.location.assign(toApp('/'));
+              }}
+            />
+          ) : null}
+        </div>
+      );
+  }
+  return (
+    <div className="fixed inset-0 bg-black text-white flex items-center justify-center">
+      <div role="status" className={WAITING_SQUARE}>
+        <Loader2 aria-hidden className="w-8 h-8 animate-spin text-chino-fg" />
+        <span className="sr-only">{LOADING_NAME}</span>
+      </div>
+    </div>
+  );
+}
+
+function Player({
+  itemId,
+  extra,
+  session,
+  sessionPass,
+}: PlayerPageProps & {
+  /** The player's play session, and its pass while one is open. */
+  session: PlaySession;
+  sessionPass: string | undefined;
+}) {
   const auth = useAuth();
   // A title, or one of its extras: the same player, without the title's
   // calls for an extra (lib/playerMode.ts). Fixed for the mount - App keys
@@ -473,13 +536,12 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // How much of the player's bottom the controls cover: a subtitle goes up
   // above them while they show.
   const [bottomBarHeight, setBottomBarHeight] = useState(0);
-  // Live offset in seconds applied to every cue on the active tracks.
-  // Mutating cue.startTime / endTime is destructive, so we track the
-  // last-applied delta in a ref and only apply the *difference* on each
-  // change — that keeps the cues aligned with the original VTT after
-  // multiple nudges without re-fetching the file.
+  // Live offset in seconds applied to every cue of the active track.
+  // Mutating cue.startTime / endTime is destructive, so each cue's times as
+  // its file has them are kept, and the offset counts from those: a track
+  // loaded again takes it once, and nudges never compound.
   const [subOffsetSec, setSubOffsetSec] = useState(0);
-  const appliedSubOffsetRef = useRef(0);
+  const cueTimesRef = useRef(new WeakMap<TextTrackCue, { start: number; end: number }>());
   const [title, setTitle] = useState<string>('');
   // Episode coordinates + resolved series title, so the chrome can show
   // "Series — S01E02 · Episode" for episodes. season/episode come from the
@@ -617,6 +679,30 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // because those fire on browser-initiated transitions too (buffering,
   // stall, src reload), which would defeat the gate.
   const userWantsPlayingRef = useRef(true);
+  // The source on the element has loaded and not been taken down; and a pause
+  // that only the element told of (keepPause).
+  const sourceUpRef = useRef(false);
+  const pausedByElementRef = useRef(false);
+  // A pause that comes as the page goes into the background is the browser's
+  // own, not the viewer's (onPause, and the page's visibility).
+  const browserPausedRef = useRef(false);
+  const pausedAtRef = useRef(0);
+  const hiddenAtRef = useRef(0);
+  // This source has been paused: its next play is the viewer's act, not the
+  // source starting by itself (onPlay).
+  const pausedSourceRef = useRef(false);
+  // A source about to be taken down for another: paused where the element
+  // says so - a media key, the picture-in-picture window - the next one stays
+  // paused too.
+  const keepPause = () => {
+    const v = videoRef.current;
+    if (!v || !sourceUpRef.current) return;
+    sourceUpRef.current = false;
+    if (v.paused && !browserPausedRef.current && !v.ended && !startPendingRef.current && userWantsPlayingRef.current) {
+      userWantsPlayingRef.current = false;
+      pausedByElementRef.current = true;
+    }
+  };
 
   // The video muted by the player, not the viewer: the browser refused to
   // start it with its sound (tryAutoplay) - "unmute" shows. And the start
@@ -641,6 +727,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // with "unmute"; one that refuses it altogether shows the start button
   // again.
   const pressPlay = (v: HTMLVideoElement) => {
+    session.act();
     notePlayPressed(v);
     userWantsPlayingRef.current = true;
     const unmute = playerMutedRef.current || startPendingRef.current;
@@ -908,6 +995,25 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // token; it reads the token through this ref so it never sends a stale one.
   const streamTokenRef = useRef(streamToken);
   streamTokenRef.current = streamToken;
+  // What every address of the playback carries: the session's pass, else the
+  // stream token.
+  const playPass = sessionPass ?? streamToken;
+  const playPassRef = useRef(playPass);
+  playPassRef.current = playPass;
+  const sessionPassRef = useRef(sessionPass);
+  sessionPassRef.current = sessionPass;
+  // Once in a session, hls.js takes the pass as it is when it asks
+  // (xhrSetup) - the next session's, or the stream token while there is none -
+  // so another pass builds no new source; a browser playing HLS itself asks by
+  // itself, and is given one.
+  const sourcePass = session.held() && Hls.isSupported() ? 'session' : playPass;
+  const sourcePassRef = useRef(sourcePass);
+  sourcePassRef.current = sourcePass;
+  // A source that is down - a request of it refused - or that is to be built
+  // again, is built where it was once the session has answered.
+  const buildRef = useRef(() => {});
+  const [dropped] = useState(() => new DroppedSource(session, () => buildRef.current()));
+  const uncheckedAtRef = useRef(-Infinity);
 
   // What this browser decodes (lib/caps.ts), sent with /play/info and with
   // every master: the probe Zap and the next-episode warm use too
@@ -938,21 +1044,22 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // loadedmetadata can replay it. The URL stays stable across token
   // refreshes (the stream token has a 6 h TTL).
   const playUrl = useMemo(() => {
-    if (!streamToken || notFound) return '';
+    const pass = playPassRef.current;
+    if (!sourcePass || !pass || notFound) return '';
     let url: string;
     if (extraPlayPath) {
       // An extra's master: its play_path, asked for as the title's master is.
-      url = extraMasterUrl(extraPlayPath, { stream: streamToken, q: streamQuality, caps: capsParam, reload: reloadKey });
+      url = extraMasterUrl(extraPlayPath, { stream: pass, q: streamQuality, caps: capsParam, reload: reloadKey });
     } else {
-      const params = new URLSearchParams({ stream: streamToken, q: streamQuality });
+      const params = new URLSearchParams({ stream: pass, q: streamQuality });
       if (capsParam) params.set('caps', capsParam);
       if (reloadKey > 0) params.set('_r', String(reloadKey));
       url = `/api/v1/items/${itemId}/play/master.m3u8?${params.toString()}`;
     }
     // eslint-disable-next-line no-console
-    console.log('[playUrl] recomputed', { itemId, q: streamQuality, caps: capsParam, reload: reloadKey, tokenHash: streamToken.slice(0, 8) });
+    console.log('[playUrl] recomputed', { itemId, q: streamQuality, caps: capsParam, reload: reloadKey });
     return url;
-  }, [itemId, extraPlayPath, streamToken, streamQuality, capsParam, reloadKey, notFound]);
+  }, [itemId, extraPlayPath, sourcePass, streamQuality, capsParam, reloadKey, notFound]);
 
   // Trickplay (scrub-preview thumbnails). A title's package carries a
   // thumbnails.vtt + sprite-NNNN.jpg set; the player fetches the VTT once
@@ -967,23 +1074,27 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   const [trickplayCues, setTrickplayCues] = useState<TrickplayCue[]>([]);
   useEffect(() => {
     // An extra has none (lib/playerMode.ts).
-    if (!streamToken || !calls.trickplay) return;
-    const enc = encodeURIComponent(streamToken);
+    if (!playPass || !calls.trickplay) return;
+    const enc = encodeURIComponent(playPass);
     const url = `/api/v1/items/${itemId}/play/trickplay/thumbnails.vtt?stream=${enc}`;
     const ctrl = new AbortController();
-    fetch(url, { signal: ctrl.signal })
-      .then((r) => (r.ok ? r.text() : ''))
+    askAgain(() => fetch(url, { signal: ctrl.signal }))
+      .then((r) => {
+        // The session ended: the beat says by whom.
+        if (r.status === 410) void session.check();
+        return r.ok ? r.text() : '';
+      })
       .then((text) => {
         if (text) setTrickplayCues(parseTrickplayVTT(text));
         else setTrickplayCues([]);
       })
       .catch(() => setTrickplayCues([]));
     return () => ctrl.abort();
-  }, [itemId, streamToken]);
+  }, [itemId, playPass]);
   const trickplayBaseUrl = useMemo(() => {
-    if (!streamToken) return '';
+    if (!playPass) return '';
     return `/api/v1/items/${itemId}/play/trickplay`;
-  }, [itemId, streamToken]);
+  }, [itemId, playPass]);
 
   // Scrub-bar hover state. mouseX is the cursor's offset inside the
   // bar; hoveredSec is the corresponding playhead position. Both null
@@ -1003,6 +1114,38 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // plays HLS itself, the picture's size. With the q of the source it is of.
   const [playingLevel, setPlayingLevel] = useState<PlayingLevel | null>(null);
 
+  // A source still there - it rested, the player paused - keeps its picture
+  // and its place over the next.
+  buildRef.current = () => {
+    if (hlsRef.current) {
+      holdFrame();
+      keepPosition();
+      keepPause();
+    }
+    setReloadKey((k) => k + 1);
+  };
+
+  // What the beat says of this player, and what another pass needs of it.
+  useEffect(() => {
+    session.report = () => reportOf(videoRef.current);
+    session.onRenew = () => {
+      // hls.js takes a new pass with its next request (xhrSetup). A source
+      // not built to do that - no session yet, or a browser playing HLS
+      // itself - is built anew, where the film is.
+      if (sourcePassRef.current !== 'session') {
+        holdFrame();
+        keepPosition();
+        keepPause();
+      }
+      dropped.renewed();
+    };
+    return () => {
+      session.onRenew = null;
+      dropped.stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session]);
+
   // Attach hls.js (or Safari's native HLS) to the <video> element when
   // playUrl is ready. Tears down on unmount or playUrl change.
   useEffect(() => {
@@ -1012,9 +1155,13 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     // token or caps change must not start a new attempt silently, with
     // no deadline left to end it.
     if (gaveUpRef.current) return;
+    // The query carries the pass: not logged.
     // eslint-disable-next-line no-console
-    console.log('[hls-effect] SETUP', playUrl.slice(0, 100));
+    console.log('[hls-effect] SETUP', playUrl.split('?')[0]);
+    dropped.stop();
     // A new source: what it plays is not known until it says.
+    sourceUpRef.current = false;
+    pausedSourceRef.current = false;
     setPlayingLevel(null);
     const sourceQ = new URLSearchParams(playUrl.split('?')[1] ?? '').get('q') ?? undefined;
     qoe.source += 1;
@@ -1054,6 +1201,10 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
             });
         };
         if (extra) v.addEventListener('error', onExtraError);
+        // A request refused is only a media error here: whether the session
+        // is still there is asked.
+        const onSessionError = () => void session.check();
+        v.addEventListener('error', onSessionError);
         sourceRequested(qoe.clock, performance.now());
         v.src = playUrl;
         return () => {
@@ -1061,6 +1212,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
           v.removeEventListener('resize', onResize);
           v.removeEventListener('loadedmetadata', onMetadata);
           v.removeEventListener('error', onExtraError);
+          v.removeEventListener('error', onSessionError);
           audioList?.removeEventListener('addtrack', onAudioTrack);
           audioList?.removeEventListener('change', onAudioTrack);
           // The source going is no stall, whatever the element says of it.
@@ -1098,6 +1250,14 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
       // A rebuilt source starts loading where the old one was (or at the
       // resume position), not at 0 - onLoadedMetadata seeks there too.
       startPosition: restorePosition(pendingSeekRef.current) ?? -1,
+      // Every request goes out with the session's pass as it is now; the
+      // playlists' addresses carry the one they were written with.
+      xhrSetup: (xhr, url) => {
+        const pass = session.pass() ?? (session.held() ? streamTokenRef.current : null);
+        if (!pass) return;
+        const next = withPass(url, pass);
+        if (next !== url) xhr.open('GET', next, true);
+      },
     });
     // On the variant the server lists first - the one it warmed - and
     // capped to the player's size from the next fragment on.
@@ -1194,17 +1354,53 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
         url: (data.frag as { url?: string } | undefined)?.url || (data as { url?: string }).url || null,
       };
       const status = lastStreamErrorRef.current.status;
+      // The session ended: its beat says by whom, and whether another is
+      // opened and the title plays on (lib/playSession.ts DroppedSource).
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && status === 410 && refusalCode(data.networkDetails) === 'session_ended') {
+        const checked = session.check();
+        holdFrame();
+        // Before the source goes: the element pauses as it does.
+        keepPause();
+        leaveSource(v, keepPosition, () => hls.destroy());
+        hlsRef.current = null;
+        dropped.drop(checked);
+        return;
+      }
+      // The server could not check the session: nothing was played and it
+      // has not ended. Asked again after its Retry-After; no failure, and
+      // nothing steps down.
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && status === 503 && refusalCode(data.networkDetails) === 'session_unchecked') {
+        uncheckedAtRef.current = performance.now();
+        if (data.fatal) {
+          window.setTimeout(() => {
+            if (hlsRef.current !== hls) return;
+            if (/^(manifest|level)/.test(String(data.details))) hls.loadSource(playUrl);
+            else hls.startLoad();
+          }, retryAfterMs((data.networkDetails as XMLHttpRequest | undefined)?.getResponseHeader('Retry-After')) ?? 1000);
+        }
+        return;
+      }
       // A stream token the server refused (401 - its signing key changed,
       // or this device's clock runs behind): minted again once, and the
       // source rebuilt with it where it was, before anything steps down or
       // gives up. No new one: the player gives up, saying the server
-      // didn't accept the sign-in - never to check for an app update.
+      // didn't accept the sign-in - never to check for an app update. In a
+      // session it is its pass that was refused: another one is opened.
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR && status === 401 && !streamRenewedRef.current && bearerRef.current) {
         streamRenewedRef.current = true;
+        if (session.held()) keepPause();
         leaveSource(v, keepPosition, () => hls.destroy());
+        if (session.pass()) {
+          dropped.drop(session.reopen());
+          return;
+        }
         reportEvent('stream_token_renew', { details: data.details });
         void renewStreamToken(bearerRef.current).then((fresh) => {
-          if (fresh) return;
+          if (fresh) {
+            // A source once in a session is not built by its token.
+            if (session.held() && Hls.isSupported()) setReloadKey((k) => k + 1);
+            return;
+          }
           giveUp(
             PLAYBACK_FAILED,
             streamFailureReason(401),
@@ -1384,7 +1580,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     hlsRef.current = hls;
     return () => {
       // eslint-disable-next-line no-console
-      console.log('[hls-effect] CLEANUP', playUrl.slice(0, 100));
+      console.log('[hls-effect] CLEANUP', playUrl.split('?')[0]);
       // The source going is no stall, whatever the element says of it.
       qoe.rebuffer.source();
       hls.destroy();
@@ -1436,8 +1632,12 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     askedLadderRef.current = true;
     const ctrl = new AbortController();
     const qs = new URLSearchParams({ caps: capsParam, q: isLadderQuality(streamQuality) && streamQuality !== 'high' ? streamQuality : 'medium' });
-    fetch(`/api/v1/items/${itemId}/play/info?${qs.toString()}`, { signal: ctrl.signal, headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => (r.ok ? (r.json() as Promise<PlayInfo>) : null))
+    if (sessionPassRef.current) qs.set('stream', sessionPassRef.current);
+    askAgain(() => fetch(`/api/v1/items/${itemId}/play/info?${qs.toString()}`, { signal: ctrl.signal, headers: { Authorization: `Bearer ${token}` } }))
+      .then((r) => {
+        if (r.status === 410) void session.check();
+        return r.ok ? (r.json() as Promise<PlayInfo>) : null;
+      })
       .then((j) => {
         if (j?.mode === 'transcode' && Array.isArray(j.qualities)) setMovedLadder(j.qualities);
       })
@@ -1653,12 +1853,17 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     // stream correctly. The q goes along too: for a packaged title the
     // info describes the rung the master starts on for caps and q.
     if (!capsParam) return () => ctrl.abort();
-    const infoQs = `?${new URLSearchParams({ caps: capsParam, q: streamQualityRef.current }).toString()}`;
-    fetch(`/api/v1/items/${itemId}/play/info${infoQs}`, {
+    const infoParams = new URLSearchParams({ caps: capsParam, q: streamQualityRef.current });
+    if (sessionPassRef.current) infoParams.set('stream', sessionPassRef.current);
+    const infoQs = `?${infoParams.toString()}`;
+    askAgain(() => fetch(`/api/v1/items/${itemId}/play/info${infoQs}`, {
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => (r.ok ? (r.json() as Promise<PlayInfo>) : null))
+    }))
+      .then((r) => {
+        if (r.status === 410) void session.check();
+        return r.ok ? (r.json() as Promise<PlayInfo>) : null;
+      })
       .then((j) => {
         if (j) applyInfo(j, capsParam);
       })
@@ -1766,8 +1971,8 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // reconciles them across renders without collisions.
   const mergedSubs = useMemo<Subtitle[]>(() => {
     const out: Subtitle[] = [];
-    if (info?.subtitle_tracks && streamToken) {
-      const enc = encodeURIComponent(streamToken);
+    if (info?.subtitle_tracks && playPass) {
+      const enc = encodeURIComponent(playPass);
       // No `t=`: under HLS the cues are on the title's own timeline, as
       // the media element's currentTime is, whatever rung is playing.
       // Skip bitmap/image subtitle codecs (PGS, DVB-sub, DVD-sub,
@@ -1800,18 +2005,18 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
         });
       }
     }
-    // Each sidecar with the STABLE ?stream= token (not the rotating OIDC
+    // Each sidecar with the STABLE ?stream= pass (not the rotating OIDC
     // bearer): the /play/subs route accepts it (StreamMiddleware), and a
     // stable URL means a silent OIDC renewal doesn't change
     // activePgsSub.url — so the libpgs renderer isn't recreated on an
     // already-transferred canvas (InvalidStateError) and a 15MB .sup isn't
     // re-downloaded every ~5 min. Same fix the TV/segments use. Added here,
     // not to the list read, so a list kept from an earlier read carries the
-    // token there is now.
-    const stream = `stream=${encodeURIComponent(streamToken ?? '')}`;
+    // pass there is now.
+    const stream = `stream=${encodeURIComponent(playPass ?? '')}`;
     for (const s of sidecars.list) out.push({ ...s, url: `${s.url}${s.url.includes('?') ? '&' : '?'}${stream}` });
     return out;
-  }, [sidecars, info?.subtitle_tracks, itemId, streamToken]);
+  }, [sidecars, info?.subtitle_tracks, itemId, playPass]);
 
   // The subtitles menu (lib/subtitles.ts, the design system's subtitles
   // pattern): "off"; the viewer's subtitle language, then the server's
@@ -2136,56 +2341,35 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     bottomBarObserver.current.observe(bar);
   }, []);
 
-  // Apply / re-apply the user-tuned cue time offset to every active
-  // track. We mutate cue.startTime / endTime directly because there's
-  // no per-cue offset API on TextTrack — the *difference* between the
-  // requested offset and the last-applied offset is what gets added so
-  // repeated nudges don't compound. Reset to 0 whenever the active
-  // track selection changes; we first unwind any existing offset from
-  // still-mounted tracks so they return to pristine VTT timings before
-  // any new track joins / leaves.
+  // Apply the user-tuned cue time offset to the active track: cue.startTime /
+  // endTime directly, there being no per-cue offset API on TextTrack. Applied
+  // again to a track that was mounted anew (another stream pass) once its
+  // cues load. Reset to 0 whenever the active track selection changes.
   useEffect(() => {
-    const v = videoRef.current;
-    if (!v) { appliedSubOffsetRef.current = 0; setSubOffsetSec(0); return; }
-    const prev = appliedSubOffsetRef.current;
-    if (prev !== 0) {
-      const trackEls = v.querySelectorAll('track');
-      for (let i = 0; i < trackEls.length; i++) {
-        const trackEl = trackEls[i] as HTMLTrackElement;
-        if (!trackEl.track || !trackEl.track.cues) continue;
-        const cues = trackEl.track.cues;
-        for (let j = 0; j < cues.length; j++) {
-          const c = cues[j];
-          c.startTime = Math.max(0, c.startTime - prev);
-          c.endTime = Math.max(c.startTime + 0.001, c.endTime - prev);
-        }
-      }
-    }
-    appliedSubOffsetRef.current = 0;
     setSubOffsetSec(0);
   }, [activeSubId]);
   useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    const delta = subOffsetSec - appliedSubOffsetRef.current;
-    if (delta === 0) return;
-    const shift = (track: TextTrack) => {
-      const cues = track.cues;
+    const trackEl = Array.from(videoRef.current?.querySelectorAll('track') ?? []).find((t) => t.id === activeSubId);
+    if (!trackEl) return;
+    const apply = () => {
+      const cues = trackEl.track?.cues;
       if (!cues) return;
       for (let i = 0; i < cues.length; i++) {
         const c = cues[i];
-        c.startTime = Math.max(0, c.startTime + delta);
-        c.endTime = Math.max(c.startTime + 0.001, c.endTime + delta);
+        let file = cueTimesRef.current.get(c);
+        if (!file) {
+          if (subOffsetSec === 0) continue;
+          file = { start: c.startTime, end: c.endTime };
+          cueTimesRef.current.set(c, file);
+        }
+        c.startTime = Math.max(0, file.start + subOffsetSec);
+        c.endTime = Math.max(c.startTime + 0.001, file.end + subOffsetSec);
       }
     };
-    const trackEls = v.querySelectorAll('track');
-    for (let i = 0; i < trackEls.length; i++) {
-      const trackEl = trackEls[i] as HTMLTrackElement;
-      if (!trackEl.track) continue;
-      if (trackEl.id === activeSubId) shift(trackEl.track);
-    }
-    appliedSubOffsetRef.current = subOffsetSec;
-  }, [subOffsetSec, activeSubId]);
+    apply();
+    trackEl.addEventListener('load', apply);
+    return () => trackEl.removeEventListener('load', apply);
+  }, [subOffsetSec, activeSubId, mergedSubs, !!playUrl]);
 
   // PGS sidecar rendering (hooks/usePictureLayers.ts): one renderer per
   // track URL, made again when the active PGS subtitle changes. The library
@@ -2588,11 +2772,15 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // episode exists). Reused by both the credits auto-advance and the
   // post-credits preview card.
   const nextEpisodeId = nextEp?.id ?? episodeNav.next?.id ?? null;
-  const goToNextEpisode = () => {
-    if (!nextEpisodeId) return;
+  // Another episode of the series, in this player: its session goes with it.
+  const goToEpisode = (id: string, binge: boolean) => {
+    session.handOver();
     // replace, not assign — keep ONE /player entry in history so the
     // Back button doesn't walk through the binge chain.
-    window.location.replace(toApp(episodeAddress(nextEpisodeId, { binge: true, fromApp })));
+    window.location.replace(toApp(episodeAddress(id, { binge, fromApp })));
+  };
+  const goToNextEpisode = () => {
+    if (nextEpisodeId) goToEpisode(nextEpisodeId, true);
   };
 
   // Binge pre-warm: as soon as we know which episode is next AND we're
@@ -2608,16 +2796,16 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // title's), so a packaged episode warms the variant that page starts on.
   const prewarmedNextRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!inCredits || !nextEp || !token || !streamToken) return;
+    if (!inCredits || !nextEp || !token || !playPass) return;
     if (prewarmedNextRef.current === nextEp.id) return;
     prewarmedNextRef.current = nextEp.id;
-    const params = new URLSearchParams({ stream: streamToken, q: 'high' });
+    const params = new URLSearchParams({ stream: playPass, q: 'high' });
     if (deviceCapsParam) params.set('caps', deviceCapsParam);
     void fetch(`/api/v1/items/${encodeURIComponent(nextEp.id)}/play/master.m3u8?${params.toString()}`, {
       headers: { Authorization: `Bearer ${token}` },
     }).catch(() => undefined);
     reportEvent('binge_prewarm', { next_item: nextEp.id });
-  }, [inCredits, nextEp, token, streamToken, deviceCapsParam]);
+  }, [inCredits, nextEp, token, playPass, deviceCapsParam]);
 
   // Mark the item watched once playback hits the credits segment OR
   // crosses 95 % of duration (whichever fires first). Guarded by a ref
@@ -2656,9 +2844,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
         if (n == null) return n;
         if (n <= 1) {
           window.clearInterval(t);
-          // replace, not assign — keep ONE /player entry in history so
-          // the Back button doesn't walk through the binge chain.
-          window.location.replace(toApp(episodeAddress(nextEp.id, { binge: true, fromApp })));
+          goToEpisode(nextEp.id, true);
           return 0;
         }
         return n - 1;
@@ -2961,6 +3147,9 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
       return;
     }
     reportEvent('retry', { attempt: attempt + 1 });
+    // Played without a session, because opening one failed, or resting while
+    // another tab held the device: opened now, at the viewer's press.
+    if (!session.pass() || session.isParked()) void session.reopen();
     beginAttempt(attempt + 1);
     gaveUpRef.current = false;
     setFatalError(null);
@@ -3196,12 +3385,21 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         hiddenAt = Date.now();
+        // A pause just before it is the browser's too.
+        hiddenAtRef.current = hiddenAt;
+        const el = videoRef.current;
+        if (el && hiddenAt - pausedAtRef.current <= BROWSER_PAUSE_MS && !inPictureInPicture(el)) browserPausedRef.current = true;
         return;
       }
       if (hiddenAt === 0) return;
       const hiddenMs = Date.now() - hiddenAt;
       hiddenAt = 0;
-      if (hiddenMs < 15_000) return;
+      // Back again, what the browser paused and nobody started is paused:
+      // cleared here, or once this return's rebuild has read it (reload).
+      if (hiddenMs < 15_000) {
+        browserPausedRef.current = false;
+        return;
+      }
       const v = videoRef.current;
       if (!v) return;
       const wall = v.currentTime || 0;
@@ -3209,7 +3407,23 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
       // eslint-disable-next-line no-console
       console.log(`[player] tab-resume reload after ${(hiddenMs/1000).toFixed(1)}s @ wall=${wall.toFixed(1)}`);
       reportEvent('tab_resume_reload', { hiddenMs, wall });
-      setReloadKey((k) => k + 1);
+      // In a session, once it is known to be alive - a computer that slept
+      // has none left, and another is opened before anything is asked - or
+      // after a few seconds without an answer. A player resting without one
+      // keeps its source until it plays (dropped).
+      const reload = () => {
+        if (session.isParked()) dropped.later();
+        else {
+          keepPause();
+          setReloadKey((k) => k + 1);
+        }
+        browserPausedRef.current = false;
+      };
+      if (session.isParked() || !session.pass()) reload();
+      else {
+        const waited = new Promise((done) => window.setTimeout(done, RESUME_WAIT_MS));
+        void Promise.race([session.check(), waited]).then(reload);
+      }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
@@ -3338,6 +3552,13 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
         return;
       }
       if (now - s.lastChange <= 8000) return;
+      // The server is not checking sessions just now: no stall of the stream.
+      if (now - uncheckedAtRef.current < 8000) {
+        s.lastChange = now;
+        return;
+      }
+      // A session that ended shows as a stall where nothing else says so.
+      void session.check();
       // A stall mid-play nothing said waiting for began when the playhead
       // last moved (lib/qoe.ts).
       qoe.rebuffer.stuck(s.lastChange, v.currentTime, stallSegment());
@@ -3599,12 +3820,14 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   const tryAutoplay = () => {
     const v = videoRef.current;
     if (!v) return;
-    v.muted = false;
+    // A film the viewer muted stays muted, also in a source built again.
+    const byViewer = v.muted && !playerMutedRef.current;
+    if (!byViewer) v.muted = false;
     const p = v.play();
     if (!p || typeof p.then !== 'function') return;
     p.catch(() => {
       v.muted = true;
-      setPlayerMuted(true);
+      if (!byViewer) setPlayerMuted(true);
       v.play().catch(() => {
         setStartPending(true);
         if (qoe.clock.frameAt === null) qoe.clock.refused = true;
@@ -3980,8 +4203,23 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
         // drive initial autoplay through tryAutoplay() in
         // onLoadedMetadata, which IS gated.
         playsInline
-        onPlay={() => { setPlaying(true); reportEvent('play', { t: videoRef.current?.currentTime }); }}
+        onPlay={() => {
+          // Played again by the element itself (a media key): wanted again.
+          if (pausedByElementRef.current) {
+            pausedByElementRef.current = false;
+            userWantsPlayingRef.current = true;
+          }
+          if (pausedSourceRef.current) {
+            pausedSourceRef.current = false;
+            session.act();
+          }
+          setPlaying(true); session.resume(); reportEvent('play', { t: videoRef.current?.currentTime });
+        }}
         onPause={(e) => {
+          if (sourceUpRef.current) pausedSourceRef.current = true;
+          pausedAtRef.current = Date.now();
+          browserPausedRef.current = document.visibilityState === 'hidden'
+            && pausedAtRef.current - hiddenAtRef.current <= BROWSER_PAUSE_MS && !inPictureInPicture(e.currentTarget);
           setPlaying(false);
           reportEvent('pause', { t: e.currentTarget.currentTime });
           // Browser-initiated pauses (network underrun, decode hiccup)
@@ -4013,6 +4251,9 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
         onTimeUpdate={(e) => {
           const v = e.currentTarget;
           setCurrent(v.currentTime);
+          // A beat that is due goes now: a hidden tab's timers are slowed,
+          // and the video's time still comes.
+          session.tick();
           // Playback quality: a stall ends when the playhead moves again;
           // without a frame callback, its first move is the first frame.
           const now = performance.now();
@@ -4109,7 +4350,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
           }
         }}
         onWaiting={() => { setBuffering(true); onStall(); reportEvent('waiting', { t: videoRef.current?.currentTime, q: streamQuality }); qoeWaiting(); }}
-        onLoadedData={() => { startedRef.current = true; releaseFrame(); }}
+        onLoadedData={() => { startedRef.current = true; sourceUpRef.current = true; releaseFrame(); }}
         onSeeked={() => releaseFrame()}
         onPlaying={() => {
           startedRef.current = true; setBuffering(false); setActionLabel(null); reportTrailerPlay();
@@ -4127,6 +4368,8 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
           // data again, kick playback off ourselves. Skip if the user
           // had explicitly paused (userWantsPlayingRef === false).
           if (userWantsPlayingRef.current && e.currentTarget.paused && !e.currentTarget.ended) {
+            // The player's own play, not the viewer's.
+            pausedSourceRef.current = false;
             e.currentTarget.play().catch(() => undefined);
           }
         }}
@@ -4386,7 +4629,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
           ) : null}
           <div className="mt-3 flex items-center gap-2">
             <button
-              onClick={() => window.location.replace(toApp(episodeAddress(nextEp.id, { binge: true, fromApp })))}
+              onClick={() => goToEpisode(nextEp.id, true)}
               className="px-3 py-1.5 bg-chino-accent hover:brightness-110 text-chino-bg text-sm font-medium flex items-center gap-1"
             >
               <Play className="w-4 h-4 fill-current" />
@@ -4659,7 +4902,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
                 the cursor is over also surfaces the corresponding
                 chapter / intro / credits label underneath the time so
                 the user knows what they're scrubbing into. */}
-            {hover && trickplayCues.length > 0 && streamToken ? (() => {
+            {hover && trickplayCues.length > 0 && playPass ? (() => {
               const cue = findTrickplayCue(trickplayCues, hover.sec);
               if (!cue) return null;
               const bar = seekBarRef.current?.getBoundingClientRect();
@@ -4669,7 +4912,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
                 hover.sec * 1000 >= s.start_ms && hover.sec * 1000 < s.end_ms,
               );
               const segLabel = seg ? segmentDisplayLabel(seg) : '';
-              const enc = encodeURIComponent(streamToken);
+              const enc = encodeURIComponent(playPass);
               return (
                 <div
                   className="pointer-events-none absolute -translate-x-1/2 bottom-6 z-30 flex flex-col items-center"
@@ -4952,7 +5195,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
 
           {episodeNav.prev && (
             <button
-              onClick={() => window.location.replace(toApp(episodeAddress(episodeNav.prev!.id, { binge: false, fromApp })))}
+              onClick={() => goToEpisode(episodeNav.prev!.id, false)}
               className={`p-2 ${PICTURE_BUTTON}`}
               title={`Previous episode: ${episodeNav.prev.code} — ${episodeNav.prev.title}`}
             >
@@ -4961,7 +5204,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
           )}
           {episodeNav.next && (
             <button
-              onClick={() => window.location.replace(toApp(episodeAddress(episodeNav.next!.id, { binge: true, fromApp })))}
+              onClick={() => goToEpisode(episodeNav.next!.id, true)}
               className={`p-2 ${PICTURE_BUTTON}`}
               title={`Next episode: ${episodeNav.next.code} — ${episodeNav.next.title}`}
             >

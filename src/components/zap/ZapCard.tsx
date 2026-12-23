@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { Bookmark, Maximize, VolumeX } from 'lucide-react';
 import { useAuth } from 'react-oidc-context';
-import { useStreamToken } from '../../hooks/useStreamToken';
+import { DroppedSource, refusalCode, retryAfterMs, withPass, type PlaySession } from '../../lib/playSession';
 import { useDeviceCaps } from '../../hooks/useDeviceCaps';
 import { useItem } from '../../hooks/useItem';
 import { useWatchlist } from '../../hooks/useUserFlags';
@@ -24,6 +24,11 @@ interface ZapCardProps {
   /** True when this card is the visible one. Drives playback. Prev/next
    *  cards are inactive and only render their backdrop. */
   active: boolean;
+  /** What the clip's addresses carry: the pass of the visit's play session,
+   *  else the stream token. null while the session opens: nothing is asked. */
+  pass: string | null;
+  /** The visit's play session (lib/playSession.ts), one for all its cards. */
+  session: PlaySession | null;
   /** Session-wide sound, owned by the parent (lib/zapHold.ts ZapSound):
    *  muted or not, and whether because the browser refused sound. Single
    *  source of truth across all cards so unmuting once doesn't have to be
@@ -78,6 +83,8 @@ function pickQuality(): 'low' | 'medium' {
 export function ZapCard({
   item,
   active,
+  pass,
+  session,
   sound,
   setSound,
   onImpression,
@@ -87,7 +94,27 @@ export function ZapCard({
   onSaveToggle,
 }: ZapCardProps) {
   const auth = useAuth();
-  const streamToken = useStreamToken();
+  const passRef = useRef(pass);
+  passRef.current = pass;
+  // Once in a session, hls.js takes the pass as it is when it asks
+  // (xhrSetup) - the next session's, or the stream token while there is
+  // none - so another pass builds no new source. No pass at all (the account
+  // plays elsewhere) takes the source away.
+  const sourcePass = pass && session?.held() && Hls.isSupported() ? 'session' : pass;
+  // What the source was last built with.
+  const builtWithRef = useRef<string | null>(null);
+  // The source a refused request dropped is built again once the session has
+  // answered, where the clip was (resumeAtRef).
+  const resumeAtRef = useRef<number | null>(null);
+  const renewedRef = useRef(false);
+  const [rebuilt, setRebuilt] = useState(0);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const [dropped] = useState(
+    () => new DroppedSource({ check: () => sessionRef.current?.check() ?? Promise.resolve('ended' as const) }, () => setRebuilt((n) => n + 1)),
+  );
+  useEffect(() => dropped.renewed(), [dropped, pass]);
+  useEffect(() => () => dropped.stop(), [dropped]);
   // What this device decodes, as the player, the prefetch and the prewarm
   // send it (hooks/useDeviceCaps.ts): the server filters a packaged ladder
   // by it, and serves and warms the same rungs for all of them.
@@ -262,7 +289,7 @@ export function ZapCard({
     return pageHold.subscribe(follow);
   }, []);
 
-  // Build the master.m3u8 URL once we know the stream token. We used
+  // Build the master.m3u8 URL once there is a pass. We used
   // to also wait on a segments-settled gate to avoid rebuilding hls.js
   // when /segments arrived late and shifted the midpoint, but in
   // practice the gate stalled every card by the full segments RTT
@@ -285,13 +312,20 @@ export function ZapCard({
   // transcoded streams: hls.js fetches segments containing seekSec,
   // and chino-stream produces them on demand for the transcode path.
   const playUrl = useMemo(() => {
-    if (!streamToken) return '';
+    // A clip on show that gets a session's pass, or another one, is built
+    // again where it is.
+    const at = videoRef.current?.currentTime ?? 0;
+    if (builtWithRef.current && builtWithRef.current !== sourcePass && session?.held() && active && at > 0) resumeAtRef.current = at;
+    builtWithRef.current = sourcePass;
+    const now = passRef.current;
+    if (!sourcePass || !now) return '';
     if (midpoint.source === 'fallback' || midpoint.seekSec <= 0) return '';
     const q = pickQuality();
-    const params = new URLSearchParams({ stream: streamToken, q });
+    const params = new URLSearchParams({ stream: now, q });
     if (caps) params.set('caps', caps);
+    if (rebuilt > 0) params.set('_r', String(rebuilt));
     return `/api/v1/items/${item.id}/play/master.m3u8?${params.toString()}`;
-  }, [streamToken, item.id, midpoint.seekSec, midpoint.source, caps]);
+  }, [sourcePass, item.id, midpoint.seekSec, midpoint.source, caps, rebuilt]);
 
   // ---- Impression: parent owns session-wide dedup, so we just fire
   // once per (item.id, became-active) transition. ----
@@ -361,7 +395,9 @@ export function ZapCard({
     // duration we set currentTime = midpoint.seekSec. This is what
     // makes packaged items actually land mid-content instead of at
     // t=0 — the server-side ?t= path is ignored for those.
-    const seekSec = midpoint.seekSec;
+    const seekSec = resumeAtRef.current ?? midpoint.seekSec;
+    resumeAtRef.current = null;
+    dropped.stop();
     const seekIfNeeded = () => {
       if (seekSec > 0 && Math.abs(v.currentTime - seekSec) > 0.5) {
         v.currentTime = seekSec;
@@ -381,6 +417,9 @@ export function ZapCard({
       };
       v.textTracks.addEventListener('addtrack', muteText);
       v.textTracks.addEventListener('change', muteText);
+      // A request refused is only a media error here.
+      const onSessionError = () => void session?.check();
+      v.addEventListener('error', onSessionError);
       v.src = playUrl;
       v.muted = muted;
       // Autoplay-with-sound rejected: muted, with the "unmute" hint
@@ -389,6 +428,7 @@ export function ZapCard({
       return () => {
         holdRef.current.reset();
         v.removeEventListener('loadedmetadata', seekIfNeeded);
+        v.removeEventListener('error', onSessionError);
         v.textTracks.removeEventListener('addtrack', muteText);
         v.textTracks.removeEventListener('change', muteText);
         v.removeAttribute('src');
@@ -415,6 +455,13 @@ export function ZapCard({
       // covering seekSec onward. Either way the user sees the
       // mid-content scene instead of the opening logo.
       startPosition: seekSec,
+      // Every request goes out with the session's pass as it is now.
+      xhrSetup: (xhr, url) => {
+        const now = session?.pass() ?? (session?.held() ? passRef.current : null);
+        if (!now) return;
+        const next = withPass(url, now);
+        if (next !== url) xhr.open('GET', next, true);
+      },
     });
     // On the variant the master lists first: the one chino-stream and the
     // prefetch (lib/zapPrefetch.ts) warmed; capped to the card's size from
@@ -424,7 +471,34 @@ export function ZapCard({
     hls.on(Hls.Events.MEDIA_ATTACHED, () => {
       hls.loadSource(playUrl);
     });
+    let retry: number | undefined;
     hls.on(Hls.Events.ERROR, (_, data) => {
+      const status = (data.response as { code?: number } | undefined)?.code;
+      const code = data.type === Hls.ErrorTypes.NETWORK_ERROR ? refusalCode(data.networkDetails) : '';
+      // The session ended: its beat says by whom. There again, or another
+      // one: the clip is built again, at its place. A refused pass: another
+      // session is opened, once.
+      const ended = status === 410 && code === 'session_ended';
+      if (session && ((ended && session.held()) || (status === 401 && !renewedRef.current && session.pass()))) {
+        renewedRef.current ||= !ended;
+        const checked = ended ? session.check() : session.reopen();
+        resumeAtRef.current = v.currentTime > 0 ? v.currentTime : null;
+        hls.destroy();
+        hlsRef.current = null;
+        dropped.drop(checked);
+        return;
+      }
+      // The server could not check the session: asked again after its
+      // Retry-After.
+      if (status === 503 && code === 'session_unchecked') {
+        if (data.fatal) {
+          retry = window.setTimeout(() => {
+            if (/^(manifest|level)/.test(String(data.details))) hls.loadSource(playUrl);
+            else hls.startLoad();
+          }, retryAfterMs((data.networkDetails as XMLHttpRequest).getResponseHeader('Retry-After')) ?? 1000);
+        }
+        return;
+      }
       if (!data.fatal) return;
       // No recovery loop here — if a zap card errors, just leave the
       // poster visible. The user will swipe past it.
@@ -439,6 +513,7 @@ export function ZapCard({
     // (lib/zapHold.ts).
     holdRef.current.start();
     return () => {
+      window.clearTimeout(retry);
       holdRef.current.reset();
       v.removeEventListener('loadedmetadata', seekIfNeeded);
       hls.destroy();
@@ -568,6 +643,8 @@ export function ZapCard({
           playsInline
           muted={muted}
           autoPlay={false}
+          onPlay={() => session?.resume()}
+          onTimeUpdate={() => session?.tick()}
           className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-300 ${
             active && hasFirstFrame ? 'opacity-100' : 'opacity-0'
           }`}

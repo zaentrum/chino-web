@@ -302,9 +302,12 @@ test('issue 15: the player reads how it was opened as it mounts, its back and ev
     src,
     /const leave = playerBack\(fromApp, dest\);\s*if \(leave\.by === 'back'\) \{\s*window\.history\.back\(\);\s*return;\s*\}\s*(?:\/\/[^\n]*\s*)*window\.location\.replace\(toApp\(leave\.to\)\);/,
   );
-  // Every episode the player goes on to replaces its entry, and is told how the row was opened.
-  assert.equal(src.match(/window\.location\.replace\(toApp\(episodeAddress\([^;\n]*, \{ binge: true, fromApp \}\)\)\)/g)?.length, 4);
-  assert.equal(src.match(/window\.location\.replace\(toApp\(episodeAddress\([^;\n]*, \{ binge: false, fromApp \}\)\)\)/g)?.length, 1);
+  // Every episode the player goes on to replaces its entry, and is told how the row was opened;
+  // the player's play session goes with it.
+  assert.match(src, /session\.handOver\(\);\s*(?:\/\/[^\n]*\n\s*)*window\.location\.replace\(toApp\(episodeAddress\(id, \{ binge, fromApp \}\)\)\);/);
+  assert.equal(src.match(/episodeAddress\(/g)?.length, 1);
+  assert.equal(src.match(/goToEpisode\([^;\n]*, true\)/g)?.length, 4);
+  assert.equal(src.match(/goToEpisode\([^;\n]*, false\)/g)?.length, 1);
   // The player opens no player in any other way, and adds no entry for one.
   assert.doesNotMatch(src, /toApp\(`\/player\//);
   assert.doesNotMatch(src, /location\.assign\([^\n]*player/);

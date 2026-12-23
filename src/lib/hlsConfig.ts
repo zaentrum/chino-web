@@ -1,4 +1,5 @@
 import Hls, { type HlsConfig } from 'hls.js';
+import { sessionErrorController } from './hlsUnchecked';
 
 /**
  * What every hls.js instance of the web client is set up with - the
@@ -19,8 +20,12 @@ import Hls, { type HlsConfig } from 'hls.js';
  * build does (closed captions inside the video go with them; nothing here
  * carries any). renderTextTracksNatively is off as well: a controller that
  * came back would hand its cues to the page instead of drawing them.
+ *
+ * A request refused as session_unchecked is no error of the stream
+ * (lib/hlsUnchecked.ts).
  */
 export const HLS_BASE_CONFIG: Partial<HlsConfig> = {
+  errorController: sessionErrorController(Hls.DefaultConfig.errorController),
   renderTextTracksNatively: false,
   subtitleStreamController: undefined,
   subtitleTrackController: undefined,
