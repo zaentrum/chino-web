@@ -4,6 +4,7 @@ import type { KatalogItem } from './useItems';
 import type { PersonSummary } from './usePeople';
 import { useStreamToken } from './useStreamToken';
 import { useCatalogGen } from './useCatalogEvents';
+import { markClock } from './useWatchedToggle';
 import { withStreamToken } from '../lib/artwork';
 import {
   mergeAsBefore,
@@ -85,13 +86,14 @@ export function useSearch(q: string | undefined, request: SearchRequest) {
     };
     setLoading(true);
     setError(null); // a recovered outage must not still read as broken
+    const askedAt = markClock();
     get(searchUrl(q, request))
       .then((r) =>
         searchIsMissing(r.status)
           ? asBefore()
           : json<Partial<SearchResult>>(r).then((j) => ({ items: j.items ?? [], people: j.people ?? [] })),
       )
-      .then((res) => setData(res))
+      .then((res) => setData({ ...res, items: res.items.map((it) => ({ ...it, askedAt })) }))
       // An aborted search is not a failure: the next keystroke, a minted
       // stream token or a catalog change cut it short.
       .catch((e) => {

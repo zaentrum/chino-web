@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MediaCard } from './MediaCard';
+import type { MarkRead } from '../hooks/useWatchedToggle';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { PART_HEADING, SEE_ALL, SEE_ALL_LOOK } from '../lib/chromeWords';
 import { STILL_CARD_WIDTH, type StillPicture } from '../lib/homeStills';
@@ -28,6 +29,7 @@ interface Media {
   };
   progress?: number;
   watchedAt?: string | null;
+  read?: MarkRead;
   // Passed straight through to MediaCard. The CW rail wires the remove
   // callback; rails that hide watched titles set dropWhenWatched so a
   // Mark-as-watched toggle collapses the card out of the row.

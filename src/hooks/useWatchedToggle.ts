@@ -16,6 +16,18 @@ export function useMarks(): number {
   return marks;
 }
 
+/** The presses the server has taken on this page, of any item. */
+let takes = 0;
+
+/** A read notes this as it is asked: see MarkRead. */
+export const markClock = () => takes;
+
+/** What was read of an item: `askedAt` is markClock() when it was asked,
+ *  none where a mark stops a read under way and asks again (useMarks). */
+export interface MarkRead {
+  askedAt?: number;
+}
+
 interface Presses {
   id: string;
   seq: number;
@@ -24,9 +36,11 @@ interface Presses {
   /** The newest press the server took, null once a later read says it. */
   taken: boolean | null;
   takenSeq: number;
+  /** markClock() once it was taken: a read asked before cannot know it. */
+  takenAt: number;
 }
 
-const unpressed = (id: string): Presses => ({ id, seq: 0, pending: [], taken: null, takenSeq: 0 });
+const unpressed = (id: string): Presses => ({ id, seq: 0, pending: [], taken: null, takenSeq: 0, takenAt: 0 });
 
 /** The newest press that counts: one still on its way that shows at once
  *  and is newer than the last one taken, else that one. */
@@ -41,14 +55,14 @@ function showing(s: Presses): boolean | null {
  * only when taken. A refused press stops being shown, so once every press is
  * answered it shows the newest one the server took. Another `id` starts
  * over; a new `read` says what the server has, under the presses still on
- * their way.
+ * their way - unless it was asked before the newest press was taken.
  */
-export function useShownMark(id: string, read?: unknown) {
+export function useShownMark(id: string, read?: MarkRead) {
   const [shown, setShown] = useState<boolean | null>(null);
   const state = useRef(unpressed(id));
   useEffect(() => {
     if (state.current.id !== id) state.current = unpressed(id);
-    state.current.taken = null;
+    if ((read?.askedAt ?? Infinity) >= state.current.takenAt) state.current.taken = null;
     setShown(showing(state.current));
   }, [id, read]);
   const press = useCallback(async (watched: boolean, atOnce: boolean, send: () => Promise<MarkOutcome>) => {
@@ -62,6 +76,7 @@ export function useShownMark(id: string, read?: unknown) {
     if (outcome === 'marked' && mine.seq > s.takenSeq) {
       s.taken = watched;
       s.takenSeq = mine.seq;
+      s.takenAt = ++takes;
     }
     if (state.current === s) setShown(showing(s));
     return outcome;

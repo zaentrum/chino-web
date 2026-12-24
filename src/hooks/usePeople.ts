@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
 import type { KatalogItem } from './useItems';
 import { useStreamToken } from './useStreamToken';
+import { markClock } from './useWatchedToggle';
 import { withStreamToken } from '../lib/artwork';
 import { acceptLanguage } from '../lib/people';
 import { HttpError } from '../lib/loadFailure';
@@ -155,6 +156,7 @@ export function usePerson(personId: string | undefined, limit = 100) {
     // browser's default header, which is what it would send anyway.
     const languages = acceptLanguage(typeof navigator === 'undefined' ? [] : navigator.languages);
     if (languages) headers['Accept-Language'] = languages;
+    const askedAt = markClock();
     fetch(`/api/v1/people/${personId}${params.toString() ? `?${params}` : ''}`, {
       signal: ctrl.signal,
       headers,
@@ -180,6 +182,7 @@ export function usePerson(personId: string | undefined, limit = 100) {
           profile_url: withStreamToken(j.profile_url, streamToken),
           items: (j.items ?? []).map((it) => ({
             ...it,
+            askedAt,
             poster_url: it.poster_url && enc ? `${it.poster_url}?stream=${enc}` : it.poster_url,
             backdrop_url: it.backdrop_url && enc ? `${it.backdrop_url}?stream=${enc}` : it.backdrop_url,
           })),

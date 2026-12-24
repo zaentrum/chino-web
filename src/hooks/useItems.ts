@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { useStreamToken } from './useStreamToken';
 import { useCatalogGen } from './useCatalogEvents';
+import { markClock } from './useWatchedToggle';
 import {
   freshPaging,
   nextPageOffset,
@@ -43,6 +44,9 @@ export interface KatalogItem {
   // How often it was watched, only in a list sorted by it (5.C23): a movie's
   // viewings, a show's per episode, by this account or by all of them.
   times_watched?: number;
+  // markClock() when the app asked for it (useWatchedToggle): a read asked
+  // before a press was taken does not undo the mark shown for it.
+  askedAt?: number;
   // Zap warm-pool transport fields — chino-stream's /api/play/zap-feed
   // attaches a server-picked seekSec to each entry so the client
   // doesn't need to roll its own midpoint. ZapCard short-circuits its
@@ -121,6 +125,7 @@ export function useItems(
     // at the same time. usePagedItems below already does this — useItems
     // was the copy that drifted.
     setError(null);
+    const askedAt = markClock();
     fetch(url, {
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${auth.user?.access_token ?? ''}` },
@@ -137,6 +142,7 @@ export function useItems(
         // means the image URLs stay stable across silent renewals and
         // the browser doesn't refetch every poster on the grid every
         // few minutes.
+        j.items = j.items?.map((it) => ({ ...it, askedAt }));
         if (streamToken && j.items) {
           const enc = encodeURIComponent(streamToken);
           j.items = j.items.map((it) => ({
@@ -221,6 +227,7 @@ export function usePagedItems(
     if (f.ratingMin) params.set('rating_min', String(f.ratingMin));
     if (f.sort) params.set('sort', f.sort);
     setState((s) => pageRequested(s, key));
+    const askedAt = markClock();
     fetch(`/api/v1/items?${params}`, {
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${auth.user?.access_token ?? ''}` },
@@ -234,10 +241,11 @@ export function usePagedItems(
         // Use the long-lived stream token in image URLs so silent
         // renews don't reload every poster on the grid.
         const page = (j.items ?? []).map((it) => {
-          if (!streamToken) return it;
+          if (!streamToken) return { ...it, askedAt };
           const enc = encodeURIComponent(streamToken);
           return {
             ...it,
+            askedAt,
             poster_url: it.poster_url ? `${it.poster_url}?stream=${enc}` : undefined,
             backdrop_url: it.backdrop_url ? `${it.backdrop_url}?stream=${enc}` : undefined,
           };

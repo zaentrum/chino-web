@@ -107,6 +107,7 @@ export function SearchPage({ query }: SearchPageProps) {
                     rating={it.rating ? it.rating.toFixed(1) : undefined}
                     type={it.type === 'series' ? 'series' : 'movie'}
                     watchedAt={it.watched_at}
+                    read={it}
                   />
                 ))}
               </div>

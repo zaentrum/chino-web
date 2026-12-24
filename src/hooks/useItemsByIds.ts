@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
 import type { ItemDetail } from './useItem';
 import { useStreamToken } from './useStreamToken';
+import { markClock } from './useWatchedToggle';
 
 /**
  * Fetch catalogue metadata for an explicit list of item ids, preserving
@@ -40,6 +41,7 @@ export function useItemsByIds(ids: string[]) {
     const ctrl = new AbortController();
     setLoading(true);
     const enc = streamToken ? encodeURIComponent(streamToken) : '';
+    const askedAt = markClock();
     Promise.all(
       ids.map((id) =>
         fetch(`/api/v1/items/${encodeURIComponent(id)}`, {
@@ -57,6 +59,7 @@ export function useItemsByIds(ids: string[]) {
           .filter((j): j is ItemDetail => !!j)
           .map((j) => ({
             ...j,
+            askedAt,
             poster_url: j.poster_url && enc ? `${j.poster_url}?stream=${enc}` : j.poster_url,
             backdrop_url: j.backdrop_url && enc ? `${j.backdrop_url}?stream=${enc}` : j.backdrop_url,
           }));

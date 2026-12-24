@@ -49,6 +49,7 @@ function cwToCard(it: ContinueWatchingEntry, onRemove?: (id: string) => void) {
         ? Math.min(100, (it.position_sec / it.duration_sec) * 100)
         : undefined,
     watchedAt: it.watched_at,
+    read: it,
     // Only the in-progress (non-up_next) rail surfaces the dismiss
     // affordance — "Next Up" cards are server-substituted from a
     // finished episode and there's nothing to dismiss client-side.
@@ -217,6 +218,7 @@ export function HomeSection({ onNavigate }: HomeSectionProps) {
             rating: it.rating ? it.rating.toFixed(1) : undefined,
             type: 'movie',
             watchedAt: it.watched_at,
+            read: it,
             dropWhenWatched: true,
           }))}
         />
@@ -234,6 +236,7 @@ export function HomeSection({ onNavigate }: HomeSectionProps) {
             rating: it.rating ? it.rating.toFixed(1) : undefined,
             type: 'series',
             watchedAt: it.watched_at,
+            read: it,
             dropWhenWatched: true,
           }))}
         />
@@ -251,6 +254,7 @@ export function HomeSection({ onNavigate }: HomeSectionProps) {
             rating: it.rating ? it.rating.toFixed(1) : undefined,
             type: 'movie',
             watchedAt: it.watched_at,
+            read: it,
             dropWhenWatched: true,
           }))}
         />

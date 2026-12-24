@@ -3,6 +3,7 @@ import { useAuth } from 'react-oidc-context';
 import type { KatalogItem } from './useItems';
 import { useStreamToken } from './useStreamToken';
 import { useCatalogGen } from './useCatalogEvents';
+import { markClock } from './useWatchedToggle';
 import { isNotFoundStatus } from '../lib/reportPolicy';
 import { HttpError } from '../lib/loadFailure';
 
@@ -125,6 +126,7 @@ export function useItem(itemId: string | undefined) {
     if (!itemId || auth.isLoading || !auth.isAuthenticated) return;
     const ctrl = new AbortController();
     setLoading(true);
+    const askedAt = markClock();
     fetch(`/api/v1/items/${itemId}`, {
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${auth.user?.access_token ?? ''}` },
@@ -145,6 +147,7 @@ export function useItem(itemId: string | undefined) {
         const enc = streamToken ? encodeURIComponent(streamToken) : '';
         setData({
           ...j,
+          askedAt,
           poster_url: j.poster_url && enc ? `${j.poster_url}?stream=${enc}` : j.poster_url,
           backdrop_url: j.backdrop_url && enc ? `${j.backdrop_url}?stream=${enc}` : j.backdrop_url,
         });
