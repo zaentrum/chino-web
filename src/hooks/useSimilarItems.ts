@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
 import type { KatalogItem } from './useItems';
 import { useStreamToken } from './useStreamToken';
+import { markClock } from './useWatchedToggle';
 import { readSimilar } from '../lib/similarItems';
 
 /**
@@ -27,6 +28,7 @@ export function useSimilarItems(itemId: string | undefined, limit = 12) {
     if (!itemId || auth.isLoading || !auth.isAuthenticated) return;
     const ctrl = new AbortController();
     setLoading(true);
+    const askedAt = markClock();
     void readSimilar<KatalogItem>((path, init) => fetch(path, init), itemId, limit, auth.user?.access_token ?? '', ctrl.signal).then(
       (found) => {
         // A read stopped to ask again (a new token) settles nothing: the row
@@ -41,6 +43,7 @@ export function useSimilarItems(itemId: string | undefined, limit = 12) {
         setItems(
           found.map((it) => ({
             ...it,
+            askedAt,
             poster_url: it.poster_url && enc ? `${it.poster_url}?stream=${enc}` : it.poster_url,
             backdrop_url: it.backdrop_url && enc ? `${it.backdrop_url}?stream=${enc}` : it.backdrop_url,
           })),

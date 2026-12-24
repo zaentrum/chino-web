@@ -196,6 +196,7 @@ function toCard(it: ItemDetail) {
           }
         : undefined,
     watchedAt: it.watched_at,
+    read: it,
   };
 }
 

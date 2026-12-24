@@ -115,6 +115,7 @@ export function PersonPage({ personId }: PersonPageProps) {
                 rating={it.rating ? it.rating.toFixed(1) : undefined}
                 type={it.type === 'series' ? 'series' : 'movie'}
                 watchedAt={it.watched_at}
+                read={it}
                 credit={formatRoles(it.roles) || undefined}
               />
             ))}

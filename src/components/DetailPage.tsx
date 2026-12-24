@@ -135,7 +135,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
   // recent click without a refetch. Starting over when itemId changes
   // matters because <DetailPage> is reused across navigations.
   const toggleWatched = useWatchedToggle();
-  const { shown, press } = useShownMark(itemId);
+  const { shown, press } = useShownMark(itemId, data ?? undefined);
   const watched = shown ?? !!data?.watched_at;
 
   // Resume position. `gen` in the deps refetches it on catalog bumps —
@@ -491,6 +491,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
                 rating: it.rating ? it.rating.toFixed(1) : undefined,
                 type: (it.type === 'series' ? 'series' : 'movie') as 'series' | 'movie',
                 watchedAt: it.watched_at,
+                read: it,
               }))}
             />
           ) : null}

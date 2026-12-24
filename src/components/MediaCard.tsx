@@ -3,7 +3,7 @@ import { Check, MoreVertical, Play, X } from 'lucide-react';
 import { FadeImage } from './FadeImage';
 import { stillAfter, type StillPicture } from '../lib/homeStills';
 import { useWatchlist } from '../hooks/useUserFlags';
-import { useShownMark, useWatchedToggle } from '../hooks/useWatchedToggle';
+import { useShownMark, useWatchedToggle, type MarkRead } from '../hooks/useWatchedToggle';
 import { usePlayTitle } from '../hooks/usePlayTitle';
 import { toApp } from '../lib/basepath';
 import { episodeCode } from '../lib/episodeFiles';
@@ -26,6 +26,9 @@ interface MediaCardProps {
   };
   progress?: number;
   watchedAt?: string | null;
+  // The item as it was read, `watchedAt` out of it: a later read says what
+  // the card shows of its mark over what was pressed here (useShownMark).
+  read?: MarkRead;
   // When set, the card adds a "Remove from Continue Watching" item to
   // its menu. Only the in-progress home rail wires this — other rails
   // leave it undefined and the item is omitted. The menu itself is on
@@ -69,7 +72,7 @@ interface MediaCardProps {
  * and on Continue watching its removal. A button over a picture has the
  * picture's contrast, and a smaller one reads as another button.
  */
-export function MediaCard({ id, title, image, year, rating, type, episode, progress, watchedAt, onRemoveFromContinueWatching, dropWhenWatched, credit, times, stills, caption }: MediaCardProps) {
+export function MediaCard({ id, title, image, year, rating, type, episode, progress, watchedAt, read, onRemoveFromContinueWatching, dropWhenWatched, credit, times, stills, caption }: MediaCardProps) {
   const still = stills !== undefined;
   const [picture, setPicture] = useState<StillPicture>(() => stills?.[0] ?? { src: '', fit: 'cover' });
   const watchlist = useWatchlist();
@@ -85,7 +88,7 @@ export function MediaCard({ id, title, image, year, rating, type, episode, progr
   // POST/DELETE to /me/items/{id}/watched and the chino:flag-changed
   // broadcast are not re-implemented here.
   const toggleWatched = useWatchedToggle();
-  const { shown, press } = useShownMark(id ?? '');
+  const { shown, press } = useShownMark(id ?? '', read);
   const watched = shown ?? !!watchedAt;
   // On rails that hide watched titles (`dropWhenWatched`), a card the
   // user just marked watched is collapsed out of view immediately — the
