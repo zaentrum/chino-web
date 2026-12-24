@@ -172,6 +172,14 @@ async function start() {
   return { manager, CouldntLoad, show: (inApp: ReactNode) => act(async () => rerender(tree(inApp))) };
 }
 
+/** Sent to the sign-in page. Waited for: its address needs a SHA-256, which
+ *  the test's clock doesn't move. */
+const toSignIn = () =>
+  vi.waitFor(() => {
+    expect(went.length).toBe(1);
+    expect(went[0].startsWith(`${ISSUER}/auth`)).toBe(true);
+  });
+
 const signInFailed = () => screen.queryByText("couldn't sign you in");
 const app = () => screen.queryByText('the app');
 
@@ -362,8 +370,7 @@ describe('an automatic renewal that gets no answer', () => {
     const { HttpError } = await import('../lib/loadFailure');
     await show(<CouldntLoad title="couldn't load the movies" error={new HttpError(401)} onRetry={() => undefined} />);
     await pass(3_000);
-    expect(went.length).toBe(1);
-    expect(went[0].startsWith(`${ISSUER}/auth`)).toBe(true);
+    await toSignIn();
     await pass(600_000);
     expect(went.length).toBe(1);
   });
@@ -631,13 +638,6 @@ describe('the app started with an access token that has run out', () => {
     const id = new URL(went[0]).searchParams.get('state');
     return JSON.parse(localStorage.getItem(`oidc.${id}`)!).data?.returnTo ?? null;
   };
-  /** Sent to the sign-in page. Waited for: its address needs a SHA-256, which
-   *  the test's clock doesn't move. */
-  const toSignIn = () =>
-    vi.waitFor(() => {
-      expect(went.length).toBe(1);
-      expect(went[0].startsWith(`${ISSUER}/auth`)).toBe(true);
-    });
   /** On screen soon: an answer's body, too, is read off the test's clock. */
   const shown = (what: () => HTMLElement | null) => vi.waitFor(() => expect(what()).not.toBeNull());
   /** As the browser tells the other tabs that the store changed. */
@@ -1109,10 +1109,9 @@ describe('a screen answered 401', () => {
     const { show } = await withScreen();
     await show();
     await pass(3_000);
-    expect(went.length).toBe(1);
+    await toSignIn();
     await pass(600_000);
     expect(went.length).toBe(1);
-    expect(went[0].startsWith(`${ISSUER}/auth`)).toBe(true);
     expect(sent.length).toBe(1);
   });
 });
