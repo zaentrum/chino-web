@@ -28,48 +28,71 @@ export interface MarkRead {
   askedAt?: number;
 }
 
+/** A title's presses, one for all that shows its mark. */
 interface Presses {
-  id: string;
   seq: number;
   /** The presses not yet answered, oldest first. */
   pending: { seq: number; watched: boolean; atOnce: boolean }[];
-  /** The newest press the server took, null once a later read says it. */
+  /** The newest press the server took. */
   taken: boolean | null;
   takenSeq: number;
   /** markClock() once it was taken: a read asked before cannot know it. */
   takenAt: number;
+  /** Shows these presses anew, on each that shows the title. */
+  shows: Set<() => void>;
 }
 
-const unpressed = (id: string): Presses => ({ id, seq: 0, pending: [], taken: null, takenSeq: 0, takenAt: 0 });
+/** By item id, kept while something on screen shows the title. */
+const titles = new Map<string, Presses>();
+
+function pressesOf(id: string): Presses {
+  let s = titles.get(id);
+  if (!s) titles.set(id, (s = { seq: 0, pending: [], taken: null, takenSeq: 0, takenAt: 0, shows: new Set() }));
+  return s;
+}
 
 /** The newest press that counts: one still on its way that shows at once
- *  and is newer than the last one taken, else that one. */
-function showing(s: Presses): boolean | null {
+ *  and is newer than the last one taken, else that one, unless it was taken
+ *  no later than `said`, the newest a surface's own read says. */
+function showing(s: Presses, said: number): boolean | null {
   const coming = s.pending.filter((p) => p.atOnce && p.seq > s.takenSeq).pop();
-  return coming ? coming.watched : s.taken;
+  if (coming) return coming.watched;
+  return s.takenAt > said ? s.taken : null;
 }
 
 /**
  * What a surface shows of an item's mark over what it read: `shown`, null
  * while that stands. `press` sends a mark or unmark, showing it `atOnce` or
- * only when taken. A refused press stops being shown, so once every press is
- * answered it shows the newest one the server took. Another `id` starts
- * over; a new `read` says what the server has, under the presses still on
- * their way - unless it was asked before the newest press was taken.
+ * only when taken, here and on every other surface of the item. A refused
+ * press stops being shown, so once every press is answered they show the
+ * newest one the server took. Another `id` starts over; a new `read` says
+ * what the server has, for this surface, under the presses still on their
+ * way - unless it was asked before the newest press was taken.
  */
 export function useShownMark(id: string, read?: MarkRead) {
   const [shown, setShown] = useState<boolean | null>(null);
-  const state = useRef(unpressed(id));
+  const said = useRef({ id, at: 0 });
+  const show = useCallback(() => setShown(showing(pressesOf(id), said.current.at)), [id]);
   useEffect(() => {
-    if (state.current.id !== id) state.current = unpressed(id);
-    if ((read?.askedAt ?? Infinity) >= state.current.takenAt) state.current.taken = null;
-    setShown(showing(state.current));
-  }, [id, read]);
+    const s = pressesOf(id);
+    s.shows.add(show);
+    return () => {
+      s.shows.delete(show);
+      if (!s.shows.size) titles.delete(id);
+    };
+  }, [id, show]);
+  useEffect(() => {
+    const s = pressesOf(id);
+    if (said.current.id !== id) said.current = { id, at: 0 };
+    if (read && (read.askedAt ?? Infinity) >= s.takenAt) said.current.at = s.takenAt;
+    show();
+  }, [id, read, show]);
   const press = useCallback(async (watched: boolean, atOnce: boolean, send: () => Promise<MarkOutcome>) => {
-    const s = state.current;
+    const s = pressesOf(id);
+    const redraw = () => s.shows.forEach((each) => each());
     const mine = { seq: ++s.seq, watched, atOnce };
     s.pending.push(mine);
-    setShown(showing(s));
+    redraw();
     const outcome = await send();
     s.pending.splice(s.pending.indexOf(mine), 1);
     // An older press answered late does not undo a newer one.
@@ -78,9 +101,9 @@ export function useShownMark(id: string, read?: MarkRead) {
       s.takenSeq = mine.seq;
       s.takenAt = ++takes;
     }
-    if (state.current === s) setShown(showing(s));
+    redraw();
     return outcome;
-  }, []);
+  }, [id]);
   return { shown, press };
 }
 
