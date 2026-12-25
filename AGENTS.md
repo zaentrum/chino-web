@@ -35,6 +35,7 @@ As `.github/workflows/ci.yml` runs them, in its jobs `build` and `docker`:
 npm ci
 npm test                      # node --test src/lib/*.test.ts && vitest run
 npm run build
+npx playwright install chromium && npm run test:browser
 docker build -t chino-web:ci .
 ```
 
@@ -42,6 +43,11 @@ The rules' tests (`src/lib/*.test.ts`) run under Node, which strips their types 
 tests of hooks and components (`src/**/*.test.tsx`) run under Vitest in a jsdom DOM
 (`vitest.config.ts`), with Vitest's fake timers and a stand-in for `fetch` and the sign-in
 (`src/test/`), never a real wait. Neither needs anything else or skips anything.
+
+The browser tests (`browser/*.spec.ts`, Playwright in Chromium) build the app and load it, with
+every other host blocked. The two typefaces are the app's own: `src/fonts.css` declares them
+from the pinned `@fontsource-variable` packages, their licences are in `public/licenses/`, and
+`browser/fonts.spec.ts` fails where the page asks another host for anything (T.C5).
 
 ## Run it
 
