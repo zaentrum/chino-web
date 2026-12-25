@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import '../src/fonts.css';
 import '../src/index.css';
 import { getRuntimeConfig, loadRuntimeConfig } from '../src/lib/runtimeConfig';
 import { keepStoredSignIn } from './oidc-stub';

@@ -34,6 +34,13 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The browser tests run headless: the headless shell is all they use.
+      - name: Browser for the browser tests
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Browser tests
+        run: npm run test:browser
+
   docker:
     needs: build
     runs-on: ubuntu-latest
