@@ -240,7 +240,7 @@ function EpisodeRow({
       // A row lit by the pointer or the focus goes darker, to bg-2: lit to
       // surface-2 it took the colour of its actions line's off buttons,
       // and they went into it.
-      className={`relative flex items-stretch gap-4 text-left hover:bg-chino-bg-2 focus-within:bg-chino-bg-2 transition-colors group ${
+      className={`relative grid grid-cols-[8rem_minmax(0,1fr)] sm:flex items-stretch gap-x-4 text-left hover:bg-chino-bg-2 focus-within:bg-chino-bg-2 transition-colors group ${
         several ? 'px-3 py-3 border border-chino-accent/50 bg-chino-bg/60' : 'w-full px-4 py-3'
       } ${focused ? 'bg-chino-bg-2 outline outline-2 -outline-offset-2 outline-chino-cyan' : ''}`}
     >
@@ -273,7 +273,11 @@ function EpisodeRow({
           </div>
         ) : null}
       </div>
-      <div className="flex-1 min-w-0">
+      {/* On a phone held upright the column is no box of its own: the text
+          stands beside the still and the actions line under both, across the
+          row (docs/chino, the episode row on a phone). */}
+      <div className="contents sm:block sm:flex-1 sm:min-w-0">
+      <div className="min-w-0">
         <div className="flex items-baseline gap-3">
           {/* Not positioned itself, so its ::after (absolute, inset-0)
               covers the row, the nearest positioned ancestor. Its name is
@@ -350,12 +354,13 @@ function EpisodeRow({
         {!several && ep.description ? (
           <p className="text-chino-muted text-sm mt-1 line-clamp-2">{ep.description}</p>
         ) : null}
+      </div>
         {/* The row's actions line: watched, then add to list - the file's,
             as everything of the row is. */}
         <div
           role="group"
           aria-label={`${epLabel} ${rowTitle}`.trim()}
-          className={`relative mt-3 flex flex-wrap ${ACTION_GAP} ${pickerOpen ? 'z-40' : 'z-10'}`}
+          className={`relative col-span-2 justify-self-start mt-3 flex flex-wrap ${ACTION_GAP} ${pickerOpen ? 'z-40' : 'z-10'}`}
         >
           <WatchedToggle
             watched={watched}
