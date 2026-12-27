@@ -142,7 +142,8 @@ function WatchHistoryBody() {
   const empty = allMonths ? emptyState(kind, allMonths) : null;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 text-chino-text">
+    // On a phone the frame's own 16 px are the margin: the rows need the width.
+    <div className="max-w-6xl mx-auto md:px-6 py-6 text-chino-text">
       <h1 className="hidden md:block text-2xl font-semibold mb-4">{HISTORY_WORDS.title}</h1>
       <div className="flex flex-col gap-3 mb-6">
         {offered ? <HistoryChoice label={HISTORY_WORDS.title} options={HISTORY_VIEWS} value={view} onChange={setView} /> : null}
@@ -294,12 +295,20 @@ function HistoryRow({ entry, seriesTitle, onChanged }: { entry: WatchHistoryEntr
     <div className="flex items-center hover:bg-chino-surface-2 transition-colors">
     <a
       href={toApp(`/i/${encodeURIComponent(entry.id)}`)}
-      className="flex-1 min-w-0 flex items-center gap-3 px-3 py-2 chino-focus-inset"
+      className="flex-1 min-w-0 flex items-center gap-2 md:gap-3 px-2 md:px-3 py-2 chino-focus-inset"
     >
       <div className="shrink-0 w-11 h-11 flex items-center justify-center border border-chino-border-2 text-lg tabular-nums text-chino-fg">
         {day !== null ? day : null}
       </div>
-      <div className={`relative h-14 ${isEpisode ? 'aspect-video' : 'aspect-[2/3]'} overflow-hidden bg-chino-bg shrink-0`}>
+      {/* On a phone an episode's still gives up width, down to a poster's,
+          for the show's name to stand on one line. */}
+      <div
+        className={`relative h-14 overflow-hidden bg-chino-bg ${
+          isEpisode
+            ? 'max-md:w-[6.222rem] max-md:min-w-[2.333rem] max-md:shrink-[1000] md:aspect-video md:shrink-0'
+            : 'aspect-[2/3] shrink-0'
+        }`}
+      >
         <FadeImage
           src={thumb}
           alt=""
@@ -314,13 +323,13 @@ function HistoryRow({ entry, seriesTitle, onChanged }: { entry: WatchHistoryEntr
           }}
         />
       </div>
-      <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium text-chino-fg break-words">
+      <div className={`flex-1 min-w-0 ${isEpisode ? 'max-md:basis-auto max-md:min-w-[5rem]' : ''}`}>
+        <div className={`text-sm font-medium text-chino-fg break-words ${isEpisode ? 'max-md:truncate' : ''}`}>
           {isEpisode ? seriesTitle || entry.title : entry.title}
           {!isEpisode && entry.year ? <span className="ml-1.5 font-normal text-chino-muted">{entry.year}</span> : null}
         </div>
         {isEpisode ? (
-          <div className="text-xs truncate mt-0.5">
+          <div className="text-xs truncate mt-0.5 max-md:w-0 max-md:min-w-full">
             {epLabel ? (
               <>
                 <span className="text-chino-accent">{epLabel}</span>
