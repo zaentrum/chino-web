@@ -145,6 +145,29 @@ export function sameLanguage(want: string | null | undefined, code: string | nul
   return !wr || !tr || wr === tr;
 }
 
+/**
+ * The subtitle language of a person who chose none (docs/chino, settings
+ * 16.4.9): the browser's, where the server offers it, else off. A server
+ * that names no languages offers every one; null, not known yet, is off.
+ */
+export function firstSubtitleLanguage(browser: string | null, serverLanguages: readonly string[] | null): string {
+  const lang = normalizeLang(browser);
+  if (!lang || !serverLanguages) return SUBTITLES_OFF;
+  // Chinese is offered in one script or the other: a region says which.
+  let want = lang;
+  if (lang === 'zh') {
+    try {
+      const script = new Intl.Locale(languageTag(browser)).maximize().script;
+      if (script) want = `${lang}-${script}`;
+    } catch {
+      /* no script to tell */
+    }
+  }
+  if (serverLanguages.length === 0) return want;
+  const offered = serverLanguages.find((l) => sameLanguage(want, l)) ?? serverLanguages.find((l) => sameLanguage(lang, l) && !scriptOf(languageTag(l)));
+  return offered ? languageTag(offered) : SUBTITLES_OFF;
+}
+
 // Within a language: plain, for deaf and hard of hearing, foreign-language
 // parts only, then the ones the platform made.
 function kindRank(e: SubtitleEntry): number {

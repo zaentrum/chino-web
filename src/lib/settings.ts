@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
+import type { Field } from './accountSettings.ts';
 import { BINGE_SESSION_PREFIX } from './accountData.ts';
 
 /**
- * User-tunable client-side settings. Persisted to localStorage so each
- * device keeps its own preferences without a backend round-trip.
+ * The playback settings as the app holds them, and what this device keeps of
+ * them (localStorage `chino:settings:v1`): the settings themselves where the
+ * server doesn't keep them with the account (lib/accountSettings.ts), one for
+ * everyone who watches here.
  *
  * The binge block controls auto-skip behaviour during episode runs:
  *   - autoSkipIntro      flips on the "watching intro in N… skipping"
@@ -28,8 +31,8 @@ export interface ChinoSettings {
     preferredLang: string; // 'eng' / 'deu' / … / 'off'
   };
   // Default audio language. The player picks the closest matching
-  // audio track on each item; 'orig' = whatever TMDB lists as the
-  // item's `original_language`. A manual switch in the audio menu
+  // audio track on each item; 'orig' = the title's original language,
+  // as /play/info marks its tracks. A manual switch in the audio menu
   // overrides for the current playback only — next item reverts to
   // this preference.
   audio: {
@@ -51,7 +54,7 @@ export const DEFAULT_SETTINGS: ChinoSettings = {
 // The settings are this device's, whoever signs in, and stay when an
 // account is deleted; the binge sessions are the account's viewing, and go
 // with it (lib/accountData.ts).
-const SETTINGS_KEY = 'chino:settings:v1';
+export const SETTINGS_KEY = 'chino:settings:v1';
 // How long an inter-episode pause still counts as a binge continuation:
 // 6 hours, long enough to cover a dinner break, short enough that "I came
 // back the next day" resets the auto-skip behaviour so the user sees the
@@ -130,8 +133,19 @@ function keptCountdown(s: ChinoSettings): ChinoSettings {
   return s;
 }
 
-/** Hook returning the current settings plus an updater that persists. */
-export function useSettings(): [ChinoSettings, (s: ChinoSettings) => void] {
+/** Changes one setting on this device and leaves the others as they are
+ *  stored now: another tab's change is not undone. */
+export function saveSetting(field: Field, value: string | number | boolean) {
+  const s = loadSettings();
+  if (field === 'audio_language') saveSettings({ ...s, audio: { preferredLang: value as string } });
+  else if (field === 'subtitle_language') saveSettings({ ...s, subtitles: { preferredLang: value as string } });
+  else if (field === 'auto_skip_intro') saveSettings({ ...s, binge: { ...s.binge, autoSkipIntro: value as boolean } });
+  else if (field === 'auto_play_next') saveSettings({ ...s, binge: { ...s.binge, autoPlayNext: value as boolean } });
+  else saveSettings({ ...s, binge: { ...s.binge, countdownSec: value as number } });
+}
+
+/** Hook returning what this device keeps, as it is now. */
+export function useSettings(): [ChinoSettings] {
   const [s, setS] = useState<ChinoSettings>(loadSettings);
   useEffect(() => {
     const onChange = () => setS(loadSettings());
@@ -142,11 +156,7 @@ export function useSettings(): [ChinoSettings, (s: ChinoSettings) => void] {
       window.removeEventListener('storage', onChange);
     };
   }, []);
-  const update = (next: ChinoSettings) => {
-    setS(next);
-    saveSettings(next);
-  };
-  return [s, update];
+  return [s];
 }
 
 // ----------------------------------------------------------------------

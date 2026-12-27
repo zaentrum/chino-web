@@ -11,6 +11,8 @@
 // picks: the audio is theirs until the title ends. Pure: audioPick.test.ts
 // runs it under node --test.
 
+import { normalizeLang } from './languages.ts';
+
 /** What the audio to start on was last picked for, and whether the person
  *  has picked since. */
 export interface AudioPick {
@@ -48,4 +50,33 @@ export function playerPicked(title: string, caps: string): AudioPick {
  *  theirs for the rest of the title. */
 export function personPicked(pick: AudioPick): AudioPick {
   return pick.byPerson ? pick : { ...pick, byPerson: true };
+}
+
+/** A track of /play/info's audio_tracks, as far as the pick reads one. */
+export interface AudioTrackFacts {
+  index: number;
+  language?: string;
+  default?: boolean;
+  /** In the title's original language (docs/chino, subtitles 12.C10). */
+  original?: boolean;
+}
+
+/**
+ * The track a title starts on, by the audio setting `pref`: 'orig', a track
+ * in the title's original language, the file's default among several; a
+ * language, its first track. Else the file's default; null where there is
+ * none, which leaves the first.
+ */
+export function startingTrack(tracks: readonly AudioTrackFacts[], pref: string): number | null {
+  let match: AudioTrackFacts | undefined;
+  if (pref === 'orig') {
+    const marked = tracks.filter((t) => t.original === true);
+    match = marked.find((t) => t.default) ?? marked[0];
+  } else if (pref) {
+    // Codes compared as languages: a track tagged "ger" is the "de" the
+    // setting names.
+    const want = normalizeLang(pref);
+    match = tracks.find((t) => want !== '' && normalizeLang(t.language) === want);
+  }
+  return (match ?? tracks.find((t) => t.default))?.index ?? null;
 }

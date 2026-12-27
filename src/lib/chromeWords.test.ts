@@ -36,7 +36,7 @@ import {
 
 const classes = (look: string) => look.split(/\s+/);
 
-test("Settings' chrome in the mono face, lowercase: the heading, the groups' names, reset to defaults, report a bug", () => {
+test("Settings' chrome in the mono face, lowercase: the heading, the groups' names, report a bug", () => {
   assert.deepEqual(SETTINGS_WORDS, {
     heading: 'settings',
     language: 'language',
@@ -45,7 +45,6 @@ test("Settings' chrome in the mono face, lowercase: the heading, the groups' nam
     reportBug: 'report a bug',
     addons: 'addons',
     about: 'about',
-    reset: 'reset to defaults',
   });
   for (const w of Object.values(SETTINGS_WORDS)) assert.equal(w, w.toLowerCase(), w);
   for (const look of [PAGE_HEADING, CARD_TITLE, QUIET_BUTTON]) assert.ok(classes(look).includes('font-mono'), look);
@@ -312,7 +311,7 @@ test("16.C4: the countdown is the design system's select, \"Countdown\", 1 s to 
   const page = source('sections/SettingsPage.tsx');
   assert.match(
     page,
-    /<SelectField\s+label=\{SETTINGS_LABELS\.countdown\}\s+hint=\{SETTINGS_HINTS\.countdown\}\s+value=\{String\(binge\.countdownSec\)\}\s+options=\{COUNTDOWN_CHOICES\.map\(\(n\) => \(\{ value: String\(n\), label: countdownText\(n\) \}\)\)\}\s+onChange=\{\(v\) => updateBinge\(\{ countdownSec: Number\(v\) \}\)\}/,
+    /<SelectField\s+label=\{SETTINGS_LABELS\.countdown\}\s+hint=\{SETTINGS_HINTS\.countdown\}\s+value=\{String\(binge\.countdownSec\)\}\s+options=\{COUNTDOWN_CHOICES\.map\(\(n\) => \(\{ value: String\(n\), label: countdownText\(n\) \}\)\)\}\s+onChange=\{\(v\) => changeSetting\('countdown_seconds', Number\(v\)\)\}/,
   );
   assert.doesNotMatch(page, /type="range"|Countdown before auto-skip|Seconds between the countdown/);
   assert.equal(SETTINGS_HINTS.countdown, 'Seconds the player counts down before it skips the intro or starts the next episode.');

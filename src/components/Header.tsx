@@ -5,6 +5,7 @@ import { useStreamToken } from '../hooks/useStreamToken';
 import { forgetTabAccountData } from '../auth/tabAccount';
 import { forgetWatchlistChoice } from '../hooks/useWatchlistByKind';
 import { forgetHomeRowsChoice } from '../hooks/useHomeRows';
+import { forgetPlaybackSettings } from '../hooks/usePlaybackSettings';
 import { forgetContributions, useContributions } from '../hooks/useContributions';
 import { FadeImage } from './FadeImage';
 import { Avatar } from './Avatar';
@@ -303,6 +304,7 @@ export function Header({ onSettings, onHome, view }: HeaderProps = {}) {
     closeMenu('item');
     forgetWatchlistChoice(auth.user?.access_token);
     forgetHomeRowsChoice(auth.user?.access_token);
+    forgetPlaybackSettings(auth.user?.access_token);
     forgetContributions(auth.user?.access_token);
     forgetTabAccountData();
     void auth.signoutRedirect();

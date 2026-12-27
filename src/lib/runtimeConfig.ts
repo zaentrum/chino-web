@@ -45,6 +45,9 @@ export interface RuntimeConfig {
     /** The server ranks the watch history's most watched
      *  (`/me/viewings/most-watched`, docs/chino, settings 16.C32). */
     historyMostWatched: boolean;
+    /** The server keeps the five playback settings with the account
+     *  (docs/chino, settings 16.4.9; 16.C33). */
+    playbackSettings: boolean;
   };
 }
 
@@ -54,7 +57,7 @@ export interface RuntimeConfig {
  * gets the feature hidden rather than offered and then failing.
  */
 export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
-  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown; most_watched?: unknown; history_most_watched?: unknown } } | null)
+  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown; most_watched?: unknown; history_most_watched?: unknown; playback_settings?: unknown } } | null)
     ?.features;
   return {
     feedback: features?.feedback === true,
@@ -63,6 +66,7 @@ export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
     extensions: features?.extensions === true,
     mostWatched: features?.most_watched === true,
     historyMostWatched: features?.history_most_watched === true,
+    playbackSettings: features?.playback_settings === true,
   };
 }
 
@@ -108,6 +112,12 @@ export function mostWatchedOffered(): boolean {
  *  watched (lib/historyMostWatched.ts). */
 export function historyMostWatchedOffered(): boolean {
   return RUNTIME?.features.historyMostWatched === true;
+}
+
+/** Whether this server keeps the five playback settings with the account
+ *  (lib/accountSettings.ts); else they are this device's. */
+export function playbackSettingsOffered(): boolean {
+  return RUNTIME?.features.playbackSettings === true;
 }
 
 /**

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { stripBase, toApp } from './lib/basepath';
 import { searchHasWords } from './lib/search';
 import { AuthGate } from './auth/AuthGate';
+import { PlaybackSettingsSync } from './hooks/usePlaybackSettings';
 import { ChinoApp } from './components/chino/ChinoApp';
 import { ExtraPlayerPage, PlayerPage } from './components/PlayerPage';
 import { DetailPage } from './components/DetailPage';
@@ -123,6 +124,7 @@ export function App() {
   const routeKey = `${route.pops} ${route.path}${route.search}`;
   return (
     <AuthGate>
+      <PlaybackSettingsSync />
       {/* h-full so ChinoApp's `size-full` has a sized parent — without
           it the sidebar collapses to content height and the bottom-
           anchored settings cell rides up next to the nav. */}

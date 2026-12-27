@@ -40,7 +40,6 @@ export const SETTINGS_WORDS = {
   addons: 'addons',
   /** The page's last group, the app's version in it (16.4.6). */
   about: 'about',
-  reset: 'reset to defaults',
 } as const;
 
 /** The settings' names, in the body face as a field's label is (16.9). */

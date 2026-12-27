@@ -20,8 +20,12 @@
 //  - the service worker's artwork cache (public/sw.js), keyed by those
 //    addresses: the worker is asked to drop it, and never waited for.
 //
+// The account's copy of its playback settings (`chino:playbackSettings:<sub>`)
+// goes by its subject (lib/accountSettings.ts forget).
+//
 // What stays is the browser's own, no account's: the settings
-// (`chino:settings:v1`, this device's preferences, whoever signs in), the
+// (`chino:settings:v1`, this device's preferences where the server keeps none
+// with the account, whoever signs in), the
 // fill (`chino:picture:fill`), the install hint dismissed
 // (`chino:ios-install-hint-dismissed`), the server's subtitle languages
 // (`chino:subtitleLanguages`), the tab's sign-in steps (`chino.signInAgain`)

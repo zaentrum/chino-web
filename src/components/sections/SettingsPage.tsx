@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { AlertTriangle, Bug, ChevronDown } from 'lucide-react';
-import { COUNTDOWN_CHOICES, DEFAULT_SETTINGS, countdownText, useSettings } from '../../lib/settings';
+import { COUNTDOWN_CHOICES, countdownText } from '../../lib/settings';
+import { changeSetting, usePlaybackSettings, useReadPlaybackSettings } from '../../hooks/usePlaybackSettings';
 import { BugReportDialog } from '../BugReportDialog';
 import { CouldntLoad } from '../CouldntLoad';
 import { LoadingState } from '../LoadingState';
@@ -63,9 +64,10 @@ function useSubtitleLanguages() {
 }
 
 /**
- * Client-side settings page. All values live in localStorage; the
- * server doesn't see them and they're per-device — that's the right
- * scope for playback ergonomics like binge auto-skip behaviour.
+ * The settings page. Audio, subtitles, the two switches of binge watching and
+ * the countdown are the account's where the server keeps them, else this
+ * device's (hooks/usePlaybackSettings.ts, docs/chino, settings 16.4.9); a
+ * change applies at once, a field at a time.
  *
  * Its groups, in their order (docs/chino, settings 16.3, 16.4; 16.C1):
  * language, binge watching, watchlist, home, feedback, then the server's addons
@@ -76,9 +78,11 @@ function useSubtitleLanguages() {
  * page's heading (ChinoApp, 2.C5).
  */
 export function SettingsPage() {
-  const [settings, setSettings] = useSettings();
   const [bugDialogOpen, setBugDialogOpen] = useState(false);
   const subtitleLanguages = useSubtitleLanguages();
+  // Read again as settings open: they may have changed on another device.
+  useReadPlaybackSettings();
+  const { settings, refused } = usePlaybackSettings(subtitleLanguages.list);
   // The account's Separate movies and shows, read again as settings open.
   const byKind = useWatchlistByKind(true);
   // The account's rows of home that are switched off, read again as well.
@@ -93,9 +97,6 @@ export function SettingsPage() {
     heading?.focus({ preventScroll: true });
   }, []);
   const binge = settings.binge;
-
-  const updateBinge = (patch: Partial<typeof binge>) =>
-    setSettings({ ...settings, binge: { ...binge, ...patch } });
 
   return (
     <div className="max-w-5xl">
@@ -115,8 +116,9 @@ export function SettingsPage() {
               hint={AUDIO_SETTING_TEXT}
               value={settings.audio.preferredLang}
               options={audioOptions(settings.audio.preferredLang)}
-              onChange={(v) => setSettings({ ...settings, audio: { preferredLang: v } })}
+              onChange={(v) => changeSetting('audio_language', v)}
             />
+            <NotSaved why={refused.audio_language} />
             {subtitleLanguages.error ? (
               <CouldntLoad
                 title={couldntLoad('the subtitle languages')}
@@ -130,13 +132,17 @@ export function SettingsPage() {
                 hint={SUBTITLE_SETTING_TEXT}
                 value={settings.subtitles.preferredLang}
                 options={subtitleOptions(subtitleLanguages.list, settings.subtitles.preferredLang)}
-                onChange={(v) => setSettings({ ...settings, subtitles: { preferredLang: v } })}
+                onChange={(v) => {
+                  // The one that shows as set is no change.
+                  if (!sameChoice(v, settings.subtitles.preferredLang)) changeSetting('subtitle_language', v);
+                }}
               />
             ) : (
               <div className="p-4">
                 <LoadingState message="Loading the subtitle languages…" />
               </div>
             )}
+            <NotSaved why={refused.subtitle_language} />
           </Group>
         </div>
 
@@ -146,21 +152,24 @@ export function SettingsPage() {
               label="Auto-skip intros"
               help={SETTINGS_HINTS.autoSkipIntro}
               value={binge.autoSkipIntro}
-              onChange={(v) => updateBinge({ autoSkipIntro: v })}
+              onChange={(v) => changeSetting('auto_skip_intro', v)}
             />
+            <NotSaved why={refused.auto_skip_intro} />
             <Toggle
               label="Auto-play next episode"
               help={SETTINGS_HINTS.autoPlayNext}
               value={binge.autoPlayNext}
-              onChange={(v) => updateBinge({ autoPlayNext: v })}
+              onChange={(v) => changeSetting('auto_play_next', v)}
             />
+            <NotSaved why={refused.auto_play_next} />
             <SelectField
               label={SETTINGS_LABELS.countdown}
               hint={SETTINGS_HINTS.countdown}
               value={String(binge.countdownSec)}
               options={COUNTDOWN_CHOICES.map((n) => ({ value: String(n), label: countdownText(n) }))}
-              onChange={(v) => updateBinge({ countdownSec: Number(v) })}
+              onChange={(v) => changeSetting('countdown_seconds', Number(v))}
             />
+            <NotSaved why={refused.countdown_seconds} />
           </Group>
 
           {/* The account's, kept by the server, where it keeps it and fills a
@@ -174,15 +183,7 @@ export function SettingsPage() {
                 busy={byKind.reading || byKind.saving !== null}
                 onChange={(v) => byKind.press(v)}
               />
-              {byKind.saveFailed ? (
-                <div role="alert" className="flex items-start gap-2 bg-chino-red/10 border border-chino-red/30 px-3 py-2 m-4 text-sm">
-                  <AlertTriangle className="w-4 h-4 text-chino-red mt-0.5 shrink-0" aria-hidden="true" />
-                  <p>
-                    <span className="text-white font-medium">{BY_KIND_SAVE_FAILED}</span>{' '}
-                    <span className="text-chino-text">{failureReason(caseOf(byKind.saveFailed, 'list'))}</span>
-                  </p>
-                </div>
-              ) : null}
+              <NotSaved why={byKind.saveFailed} />
             </Group>
           )}
 
@@ -199,15 +200,7 @@ export function SettingsPage() {
                 onChange={(v) => homeRows.press(row.id, v)}
               />
             ))}
-            {homeRows.saveFailed ? (
-              <div role="alert" className="flex items-start gap-2 bg-chino-red/10 border border-chino-red/30 px-3 py-2 m-4 text-sm">
-                <AlertTriangle className="w-4 h-4 text-chino-red mt-0.5 shrink-0" aria-hidden="true" />
-                <p>
-                  <span className="text-white font-medium">{BY_KIND_SAVE_FAILED}</span>{' '}
-                  <span className="text-chino-text">{failureReason(caseOf(homeRows.saveFailed, 'list'))}</span>
-                </p>
-              </div>
-            ) : null}
+            <NotSaved why={homeRows.saveFailed} />
           </Group>
           )}
 
@@ -230,13 +223,22 @@ export function SettingsPage() {
         </div>
       </div>
 
-      <div className="mt-8 pt-6 border-t border-chino-border-2">
-        <button onClick={() => setSettings(DEFAULT_SETTINGS)} className={QUIET_BUTTON}>
-          {SETTINGS_WORDS.reset}
-        </button>
-      </div>
-
       {bugDialogOpen && <BugReportDialog onClose={() => setBugDialogOpen(false)} />}
+    </div>
+  );
+}
+
+/** A change the server didn't take, under its setting (16.8): the setting
+ *  has gone back. */
+function NotSaved({ why }: { why: unknown }) {
+  if (!why) return null;
+  return (
+    <div role="alert" className="flex items-start gap-2 bg-chino-red/10 border border-chino-red/30 px-3 py-2 m-4 text-sm">
+      <AlertTriangle className="w-4 h-4 text-chino-red mt-0.5 shrink-0" aria-hidden="true" />
+      <p>
+        <span className="text-white font-medium">{BY_KIND_SAVE_FAILED}</span>{' '}
+        <span className="text-chino-text">{failureReason(caseOf(why, 'list'))}</span>
+      </p>
     </div>
   );
 }

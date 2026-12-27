@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useAuth } from 'react-oidc-context';
 import { Captions, ChevronDown, Volume2, VolumeX, Maximize, Minimize, Play, Pause, ArrowLeft, House, Loader2, Info, X, Settings, SkipForward, ChevronLeft, ChevronRight, Gauge, AlertTriangle, Youtube, Rewind, FastForward, ZoomIn } from 'lucide-react';
 import Hls from 'hls.js';
-import { useSettings, loadSettings, isBingeContinuation, recordEpisodePlay } from '../lib/settings';
+import { isBingeContinuation, recordEpisodePlay } from '../lib/settings';
+import { holdSettings, usePlaybackSettings } from '../hooks/usePlaybackSettings';
 import {
   MENU_HEADER,
   MENU_HEADERS,
@@ -55,7 +56,7 @@ import { markWatched, saveProgress, type PlayerWriter } from '../lib/playerWrite
 import { tabMayWrite } from '../auth/tabAccount';
 import { episodeCode, fileNeighbours, type FileEpisode } from '../lib/episodeFiles';
 import { audioChipLabel, audioDetail, audioLabels, audioRenditionFor, normalizeLang } from '../lib/languages';
-import { NO_AUDIO_PICK, answerPicksAudio, personPicked, playerPicked, type AudioPick } from '../lib/audioPick';
+import { NO_AUDIO_PICK, answerPicksAudio, personPicked, playerPicked, startingTrack, type AudioPick } from '../lib/audioPick';
 import { NOT_SERVED, answerLine, servedLabel, type Served } from '../lib/switchHistory';
 import {
   NO_SIDECARS,
@@ -221,6 +222,8 @@ interface TrackInfo {
    *  the 5.1 companions beside the stereo renditions), its GROUP-ID: a
    *  rendition of what plays, in its own codec and channels. */
   group?: string;
+  /** An audio track in the title's original language (12.C10). */
+  original?: boolean;
 }
 
 interface PlayInfo {
@@ -875,12 +878,18 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     }),
   );
 
-  // User-tuned binge settings (read once at mount; the hook re-fires
-  // on chino:settings-changed so the player picks up updates without
-  // a reload). isBingeContin gates the auto-skip behaviour to *only*
+  // User-tuned binge settings, as they are now: the account's or the
+  // device's (hooks/usePlaybackSettings.ts). isBingeContin gates the auto-skip behaviour to *only*
   // the "you're watching another episode of this series within the
   // 6-hour window" case — fresh sessions still see the intro.
-  const [settings] = useSettings();
+  const { settings } = usePlaybackSettings(serverSubLangs);
+  // The audio and subtitle settings the title goes by, held from the first
+  // /play/info (or its failure) on: an answer of the settings' read that
+  // comes later leaves what is playing as it is (docs/chino, settings
+  // 16.4.9).
+  const heldRef = useRef<ReturnType<typeof holdSettings> | null>(null);
+  const trackSettings = () => (heldRef.current ??= holdSettings())(serverSubLangs);
+  const tracks = heldRef.current ? heldRef.current(serverSubLangs) : settings;
   const isBingeContin = useMemo(
     () => isBingeContinuation(parentSeriesId ?? undefined, itemId),
     [parentSeriesId, itemId],
@@ -1539,30 +1548,9 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   const applyInfo = (j: PlayInfo, caps: string) => {
     setInfo(j);
     if (j.duration_ms) setApiDurationSec(j.duration_ms / 1000);
-    // Pick the initial audio track. Three tiers:
-    //   1. User's Settings preference (Preferred audio language).
-    //      ISO 639-2 codes ('eng' / 'deu' / …). 'orig' = keep the
-    //      file's default flag (source usually marks original lang).
-    //   2. The file's default-disposition track (ffprobe).
-    //   3. Index 0 (React useState default).
-    // Each tier only applies if the prior tier didn't already pin a
-    // non-default index — so a German movie with user pref 'eng'
-    // and an English audio track WILL switch off the source default.
-    const tracks = j.audio_tracks ?? [];
-    let picked: number | null = null;
-    const pref = loadSettings().audio.preferredLang;
-    if (pref && pref !== 'orig') {
-      // Codes compared as languages: a track tagged "ger" is the
-      // "deu" the setting names.
-      const match = tracks.find(
-        (t) => normalizeLang(t.language) !== '' && normalizeLang(t.language) === normalizeLang(pref),
-      );
-      if (match) picked = match.index;
-    }
-    if (picked === null) {
-      const defaultAudio = tracks.find((t) => t.default);
-      if (defaultAudio) picked = defaultAudio.index;
-    }
+    // The audio to start on (lib/audioPick.ts startingTrack): the setting's,
+    // as it was when the title started, else the file's default.
+    const picked = startingTrack(j.audio_tracks ?? [], trackSettings().audio.preferredLang);
     // Not on every answer: a later one for the same title and caps - a
     // renewed sign-in asks again - brings the facts above, and leaves the
     // audio as it is; so does any answer once the person has picked.
@@ -1825,13 +1813,13 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   const subMenu = useMemo(
     () =>
       subtitleMenu(subEntries, {
-        preferred: settings.subtitles.preferredLang,
-        audio: settings.audio.preferredLang,
+        preferred: tracks.subtitles.preferredLang,
+        audio: tracks.audio.preferredLang,
         device: browserLang,
         serverLanguages: serverSubLangs ?? [],
         on: activeSubId,
       }),
-    [subEntries, settings.subtitles.preferredLang, settings.audio.preferredLang, browserLang, serverSubLangs, activeSubId],
+    [subEntries, tracks.subtitles.preferredLang, tracks.audio.preferredLang, browserLang, serverSubLangs, activeSubId],
   );
   // The subtitle on, as the menu lists it: a track tagged with no language
   // there takes the language of the twin it stands for (its <track
@@ -1928,12 +1916,12 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     if (!subsSettled || !infoSettled) return;
     const id = autoSubtitle(subMenu, {
       audioLang: playingAudioLang,
-      subtitlePref: settings.subtitles.preferredLang,
+      subtitlePref: trackSettings().subtitles.preferredLang,
     });
     // The same choice again is no change: the tracks, the PGS renderer and
     // the timing offset stay as they are.
     setSubChoice((prev) => playerChooses(prev, id));
-  }, [subsSettled, infoSettled, subMenu, playingAudioLang, settings.subtitles.preferredLang]);
+  }, [subsSettled, infoSettled, subMenu, playingAudioLang, tracks.subtitles.preferredLang]);
 
   // The menu's old key is not read any more; drop it.
   useEffect(() => {
