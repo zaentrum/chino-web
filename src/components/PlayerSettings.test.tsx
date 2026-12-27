@@ -48,6 +48,7 @@ function storage() {
 
 let settingsAnswer: () => Promise<void>;
 let audio: string;
+let subtitles: string | null;
 let asked: string[];
 
 /** The player of one title, its server keeping `audio` for the account. */
@@ -75,6 +76,8 @@ beforeEach(() => {
   hls.FakeHls.picked = [];
   asked = [];
   audio = 'original';
+  subtitles = null;
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['de-CH']);
   settingsAnswer = async () => {};
   vi.stubGlobal('localStorage', storage());
   vi.stubGlobal('sessionStorage', storage());
@@ -87,7 +90,10 @@ beforeEach(() => {
     configurable: true,
     get: () => Object.assign(new EventTarget(), { length: 0 }),
   });
-  vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }));
+  // jsdom has no text track behind a <track>.
+  const track = Object.assign(new EventTarget(), { mode: 'disabled', cues: null, activeCues: null });
+  Object.defineProperty(window.HTMLTrackElement.prototype, 'track', { configurable: true, get: () => track });
+  vi.stubGlobal('matchMedia',() => Object.assign(new EventTarget(), { matches: false }));
   const Observer = class {
     observe() {}
     unobserve() {}
@@ -111,10 +117,16 @@ beforeEach(() => {
           { index: 1, codec: 'aac', language: 'eng' },
           { index: 2, codec: 'aac', language: 'jpn', original: true },
         ],
+        subtitle_tracks: [
+          { index: 0, codec: 'subrip', language: 'ger' },
+          { index: 1, codec: 'subrip', language: 'eng' },
+        ],
       };
+    else if (path === '/api/v1/subtitles/languages') body = { languages: ['en', 'de'] };
+    else if (path === '/api/v1/items/title-1/subtitles') body = { subtitles: [] };
     else if (path === '/api/v1/me/settings') {
       await settingsAnswer();
-      body = { audio_language: audio, subtitle_language: null, auto_skip_intro: null, auto_play_next: null, countdown_seconds: null };
+      body = { audio_language: audio, subtitle_language: subtitles, auto_skip_intro: null, auto_play_next: null, countdown_seconds: null };
     }
     return new Response(JSON.stringify(body ?? {}), { status: body ? 200 : 404, headers: { 'content-type': 'application/json' } });
   });
@@ -151,4 +163,19 @@ test('a title starts without waiting for the settings, and keeps its audio when 
   for (let i = 0; i < 6; i++) await pass(10);
   expect(hls.FakeHls.picked.at(-1)).toBe('ja');
   expect(hls.FakeHls.picked).not.toContain('en');
+});
+
+/** The subtitle on, by its <track>'s language. */
+const subtitleOn = () => document.querySelector('track')?.getAttribute('srclang');
+
+test("a playing title keeps its subtitles when the settings' answer comes", async () => {
+  subtitles = 'en';
+  let answer = () => {};
+  settingsAnswer = () => new Promise<void>((resolve) => (answer = resolve));
+  await player();
+  // The first value: the browser's language, which the server offers.
+  expect(subtitleOn()).toBe('de');
+  answer();
+  for (let i = 0; i < 6; i++) await pass(10);
+  expect(subtitleOn()).toBe('de');
 });
