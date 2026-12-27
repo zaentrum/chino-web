@@ -50,6 +50,14 @@ npm run build      # type-check + Vite production build → dist/
 
 The build emits a static SPA in `dist/` that any web server can host.
 
+## Design system
+
+`@nalet/design-system` is a release's tarball in `vendor/`, which `package.json`
+installs by its path and the `Dockerfile` copies before `npm ci`. The app takes
+its components from `src/components/designSystem.ts` alone, which brings their
+stylesheet. A newer release is taken in by putting its tarball in `vendor/` in
+place of the old one, then `npm install file:vendor/<tarball>` and `npm test`.
+
 ## Docker
 
 A two-stage `Dockerfile` builds the SPA and serves it with unprivileged Nginx
@@ -133,8 +141,8 @@ whole.
 
 ## Rows of home
 
-Where `/api/config` says `features.home_rows`, settings have the group **home**,
-after watchlist, with one line under its heading and one switch for each row
+Where `/api/config` says `features.home_rows`, settings have the group **home
+rows**, after watchlist, with one switch for each row
 of home: **continue watching**, **next up**, **recently added movies**,
 **recently added shows** and **top rated**, all on at first. The account keeps
 the rows that are switched off as `home_rows_hidden` (the ids
@@ -286,6 +294,7 @@ src/components/        UI components (shared + product sections)
 src/hooks/            data-fetching + playback hooks
 src/lib/              client utilities
 src/imports/          brand pictogram + wordmark SVGs
+vendor/               the design system's release
 tailwind.config.ts    design tokens
 vite.config.ts        dev proxy + build config
 Dockerfile            node build → nginx serve

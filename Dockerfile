@@ -1,6 +1,8 @@
 FROM node:20-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json* ./
+# The design system's release, which package.json installs from the repository.
+COPY vendor ./vendor
 RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 COPY . .
 # Builds with a `/__BASE__/` placeholder base (see vite.config.ts). The
