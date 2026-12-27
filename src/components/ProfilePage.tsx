@@ -10,10 +10,13 @@ import { forgetPlaybackSettings } from '../hooks/usePlaybackSettings';
 import { forgetContributions } from '../hooks/useContributions';
 import { toApp } from '../lib/basepath';
 import { SCREEN_BAR } from '../lib/phoneFrame';
+import { ACCOUNT_WORDS, PAGE_HEADING } from '../lib/chromeWords';
+import { Button, ncScreen } from './designSystem';
 
 /**
- * The account page at /me (docs/chino, words: "account", not "profile"). Shows the signed-in user's name + email (from
- * the OIDC userinfo claims), Sign out and Delete Account (the account
+ * The account page at /me (docs/chino, words: "account", not "profile";
+ * settings 16.5.1, 16.5.2; 16.C12). Shows the signed-in user's name + email (from
+ * the OIDC userinfo claims), sign out and delete account (the account
  * and what this server keeps of it, asked first: DeleteAccountDialog).
  * The watch history is on a page of its own, opened from the avatar's menu
  * (WatchHistoryPage.tsx, 16.C29).
@@ -43,7 +46,7 @@ export function ProfilePage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   return (
-    <div className="min-h-screen bg-chino-bg text-white">
+    <div className="min-h-screen bg-chino-bg text-white" data-nc-screen={ncScreen()}>
       {/* 2rem under the status bar's inset (--chino-safe-top). */}
       <div className="max-w-6xl mx-auto px-6 pt-[calc(2rem+var(--chino-safe-top))] pb-8">
         <div className="flex items-center gap-3 mb-8">
@@ -55,13 +58,15 @@ export function ProfilePage() {
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <h1 className="text-3xl font-bold">Account</h1>
+          <h1 className={`${PAGE_HEADING} !mb-0`}>{ACCOUNT_WORDS.heading}</h1>
         </div>
 
         {/* Identity card. Keycloak gives us name / email / preferred_username;
             we render whatever's available so the page is meaningful even on
             minimal claim sets. */}
-        <div className="bg-chino-surface border border-chino-border rounded-lg p-6 mb-10 flex flex-wrap items-center gap-4">
+        {/* A card from 640 px on; on a phone who is signed in stands on the
+            page, the buttons under it across the width. */}
+        <div className="mb-10 flex flex-wrap items-center gap-4 sm:bg-chino-surface sm:border sm:border-chino-border sm:p-6">
           <Avatar size={64} className="shrink-0" />
           <div className="flex-1 min-w-0">
             <div className="text-xl font-medium truncate">{name}</div>
@@ -69,24 +74,18 @@ export function ProfilePage() {
               <div className="text-sm text-chino-muted truncate">{email}</div>
             ) : null}
           </div>
-          {/* On a phone the buttons take a row of their own, below the name. */}
-          <div className="flex gap-2 w-full sm:w-auto">
-            <button
-              onClick={signOut}
-              className="px-4 py-2 bg-white/10 hover:bg-white/20 transition-colors flex items-center gap-2"
-              title="Sign out"
-            >
-              <LogOut className="w-4 h-4" />
-              <span className="text-sm">Sign out</span>
-            </button>
-            <button
+          <div className="flex flex-col gap-2 w-full sm:w-auto sm:flex-row">
+            <Button leading={<LogOut className="w-4 h-4" aria-hidden />} onClick={signOut}>
+              {ACCOUNT_WORDS.signOut}
+            </Button>
+            <Button
+              variant="danger"
+              leading={<Trash2 className="w-4 h-4" aria-hidden />}
               onClick={() => setDeleteOpen(true)}
-              className="px-4 py-2 border border-chino-red/40 text-chino-red hover:bg-chino-red/10 transition-colors flex items-center gap-2"
               aria-haspopup="dialog"
             >
-              <Trash2 className="w-4 h-4" aria-hidden="true" />
-              <span className="text-sm">Delete Account</span>
-            </button>
+              {ACCOUNT_WORDS.deleteAccount}
+            </Button>
           </div>
         </div>
         {deleteOpen ? <DeleteAccountDialog onClose={() => setDeleteOpen(false)} /> : null}
