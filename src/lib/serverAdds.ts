@@ -9,9 +9,6 @@
 
 import type { Contribution, Slot } from './contributions.ts';
 
-/** The group's sentence, under its heading **addons** (19.13). */
-export const ADDONS_SENTENCE = 'What the people who run this server added to the app.';
-
 /** What an addon can add, in the app's own words, in the order 19.13 gives
  *  them: a group in search, a section on a title's page, its pages. */
 export const ADDS = ['search', "a title's page", 'pages'] as const;
@@ -55,7 +52,8 @@ export function addonsGroup(list: readonly Contribution[]): AddonAdds[] | null {
   return [...rows].map(([addon, row]) => ({ addon, name: row.name, adds: ADDS.filter((a) => row.adds.has(a)) }));
 }
 
-/** What an addon adds, as its row says it: "search · a title's page · pages". */
+/** What an addon adds, as its row's value: "search, a title's page"
+ *  (docs/chino, addons in the apps, 19.10; 16.C36). */
 export function addsText(adds: readonly Adds[]): string {
-  return adds.join(' · ');
+  return adds.join(', ');
 }

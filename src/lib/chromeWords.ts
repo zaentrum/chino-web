@@ -7,24 +7,12 @@
 /** A page's heading: mono, lowercase. */
 export const PAGE_HEADING = 'font-mono text-3xl md:text-4xl font-semibold text-chino-fg mb-6';
 
-/** A group's card (docs/chino, settings 16.3.1; 16.C1): the design system's
- *  card, square, on the raised surface with a hairline border, its name as
- *  the title in its head - mono, lowercase - over a hairline. */
-export const CARD = 'bg-chino-surface border border-chino-border';
-export const CARD_HEAD = 'px-4 py-3 border-b border-chino-border';
-export const CARD_TITLE = 'm-0 font-mono font-semibold text-[0.8125rem] tracking-[0.01em] text-chino-fg';
-
-/** The design system's select: the box on the recessed surface with the
- *  control's border, its choice in the mono face, the chevron in blue at its
- *  end; 42 px high on a phone, 34 px from a computer's width on. */
-export const SELECT_LOOK = {
-  box: 'relative inline-flex items-center w-full sm:w-72 bg-chino-bg-2 border border-[#646C7A] focus-within:border-chino-accent focus-within:shadow-[inset_0_0_0_1px_theme(colors.chino.accent)]',
-  control: 'appearance-none w-full h-[2.625rem] md:h-[2.125rem] pl-3 pr-9 bg-transparent border-0 outline-none font-mono text-[0.8125rem] text-chino-fg cursor-pointer',
-  chevron: 'pointer-events-none absolute right-3 w-4 h-4 text-chino-accent',
-} as const;
-
 /** A quiet button on a page: the raised surface, square, its words mono. */
 export const QUIET_BUTTON = 'inline-flex items-center gap-2 px-4 py-2 bg-chino-surface-2 hover:bg-chino-border-2 font-mono text-sm text-chino-text';
+
+/** Where the apps' privacy policy is published (docs/chino, settings 16.4.6;
+ *  16.C8), as the TV apps show the address. */
+export const PRIVACY_ADDRESS = 'https://zaentrum.github.io/docs/privacy/';
 
 /** The Settings page's chrome: its heading and its groups' names, in their
  *  order (docs/chino, settings 16.9; 16.C1); the watchlist's is
@@ -46,27 +34,19 @@ export const SETTINGS_WORDS = {
 export const SETTINGS_LABELS = {
   audio: 'Audio',
   subtitles: 'Subtitles',
-  countdown: 'Countdown',
+  autoSkipIntro: 'Auto-skip intros',
+  autoPlayNext: 'Auto-play next episode',
+  countdown: 'Countdown before skip or next episode',
   version: 'Version',
+  privacy: 'Privacy policy',
 } as const;
 
-/** Settings' hints under a field, in the body face: sentence case - the
- *  player's cards named as they read, never capitalised as names - and in
- *  words for every device, nothing to "click". */
-export const SETTINGS_HINTS = {
-  /** Under "Auto-skip intros": the intro the player's "Skip Intro" skips,
-   *  on another episode of the same show started within hours of the last
-   *  (settings.ts, isBingeContinuation) - the first one still shows it. */
-  autoSkipIntro: 'Skips the intro on every episode after the first one you watch in a row.',
-  /** Under "Auto-play next episode". Off, the credits' "Up next" card
-   *  stays, its "Play now" without a countdown. */
-  autoPlayNext: 'Starts the next episode when the credits roll. Off, the up next card waits until you play it.',
-  /** Under "Countdown": what the player counts down for on the web - the
-   *  intro it skips and the next episode it starts (16.4.2; the recap comes
-   *  with the player's 11.C20). */
-  countdown: 'Seconds the player counts down before it skips the intro or starts the next episode.',
-  /** feedback's line (16.4.5): who receives a report, and what goes with it. */
-  feedback: 'Reports go to the people who run this server, with details of the app and the device. Crashes and playback failures are reported on their own.',
+/** The account page's chrome (docs/chino, settings 16.9; 16.C12): its
+ *  heading and its two buttons. */
+export const ACCOUNT_WORDS = {
+  heading: 'account',
+  signOut: 'sign out',
+  deleteAccount: 'delete account',
 } as const;
 
 /** The Watchlist page's chrome. */

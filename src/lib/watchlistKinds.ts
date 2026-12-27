@@ -43,8 +43,6 @@ export function kindTitle(label: string, count: number): string {
 
 /** The setting as the page's other settings word theirs. */
 export const BY_KIND_LABEL = 'Separate movies and shows';
-export const BY_KIND_HINT =
-  'Every list shows its movies in one row and its shows in another. Your choice goes with your account, to every device you sign in on.';
 export const BY_KIND_GROUP = 'watchlist';
 export const BY_KIND_SAVE_FAILED = "Couldn't save the setting.";
 

@@ -1,5 +1,5 @@
 // The rows of home the person switched off (docs/chino, home 4.6.2, 4.C26;
-// settings 16.C28): the group home in settings has one switch for each row,
+// settings 16.C28): the group home rows in settings has one switch for each row,
 // and home leaves out a row that is switched off, as it does a row with
 // nothing in it.
 //
@@ -34,10 +34,8 @@ export const HOME_ROW_CHOICES: readonly { id: HomeRowId; label: string }[] = [
   { id: 'top-rated', label: HOME_ROWS.topRated },
 ];
 
-/** The group and the line of each switch (docs/chino, settings 16.9, 16.C28). */
-export const HOME_ROWS_GROUP = 'home';
-export const HOME_GROUP_LINE =
-  'Choose which rows home shows. Your choice goes with your account, to every device you sign in on.';
+/** The group's name (docs/chino, settings 16.3, 16.9; 16.C1). */
+export const HOME_ROWS_GROUP = 'home rows';
 /** Home with every row switched off and no hero (docs/chino, 4.C26, 4.9). */
 export const HOME_SWITCHED_OFF = {
   title: 'nothing on home',

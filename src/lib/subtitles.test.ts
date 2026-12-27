@@ -5,7 +5,6 @@ import { readFileSync } from 'node:fs';
 import {
   NO_SIDECARS,
   NO_SUBTITLE,
-  SUBTITLE_SETTING_TEXT,
   afterSidecarRead,
   autoSubtitle,
   forgetServerSubtitleLanguages,
@@ -682,16 +681,8 @@ test('the player decides until the viewer picks; their pick holds for the rest o
   assert.equal(playerChooses(off, 'emb-3').on, null);
 });
 
-test('the Settings text: the same words as every chino app, and as the rule does it', () => {
-  assert.equal(
-    SUBTITLE_SETTING_TEXT,
-    "Subtitles in the language you pick here come on when a title's audio is in another language. " +
-      'Otherwise, only the foreign-language parts get subtitles, where a title has them. ' +
-      "A choice in the player applies only to what's playing now.",
-  );
-  // It compares with the audio that plays: no "or your audio language".
-  assert.doesNotMatch(SUBTITLE_SETTING_TEXT, /audio language/);
-  // What it says is what the player does. The language picked comes on
+test('the subtitle setting, as the player goes by it', () => {
+  // The language picked comes on
   // for audio in another language...
   const tracks: SubtitleSource[] = [
     { id: 'en', lang: 'eng' },

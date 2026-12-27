@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ADDONS_SENTENCE, ADDS, addonsGroup, addsText } from './serverAdds.ts';
+import { ADDS, addonsGroup, addsText } from './serverAdds.ts';
 import { SETTINGS_WORDS } from './chromeWords.ts';
 import {
   STORED_PREFIX,
@@ -43,15 +43,14 @@ function withMore(...more: Record<string, unknown>[]): Contribution[] {
 
 test('19.C14: the sample addon, by its name, adds search, a title\'s page and pages', () => {
   assert.deepEqual(addonsGroup(LIST), [{ addon: 'sample', name: 'Sample addon', adds: ['search', "a title's page", 'pages'] }]);
-  assert.equal(addsText(addonsGroup(LIST)![0].adds), "search · a title's page · pages");
+  assert.equal(addsText(addonsGroup(LIST)![0].adds), "search, a title's page, pages");
 });
 
 test('19.C14: the words of 19.13', () => {
   assert.equal(SETTINGS_WORDS.addons, 'addons');
-  assert.equal(ADDONS_SENTENCE, 'What the people who run this server added to the app.');
   assert.deepEqual(ADDS, ['search', "a title's page", 'pages']);
   assert.equal(addsText(['search']), 'search');
-  assert.equal(addsText(["a title's page", 'pages']), "a title's page · pages");
+  assert.equal(addsText(["a title's page", 'pages']), "a title's page, pages");
   assert.equal(addsText([]), '');
 });
 

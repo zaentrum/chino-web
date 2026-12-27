@@ -64,8 +64,13 @@ async function settingsPage({ offered = true, device = '' } = {}) {
   await pass(10);
 }
 
-const box = (name: RegExp) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
-const select = (name: string) => screen.getByLabelText(name) as HTMLSelectElement;
+const box = (name: RegExp) => screen.getByRole('switch', { name }) as HTMLInputElement;
+const select = (name: string) => screen.getByRole('combobox', { name }) as HTMLSelectElement;
+const pick = async (name: string, value: string) => {
+  await act(async () => void fireEvent.change(select(name), { target: { value } }));
+  await pass(10);
+};
+const COUNTDOWN = 'Countdown before skip or next episode';
 const press = async (el: Element) => {
   await act(async () => void fireEvent.click(el));
   await pass(10);
@@ -99,21 +104,21 @@ afterEach(() => {
 test("first values: Original, the browser's language, both switches on, 3 s - and nothing sent", async () => {
   await settingsPage();
   expect(select('Audio').value).toBe('orig');
-  expect(screen.getByRole('button', { name: 'German' }).className).toContain('bg-chino-accent');
+  expect(select('Subtitles').value).toBe('de');
   expect(box(/Auto-skip intros/).checked).toBe(true);
   expect(box(/Auto-play next/).checked).toBe(true);
-  expect(select('Countdown').value).toBe('3');
-  // The one that shows as set, pressed, is no change.
-  await press(screen.getByRole('button', { name: 'German' }));
+  expect(select(COUNTDOWN).value).toBe('3');
+  // The one that shows as set, picked, is no change.
+  await pick('Subtitles', 'de');
   expect(bodies).toEqual([]);
 });
 
 test('a change sends that field alone, in chino-api\'s words', async () => {
   await settingsPage();
   await press(box(/Auto-skip intros/));
-  await act(async () => void fireEvent.change(select('Countdown'), { target: { value: '5' } }));
-  await act(async () => void fireEvent.change(select('Audio'), { target: { value: 'fr' } }));
-  await press(screen.getByRole('button', { name: 'off' }));
+  await pick(COUNTDOWN, '5');
+  await pick('Audio', 'fr');
+  await pick('Subtitles', 'off');
   expect(bodies).toEqual(['{"auto_skip_intro":false}', '{"countdown_seconds":5}', '{"audio_language":"fr"}', '{"subtitle_language":"off"}']);
   expect(box(/Auto-skip intros/).checked).toBe(false);
 });
@@ -128,7 +133,7 @@ test('read on start, as settings open and on return to the front', async () => {
   await setVisibility('visible');
   await pass(10);
   expect(reads()).toBe(at + 1);
-  expect(select('Countdown').value).toBe('8');
+  expect(select(COUNTDOWN).value).toBe('8');
 });
 
 test('a change the server does not answer is sent again while the app stays open', async () => {
@@ -152,7 +157,7 @@ test("a refused change goes back and says Couldn't save the setting.", async () 
 
 test('without the flag the settings are this device\'s: no request with them, nothing new', async () => {
   await settingsPage({ offered: false, device: JSON.stringify({ binge: { countdownSec: 9 }, audio: { preferredLang: 'eng' } }) });
-  expect(select('Countdown').value).toBe('9');
+  expect(select(COUNTDOWN).value).toBe('9');
   expect(select('Audio').value).toBe('en');
   await press(box(/Auto-play next/));
   await setVisibility('visible');
@@ -187,7 +192,7 @@ test('what another tab saved shows at once', async () => {
   await settingsPage();
   const copy = JSON.parse(store.get(COPY)!);
   await otherTab(COPY, JSON.stringify({ ...copy, known: { ...copy.known, countdown_seconds: 12 } }));
-  expect(select('Countdown').value).toBe('12');
+  expect(select(COUNTDOWN).value).toBe('12');
 });
 
 test('signed out in another tab: a press is kept on the device, never swallowed', async () => {
@@ -195,9 +200,9 @@ test('signed out in another tab: a press is kept on the device, never swallowed'
   await otherTab(COPY, null);
   bodies.length = 0;
   await press(box(/Auto-play next/));
-  await act(async () => void fireEvent.change(select('Countdown'), { target: { value: '13' } }));
+  await act(async () => void fireEvent.change(select(COUNTDOWN), { target: { value: '13' } }));
   expect(box(/Auto-play next/).checked).toBe(false);
-  expect(select('Countdown').value).toBe('13');
+  expect(select(COUNTDOWN).value).toBe('13');
   expect(bodies).toEqual([]);
   expect(JSON.parse(store.get('chino:settings:v1')!).binge).toMatchObject({ autoPlayNext: false, countdownSec: 13 });
 });
@@ -216,12 +221,12 @@ test('a change waiting is sent as the connection returns', async () => {
 test('a server updated while the app runs is noticed on return to the front', async () => {
   kept.countdown_seconds = 8;
   await settingsPage({ offered: false });
-  expect(select('Countdown').value).toBe('3');
+  expect(select(COUNTDOWN).value).toBe('3');
   flag = true;
   await setVisibility('hidden');
   await setVisibility('visible');
   await pass(10);
-  expect(select('Countdown').value).toBe('8');
+  expect(select(COUNTDOWN).value).toBe('8');
 });
 
 test("a server rolled back while the app runs: no error, the device's settings, and the change sent once it keeps them again", async () => {

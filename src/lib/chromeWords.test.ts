@@ -15,17 +15,11 @@ import {
   kindWord,
   PAGE_HEADING,
   QUIET_BUTTON,
-  CARD,
-  CARD_HEAD,
-  CARD_TITLE,
-  SELECT_LOOK,
-  SETTINGS_LABELS,
   BUTTON_LG_MD,
   HIT_48,
   DIALOG_WORDS,
   SEE_ALL,
   SEE_ALL_LOOK,
-  SETTINGS_HINTS,
   SETTINGS_WORDS,
   START_PLAYBACK,
   START_PLAYBACK_BUTTON,
@@ -47,38 +41,7 @@ test("Settings' chrome in the mono face, lowercase: the heading, the groups' nam
     about: 'about',
   });
   for (const w of Object.values(SETTINGS_WORDS)) assert.equal(w, w.toLowerCase(), w);
-  for (const look of [PAGE_HEADING, CARD_TITLE, QUIET_BUTTON]) assert.ok(classes(look).includes('font-mono'), look);
-});
-
-test("the auto-skip hint says what it skips in the player's word, the intro, and never series or session", () => {
-  const hint = SETTINGS_HINTS.autoSkipIntro;
-  assert.equal(hint, 'Skips the intro on every episode after the first one you watch in a row.');
-  assert.doesNotMatch(hint, /series|session|title sequence|click|\btap\b|automatically/i);
-  // The player's button skips the intro: one word for it.
-  const player = readFileSync(new URL('../components/PlayerPage.tsx', import.meta.url), 'utf8');
-  assert.match(player, /'Skip Intro'/);
-  // Capitals only where the sentence starts.
-  assert.deepEqual(hint.match(/[A-Z]/g), ['S']);
-  const settings = readFileSync(new URL('../components/sections/SettingsPage.tsx', import.meta.url), 'utf8');
-  assert.match(settings, /label="Auto-skip intros"\s+help=\{SETTINGS_HINTS\.autoSkipIntro\}/);
-});
-
-test('the auto-play hint names the up next card as it reads, in sentence case, and asks no one to click', () => {
-  const hint = SETTINGS_HINTS.autoPlayNext;
-  assert.equal(hint, 'Starts the next episode when the credits roll. Off, the up next card waits until you play it.');
-  assert.doesNotMatch(hint, /click|\btap\b|automatically/i);
-  assert.doesNotMatch(hint, /Next Episode|Up Next/);
-  // Capitals only where a sentence starts.
-  assert.deepEqual(hint.match(/[A-Z]/g), ['S', 'O']);
-  for (const m of hint.matchAll(/[A-Z]/g)) assert.ok(m.index === 0 || hint.slice(m.index - 2, m.index) === '. ', hint.slice(m.index));
-  // The card it names: "Up next", its button "Play now".
-  const player = readFileSync(new URL('../components/PlayerPage.tsx', import.meta.url), 'utf8');
-  assert.match(player, />Up next</);
-  assert.match(player, /Play now \{autoNextSec/);
-  const settings = readFileSync(new URL('../components/sections/SettingsPage.tsx', import.meta.url), 'utf8');
-  assert.match(settings, /help=\{SETTINGS_HINTS\.autoPlayNext\}/);
-  // No hint or subtitle on the page asks to click.
-  for (const m of settings.matchAll(/(?:help|subtitle)="([^"]*)"/g)) assert.doesNotMatch(m[1], /\bclick/i, m[1]);
+  for (const look of [PAGE_HEADING, QUIET_BUTTON]) assert.ok(classes(look).includes('font-mono'), look);
 });
 
 test("the Watchlist page's heading and create list in the mono face, lowercase; the dialog's field named Name", () => {
@@ -206,7 +169,7 @@ test('5.C10: three posters to a line on a phone held upright, as many as fit at 
 });
 
 test('square, as every frame in the design system: no rounded corners on the chrome', () => {
-  for (const look of [PAGE_HEADING, CARD, CARD_HEAD, CARD_TITLE, QUIET_BUTTON, START_PLAYBACK_BUTTON, BUTTON_LG_MD, ...Object.values(SELECT_LOOK)]) {
+  for (const look of [PAGE_HEADING, QUIET_BUTTON, START_PLAYBACK_BUTTON, BUTTON_LG_MD]) {
     for (const c of classes(look)) assert.doesNotMatch(c, /^rounded/, c);
     // Tokens only: no see-through white washes.
     for (const c of classes(look)) assert.doesNotMatch(c, /white\/\d+/, c);
@@ -282,45 +245,6 @@ test("8.7.1: the dialog of create list - Name, cancel the quiet button, create l
   assert.match(frame, /aria-label=\{DIALOG_WORDS\.close\}/);
   assert.match(frame, /role="dialog"\s+aria-modal="true"/);
   assert.match(source('addons/AddonActions.tsx'), /<Dialog\s+title=\{question\.title\}/);
-});
-
-test("16.C1: settings' groups in their order - language, binge watching, watchlist, home, feedback, then the addons, about last - each the design system's card titled with its name", () => {
-  const page = source('sections/SettingsPage.tsx');
-  const order = [...page.matchAll(/<Group title=\{([\w.]+)\}[^>]*>/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['SETTINGS_WORDS.language', 'SETTINGS_WORDS.binge', 'BY_KIND_GROUP', 'HOME_ROWS_GROUP', 'SETTINGS_WORDS.feedback', 'SETTINGS_WORDS.addons', 'SETTINGS_WORDS.about']);
-  // A card, its name as the title in its head; no line of a group's own.
-  assert.match(page, /<section className=\{CARD\}>\s*<div className=\{CARD_HEAD\}>\s*<h2 className=\{CARD_TITLE\}[^>]*>\s*\{title\}\s*<\/h2>/);
-  assert.doesNotMatch(page, /subtitle=|function Section\(/);
-  for (const c of ['font-mono', 'font-semibold', 'text-chino-fg']) assert.ok(classes(CARD_TITLE).includes(c), c);
-  for (const c of ['bg-chino-surface', 'border', 'border-chino-border']) assert.ok(classes(CARD).includes(c), c);
-  // about's version is a name and its value (16.4.6).
-  assert.match(page, /<dt [^>]*>\{SETTINGS_LABELS\.version\}<\/dt>\s*<dd [^>]*>\{APP_VERSION\}<\/dd>/);
-  // Two columns from a computer's width on, language alone in the first.
-  assert.match(page, /<div className="grid gap-6 md:grid-cols-2 md:items-start">\s*<div className="space-y-6">[\s\S]*?<Group title=\{SETTINGS_WORDS\.language\}>[\s\S]*?<\/Group>\s*<\/div>\s*<div className="space-y-6">\s*<Group title=\{SETTINGS_WORDS\.binge\}>/);
-  // The language group's fields by their names, their texts as the hints.
-  assert.deepEqual(SETTINGS_LABELS, { audio: 'Audio', subtitles: 'Subtitles', countdown: 'Countdown', version: 'Version' });
-  assert.match(page, /label=\{SETTINGS_LABELS\.audio\}\s+hint=\{AUDIO_SETTING_TEXT\}/);
-  assert.match(page, /label=\{SETTINGS_LABELS\.subtitles\}\s+hint=\{SUBTITLE_SETTING_TEXT\}/);
-  assert.doesNotMatch(page, /Preferred language/);
-  // feedback: who receives a report, and report a bug.
-  assert.equal(SETTINGS_HINTS.feedback, 'Reports go to the people who run this server, with details of the app and the device. Crashes and playback failures are reported on their own.');
-  assert.match(page, /\{SETTINGS_HINTS\.feedback\}/);
-});
-
-test("16.C4: the countdown is the design system's select, \"Countdown\", 1 s to 15 s, its line as the hint - no slider", () => {
-  const page = source('sections/SettingsPage.tsx');
-  assert.match(
-    page,
-    /<SelectField\s+label=\{SETTINGS_LABELS\.countdown\}\s+hint=\{SETTINGS_HINTS\.countdown\}\s+value=\{String\(binge\.countdownSec\)\}\s+options=\{COUNTDOWN_CHOICES\.map\(\(n\) => \(\{ value: String\(n\), label: countdownText\(n\) \}\)\)\}\s+onChange=\{\(v\) => changeSetting\('countdown_seconds', Number\(v\)\)\}/,
-  );
-  assert.doesNotMatch(page, /type="range"|Countdown before auto-skip|Seconds between the countdown/);
-  assert.equal(SETTINGS_HINTS.countdown, 'Seconds the player counts down before it skips the intro or starts the next episode.');
-  // The select: 42 px on a phone, 34 px from a computer's width on, its
-  // choice in the mono face, the chevron in blue; its hint under it.
-  for (const c of ['h-[2.625rem]', 'md:h-[2.125rem]', 'font-mono', 'appearance-none']) assert.ok(classes(SELECT_LOOK.control).includes(c), c);
-  assert.ok(classes(SELECT_LOOK.chevron).includes('text-chino-accent'));
-  assert.match(page, /<select\s+id=\{id\}[\s\S]*?className=\{SELECT_LOOK\.control\}/);
-  assert.match(page, /<span id=\{hintId\} className="text-xs text-chino-dim leading-relaxed">\s*\{hint\}/);
 });
 
 test("2.1: the dialogs' buttons and create list answer on 48 px - drawn 42 on a phone, the rest an ::after centred on them", () => {

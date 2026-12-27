@@ -82,8 +82,9 @@ platform the image serves the app beside chino-api on one origin, as in the refe
 - The tests cover the functions in `src/lib`; of the components, hooks and pages, the
   ones with a test in a DOM are a progress on an addon's page (its reading again, after
   an action too, and its bar), the rows of an addon's list across a read (their menu,
-  focus, question and what is told), what the search page shows under its results and
-  settings' group **about**; of the hooks, the cards zap gets as a person swipes and when the
+  focus, question and what is told), what the search page shows under its results,
+  settings (its groups, their order and what each control sends) and the account
+  page's buttons; of the hooks, the cards zap gets as a person swipes and when the
   app reads again after its event stream. Others
   have only tests that read their source. The templates of addons, the title's page that
   places them, an addon's pages in the frame with the avatar's menu, an action's toast
@@ -96,9 +97,10 @@ platform the image serves the app beside chino-api on one origin, as in the refe
   add is read against portal-api's answers as they were recorded (`harness/recorded/`).
 - The image is built on a pull request, not started: the entrypoint's `BASE_PATH` rewrite
   and the nginx block it writes have no test.
-- Settings' group **addons**, what the server's addons add, is looked at in the harness
-  (`/settings`), by hand: its rows are tested, and that it stands before **about**, not
-  where it is drawn.
+- Settings are drawn in a browser test against invented answers (`browser/settings.spec.ts`:
+  columns, switches, sizes on a phone, the account page's buttons). Its group **addons**,
+  what the server's addons add, is not in it: its rows are tested in jsdom, and it is
+  looked at in the harness (`/settings`), by hand.
 
 ## Before a pull request
 

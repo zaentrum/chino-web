@@ -5,7 +5,6 @@ import { featuresFrom } from './runtimeConfig.ts';
 import {
   HOME_ROWS_PREFIX,
   HOME_ROW_CHOICES,
-  HOME_GROUP_LINE,
   HOME_SWITCHED_OFF,
   homeSwitchedOff,
   patchBody,
@@ -59,9 +58,8 @@ function setup(kept: string[] = [], over: Partial<HomeRowsParts> = {}) {
   return { store: homeRows(parts), local, saved, failNext: () => (fail = true) };
 }
 
-test('16.C28: settings offer a switch for each of the five rows, named as the row is, under one line for the group home', () => {
-  assert.equal(HOME_ROWS_GROUP, 'home');
-  assert.equal(HOME_GROUP_LINE, 'Choose which rows home shows. Your choice goes with your account, to every device you sign in on.');
+test('16.C28: settings offer a switch for each of the five rows, named as the row is, in the group home rows', () => {
+  assert.equal(HOME_ROWS_GROUP, 'home rows');
   assert.deepEqual(
     HOME_ROW_CHOICES.map((c) => c.label),
     ['continue watching', 'next up', 'recently added movies', 'recently added shows', 'top rated'],
