@@ -5,15 +5,8 @@
 // named as the player's menus name it ("Chinese (Simplified)"). Pure:
 // settingsLanguages.test.ts runs it under node --test.
 
-import { LIBRARY_LANGUAGES, languageName, languageTag } from './languages.ts';
+import { LIBRARY_LANGUAGES, languageName, languageTag, normalizeLang } from './languages.ts';
 import { SUBTITLES_OFF_ROW } from './playerMenus.ts';
-
-/** The text under Settings' audio language, the same in every chino app
- *  (docs/chino, playback: the audio setting). */
-export const AUDIO_SETTING_TEXT =
-  'Titles play with audio in the language you pick here, where they have it. ' +
-  'With Original, each title plays in the language it was made in. ' +
-  "A choice in the player applies only to what's playing now.";
 
 /** The subtitle setting's value for none, and the audio setting's for the
  *  language each title was made in. */
@@ -55,6 +48,33 @@ export function everyLanguage(scripts: boolean): LanguageChoice[] {
   return byName([...LIBRARY_LANGUAGES, ...(scripts ? ['zh-Hans', 'zh-Hant'] : [])]);
 }
 
+/** The script a tag is written in, said or implied ("zh-TW" is "Hant"). */
+function scriptOf(tag: string): string {
+  try {
+    return new Intl.Locale(languageTag(tag)).maximize().script ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The person's own languages first (docs/chino, settings 16.4.1; 16.C3): the
+ * one set, then the device's or the browser's, each once; the others follow as
+ * they stand, in alphabetical order. A language is found by its tag, else by
+ * the language and, of two, the one in the same script.
+ */
+function ownFirst(choices: LanguageChoice[], own: readonly (string | null)[]): LanguageChoice[] {
+  const first: LanguageChoice[] = [];
+  for (const want of own) {
+    const lang = normalizeLang(want);
+    if (!want || !lang) continue;
+    const same = choices.filter((c) => normalizeLang(c.value) === lang);
+    const found = same.find((c) => sameChoice(c.value, want)) ?? same.find((c) => scriptOf(c.value) === scriptOf(want)) ?? same[0];
+    if (found && !first.includes(found)) first.push(found);
+  }
+  return [...first, ...choices.filter((c) => !first.includes(c))];
+}
+
 /** The setting's current value, where the choices don't name it: kept in
  *  the list, so what is set shows as set. */
 function withCurrent(choices: LanguageChoice[], current: string): LanguageChoice[] {
@@ -75,26 +95,28 @@ export interface LanguageOptions {
  * says it, then the server's subtitle languages in its order (GET
  * /api/v1/subtitles/languages), named as the player's menus name them; a
  * server that names none (an empty list, or an older one without the
- * route) offers every language by name. The current value stays among
- * them.
+ * route) offers every language by name, the person's own first. The current
+ * value stays among them. `device` is the browser's language.
  */
-export function subtitleOptions(serverLanguages: readonly string[], current: string): LanguageOptions {
+export function subtitleOptions(serverLanguages: readonly string[], current: string, device: string | null = null): LanguageOptions {
   const off = { value: SUBTITLES_OFF, label: SUBTITLES_OFF_NAME };
   const named: string[] = [];
   for (const l of serverLanguages) {
     if (languageTag(l) && !named.some((n) => sameChoice(n, l))) named.push(l);
   }
-  if (named.length === 0) return { choices: [off, ...withCurrent(everyLanguage(true), current === SUBTITLES_OFF ? '' : current)], every: true };
+  const set = current === SUBTITLES_OFF ? '' : current;
+  if (named.length === 0) return { choices: [off, ...ownFirst(withCurrent(everyLanguage(true), set), [set, device])], every: true };
   const choices = named.map((value) => ({ value, label: languageName(value) }));
-  return { choices: [off, ...withCurrent(choices, current === SUBTITLES_OFF ? '' : current)], every: false };
+  return { choices: [off, ...withCurrent(choices, set)], every: false };
 }
 
 /**
- * The audio setting's choices: "Original", then every language by name -
- * no server names its audio languages (chino-api has no such route), so
- * none is fixed in the app either.
+ * The audio setting's choices: "Original", then every language by name, the
+ * person's own first - no server names its audio languages (chino-api has no
+ * such route), so none is fixed in the app either.
  */
-export function audioOptions(current: string): LanguageOptions {
+export function audioOptions(current: string, device: string | null = null): LanguageOptions {
   const original = { value: AUDIO_ORIGINAL, label: 'Original' };
-  return { choices: [original, ...withCurrent(everyLanguage(false), current === AUDIO_ORIGINAL ? '' : current)], every: true };
+  const set = current === AUDIO_ORIGINAL ? '' : current;
+  return { choices: [original, ...ownFirst(withCurrent(everyLanguage(false), set), [set, device])], every: true };
 }

@@ -1,18 +1,11 @@
 // node --test (type stripping, Node >= 22.18). Excluded from the app's tsc program.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AUDIO_SETTING_TEXT, audioOptions, everyLanguage, sameChoice, subtitleOptions } from './settingsLanguages.ts';
+import { audioOptions, everyLanguage, sameChoice, subtitleOptions } from './settingsLanguages.ts';
 import { SUBTITLES_OFF_ROW } from './playerMenus.ts';
 import { LIBRARY_LANGUAGES } from './languages.ts';
 
 const labels = (o: { choices: { label: string }[] }) => o.choices.map((c) => c.label);
-
-test("the audio setting's text, word for word as every chino app has it", () => {
-  assert.equal(
-    AUDIO_SETTING_TEXT,
-    "Titles play with audio in the language you pick here, where they have it. With Original, each title plays in the language it was made in. A choice in the player applies only to what's playing now.",
-  );
-});
 
 test("the subtitle setting offers the server's languages, named as the player's menus name them", () => {
   const o = subtitleOptions(['en', 'de', 'zh-Hans'], 'off');
@@ -46,12 +39,34 @@ test('what is set stays among the choices, and shows as set', () => {
   assert.deepEqual(labels(subtitleOptions(['en', 'de'], 'jpn')), ['off', 'English', 'German', 'Japanese']);
 });
 
-test('a server that names none offers every language by name, in alphabetical order', () => {
+const alphabetical = (names: string[]) => assert.deepEqual(names, [...names].sort(new Intl.Collator('en').compare));
+
+test("16.C3: where every language is offered, the one set and the browser's come first, the others alphabetically", () => {
+  const audio = labels(audioOptions('jpn', 'de-CH'));
+  assert.deepEqual(audio.slice(0, 3), ['Original', 'Japanese', 'German']);
+  alphabetical(audio.slice(3));
+  const subtitles = labels(subtitleOptions([], 'fr', 'de-CH'));
+  assert.deepEqual(subtitles.slice(0, 3), ['off', 'French', 'German']);
+  alphabetical(subtitles.slice(3));
+  // One language set and spoken by the browser stands once.
+  assert.deepEqual(labels(audioOptions('deu', 'de-CH')).filter((n) => n === 'German'), ['German']);
+  // Nothing set: the browser's alone.
+  assert.equal(labels(audioOptions('orig', 'it'))[1], 'Italian');
+  // Chinese in the browser's script.
+  assert.equal(labels(subtitleOptions([], 'off', 'zh-TW'))[1], 'Chinese (Traditional)');
+});
+
+test("16.C3: the server's subtitle languages stay in its order", () => {
+  assert.deepEqual(labels(subtitleOptions(['en', 'de'], 'de', 'de-CH')), ['off', 'English', 'German']);
+});
+
+test('a server that names none offers every language by name, the one set first', () => {
   const o = subtitleOptions([], 'eng');
   assert.equal(o.every, true);
   assert.equal(o.choices[0].label, 'off');
   const names = labels(o).slice(1);
-  assert.deepEqual(names, [...names].sort(new Intl.Collator('en').compare));
+  assert.equal(names[0], 'English');
+  alphabetical(names.slice(1));
   for (const name of ['English', 'German', 'Japanese', 'Chinese', 'Chinese (Simplified)', 'Chinese (Traditional)', 'Tagalog']) {
     assert.ok(names.includes(name), name);
   }
