@@ -279,7 +279,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
       </div>
 
       {/* Content overlapping the backdrop. */}
-      <div className="max-w-6xl mx-auto px-6 -mt-32 relative z-10 pb-16">
+      <div className="max-w-6xl mx-auto px-6 -mt-[min(8rem,calc(min(42.857vw,60vh)-4rem-var(--chino-safe-top)))] md:-mt-32 relative z-10 pb-16">
         <div className="flex flex-col md:flex-row gap-8">
           <FadeImage
             src={data.poster_url}
