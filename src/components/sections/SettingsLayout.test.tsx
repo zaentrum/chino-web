@@ -300,3 +300,30 @@ test('16.C3: a language listed only because it is set stays, and a new one is ad
   expect(options('Audio')).toEqual([...without, 'Swiss German']);
   expect(select('Audio').value).toBe('gsw');
 });
+
+/** The switches that wait for a read: one of the watchlist, one of home. */
+const WAITING = ['Separate movies and shows', 'top rated'];
+
+test('a switch still being read takes no press', async () => {
+  await settingsPage(ALL, { unanswered: true });
+  for (const name of WAITING) await press(screen.getByRole('switch', { name }));
+  expect(bodies).toEqual([]);
+});
+
+test('a switch still being read says so: busy, and not to be pressed', async () => {
+  await settingsPage(ALL, { unanswered: true });
+  for (const name of WAITING) {
+    const control = screen.getByRole('switch', { name });
+    expect(control.getAttribute('aria-busy'), name).toBe('true');
+    expect(control.getAttribute('aria-disabled'), name).toBe('true');
+    // Not disabled: the keyboard's focus stays on it.
+    expect((control as HTMLInputElement).disabled, name).toBe(false);
+  }
+});
+
+test("16.8: a row of home the server didn't take says so under the group", async () => {
+  await settingsPage(ALL, { refused: true });
+  expect(group('home rows').queryByRole('alert')).toBeNull();
+  await press(screen.getByRole('switch', { name: 'top rated' }));
+  expect(group('home rows').getByRole('alert').textContent).toContain("Couldn't save the setting.");
+});
