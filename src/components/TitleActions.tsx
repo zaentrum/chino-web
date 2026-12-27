@@ -8,6 +8,8 @@ import {
   CARET_PART,
   CHOOSE_LISTS,
   ICON_BUTTON,
+  TIGHT_CARET_PART,
+  TIGHT_ICON_BUTTON,
   actionLook,
   addToListName,
   dividerLook,
@@ -38,8 +40,11 @@ export function AddToListControl({
   align = 'down',
   alignX = 'right',
   onPickerOpenChange,
+  tight,
 }: {
   itemId: string;
+  /** In a row that stands on one line on a phone (ONE_LINE_ROW). */
+  tight?: boolean;
   /** Where the list picker opens (AddToListPicker). */
   align?: 'down' | 'up';
   alignX?: 'left' | 'right';
@@ -72,7 +77,7 @@ export function AddToListControl({
           e.stopPropagation();
           void pressMain();
         }}
-        className={`${ICON_BUTTON} ${look} ${FOCUS} flex items-center justify-center transition-colors`}
+        className={`${ICON_BUTTON} ${tight ? TIGHT_ICON_BUTTON : ''} ${look} ${FOCUS} flex items-center justify-center transition-colors`}
         aria-label={addToListName(inWatchlist)}
         title={addToListName(inWatchlist)}
       >
@@ -86,7 +91,7 @@ export function AddToListControl({
           e.stopPropagation();
           setPickerOpen(!pickerOpen);
         }}
-        className={`${CARET_PART} ${look} ${FOCUS} flex items-center justify-center transition-colors`}
+        className={`${CARET_PART} ${tight ? TIGHT_CARET_PART : ''} ${look} ${FOCUS} flex items-center justify-center transition-colors`}
         aria-label={CHOOSE_LISTS}
         title={CHOOSE_LISTS}
         aria-haspopup="menu"
@@ -109,8 +114,10 @@ function ActionToggle({
   on,
   name,
   onToggle,
+  tight,
   children,
 }: {
+  tight?: boolean;
   meaning: ActionMeaning;
   on: boolean;
   name: string;
@@ -124,7 +131,7 @@ function ActionToggle({
         e.stopPropagation();
         onToggle(e.currentTarget);
       }}
-      className={`${ICON_BUTTON} shrink-0 ${actionLook(meaning, on)} ${FOCUS} flex items-center justify-center transition-colors`}
+      className={`${ICON_BUTTON} ${tight ? TIGHT_ICON_BUTTON : ''} shrink-0 ${actionLook(meaning, on)} ${FOCUS} flex items-center justify-center transition-colors`}
       aria-label={name}
       title={name}
     >
@@ -141,7 +148,9 @@ export function WatchedToggle({
   watched,
   onMark,
   onUnmark,
+  tight,
 }: {
+  tight?: boolean;
   watched: boolean;
   /** Marks on `day` ("YYYY-MM-DD"), or Today when none; says whether the day was refused. */
   onMark: (day: string | null) => Promise<MarkOutcome>;
@@ -152,6 +161,7 @@ export function WatchedToggle({
   return (
     <>
       <ActionToggle
+        tight={tight}
         meaning="watched"
         on={watched}
         name={watchedName(watched)}
@@ -168,6 +178,7 @@ export function WatchedToggle({
       </ActionToggle>
       {markAgainShown(watched) ? (
         <ActionToggle
+          tight={tight}
           meaning="watched"
           on={false}
           name={MARK_AGAIN_NAME}
@@ -187,9 +198,9 @@ export function WatchedToggle({
 }
 
 /** Liked: a heart, outlined, or dark on the design system's red. */
-export function LikedToggle({ liked, onToggle }: { liked: boolean; onToggle: () => void }) {
+export function LikedToggle({ liked, onToggle, tight }: { liked: boolean; onToggle: () => void; tight?: boolean }) {
   return (
-    <ActionToggle meaning="liked" on={liked} name={likedName(liked)} onToggle={onToggle}>
+    <ActionToggle tight={tight} meaning="liked" on={liked} name={likedName(liked)} onToggle={onToggle}>
       <Heart aria-hidden className={`w-5 h-5 ${iconFilled('liked', liked) ? 'fill-current' : ''}`} />
     </ActionToggle>
   );

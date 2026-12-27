@@ -65,7 +65,7 @@ test('19.C10: the sections stand after "More like this", or last on the page whe
 test('19.C10: nothing of an addon joins the row of actions, and nothing of it is in the player', () => {
   const page = detail();
   // The row of actions: from Play to the last toggle.
-  const row = page.slice(at(page, '<div className={`flex flex-wrap ${ACTION_GAP} mb-6`}>'), at(page, '<LikedToggle '));
+  const row = page.slice(at(page, '<div className={`flex flex-wrap ${ACTION_GAP} mb-6 '), at(page, '<LikedToggle '));
   assert.doesNotMatch(row, /TitleSections|AddonContent|addons\//);
   assert.ok(at(page, '<LikedToggle ') < at(page, '<TitleSections '));
   assert.doesNotMatch(source('components', 'PlayerPage.tsx'), /addons\/|TitleSections|AddonContent/);

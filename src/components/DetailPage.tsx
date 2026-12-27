@@ -18,6 +18,7 @@ import { FadeImage } from './FadeImage';
 import { CastNames, Starring } from './Credits';
 import { MetaItem } from './MetaItem';
 import { toApp } from '../lib/basepath';
+import { markAgainShown } from '../lib/markDay';
 import { groupCredits } from '../lib/credits';
 import { languageName } from '../lib/languages';
 import { ratingBadge } from '../lib/ratings';
@@ -30,6 +31,13 @@ import {
   ACTION_GAP,
   ACTION_HEIGHT,
   ACTION_LABEL,
+  GIVES_UP_ICON,
+  GIVES_UP_LABEL,
+  GIVES_UP_TEXT,
+  ONE_LINE_ROW,
+  ONE_LINE_ROW_TRAILER,
+  PLAY_GIVES,
+  TRAILER_GIVES,
   OFF_LOOK,
   PLAY,
   PLAY_LOOK,
@@ -220,6 +228,14 @@ export function DetailPage({ itemId }: DetailPageProps) {
   // one online (lib/trailers.ts). A movie's or a series'.
   const trailer = trailerChoice(data);
   const rated = ratingBadge(data);
+  // A marked title's row on one line on a phone, unless start over stands in
+  // it too: that one has no icon to shrink to, so the row wraps.
+  const resumes = isSeries ? !!seriesPlay && seriesPlay.resumeSec > 0 : resumeSec > 30;
+  const oneLine = markAgainShown(watched) && !resumes;
+  const playGives = oneLine ? `${GIVES_UP_LABEL} ${PLAY_GIVES}` : '';
+  const trailerGives = oneLine ? `${GIVES_UP_LABEL} ${TRAILER_GIVES}` : '';
+  const iconGives = oneLine ? GIVES_UP_ICON : '';
+  const textGives = oneLine ? GIVES_UP_TEXT : '';
   // The title the addons' sections are asked for: this one, or an
   // episode's show (lib/titleSections.ts).
   const sectionsFor = partsShownFor === itemId ? sectionTitleId(data, itemId) : null;
@@ -324,7 +340,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
                 resume and start over, then trailer, add to list, watched
                 and liked - every control 48 px tall, 8 px apart, a control
                 wrapping as a whole, its label lowercase in the mono face. */}
-            <div className={`flex flex-wrap ${ACTION_GAP} mb-6`}>
+            <div className={`flex flex-wrap ${ACTION_GAP} mb-6 ${oneLine ? `${ONE_LINE_ROW} ${trailer ? ONE_LINE_ROW_TRAILER : ''}` : ''}`}>
               {isSeries ? (
                 // A series plays an episode, named by its code: the one
                 // the viewer is in ("resume S01E03", and start over, which
@@ -350,10 +366,11 @@ export function DetailPage({ itemId }: DetailPageProps) {
                   ) : (
                     <button
                       onClick={() => goEpisode(seriesPlay.episodeId, null)}
-                      className={`${ACTION_HEIGHT} px-5 ${PLAY_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0`}
+                      className={`${ACTION_HEIGHT} px-5 ${PLAY_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0 ${playGives}`}
+                      title={seriesPlayLabel(false, seriesCode)}
                     >
-                      <Play aria-hidden className="w-5 h-5 fill-current" />
-                      {seriesPlayLabel(false, seriesCode)}
+                      <Play aria-hidden className={`w-5 h-5 fill-current ${iconGives}`} />
+                      <span className={textGives}>{seriesPlayLabel(false, seriesCode)}</span>
                     </button>
                   )
                 ) : !seriesKnown ? (
@@ -385,40 +402,41 @@ export function DetailPage({ itemId }: DetailPageProps) {
               ) : (
                 <button
                   onClick={() => goPlayer(false)}
-                  className={`${ACTION_HEIGHT} px-5 ${PLAY_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0`}
+                  className={`${ACTION_HEIGHT} px-5 ${PLAY_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0 ${playGives}`}
                 >
-                  <Play aria-hidden className="w-5 h-5 fill-current" />
-                  {PLAY}
+                  <Play aria-hidden className={`w-5 h-5 fill-current ${iconGives}`} />
+                  <span className={textGives}>{PLAY}</span>
                 </button>
               )}
               {trailer?.local ? (
                 <a
                   href={toApp(trailerPath(itemId, trailer.extra.id))}
-                  className={`${ACTION_HEIGHT} px-4 ${OFF_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0`}
+                  className={`${ACTION_HEIGHT} px-4 ${OFF_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0 ${trailerGives}`}
                   title="Play the trailer"
                 >
-                  <Clapperboard aria-hidden className="w-5 h-5" />
-                  {TRAILER}
+                  <Clapperboard aria-hidden className={`w-5 h-5 ${iconGives}`} />
+                  <span className={textGives}>{TRAILER}</span>
                 </a>
               ) : trailer ? (
                 <a
                   href={trailer.link.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`${ACTION_HEIGHT} px-4 ${OFF_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0`}
+                  className={`${ACTION_HEIGHT} px-4 ${OFF_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0 ${trailerGives}`}
                   title="Watch trailer on YouTube"
                 >
-                  <Youtube aria-hidden className="w-5 h-5" />
-                  {TRAILER}
+                  <Youtube aria-hidden className={`w-5 h-5 ${iconGives}`} />
+                  <span className={textGives}>{TRAILER}</span>
                 </a>
               ) : null}
-              <AddToListControl key={itemId} itemId={itemId} />
+              <AddToListControl key={itemId} itemId={itemId} tight={oneLine} />
               <WatchedToggle
+                tight={oneLine}
                 watched={watched}
                 onMark={(day) => press(true, false, () => toggleWatched(itemId, true, day))}
                 onUnmark={() => void press(false, true, () => toggleWatched(itemId, false))}
               />
-              <LikedToggle liked={liked} onToggle={() => void likes.toggle(itemId, !liked)} />
+              <LikedToggle tight={oneLine} liked={liked} onToggle={() => void likes.toggle(itemId, !liked)} />
             </div>
 
             {/* After the title row, before the description (6.C27): a movie's

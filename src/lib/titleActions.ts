@@ -23,6 +23,32 @@ export const ICON_BUTTON = 'w-12 h-12';
 export const CARET_PART = 'w-10 h-12 relative after:absolute after:inset-y-0 after:left-0 after:-right-2';
 /** The room between two controls of the row (8 px). */
 export const ACTION_GAP = 'gap-2';
+
+// A marked title's row has one control more, mark again. On a phone held
+// upright it still stands on one line: the gaps close to 4 px, the icon
+// buttons to 44 px, and play and trailer give up width - a
+// label as a whole, never an icon. Trailer gives first.
+
+/** The row itself. */
+export const ONE_LINE_ROW = 'max-sm:flex-nowrap max-sm:gap-1';
+/** With a trailer there is one control more: the row takes 8 px of the page's
+ *  margin on each side. */
+export const ONE_LINE_ROW_TRAILER = 'max-sm:-mx-2';
+/** A labelled control that may give up its label: a label that doesn't fit
+ *  whole beside the icon goes to a second line, which is cut off. */
+export const GIVES_UP_LABEL =
+  'max-sm:min-w-11 max-sm:flex-wrap max-sm:content-start max-sm:justify-center max-sm:overflow-hidden max-sm:px-1 max-sm:gap-x-1.5 max-sm:gap-y-0';
+/** Play shrinks to what is left; trailer takes what play leaves, its label's
+ *  width at the most. */
+export const PLAY_GIVES = 'max-sm:shrink';
+export const TRAILER_GIVES = 'max-sm:basis-11 max-sm:grow max-sm:max-w-max';
+/** Its icon and its label, each a line high. */
+export const GIVES_UP_ICON = 'max-sm:h-12';
+export const GIVES_UP_TEXT = 'max-sm:whitespace-nowrap max-sm:leading-[3rem]';
+/** An icon button of that row, and the "⌄", its touch target 44 px. */
+export const TIGHT_ICON_BUTTON = 'max-sm:w-11';
+export const TIGHT_CARET_PART = 'max-sm:after:-right-1';
+
 /** The keyboard's focus ring, clear of the control's own fill. */
 export const ACTION_FOCUS =
   'focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-chino-bg';
