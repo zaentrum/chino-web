@@ -148,6 +148,18 @@ test.describe('on a computer', () => {
     await expect.poll(() => sent).toEqual(['{"auto_skip_intro":false}', '{"auto_skip_intro":true}', '{"auto_skip_intro":false}']);
   });
 
+  test('16.C3: a letter typed again walks a closed language list: the next one each time', async ({ page }) => {
+    await open(page, '/settings');
+    const audio = page.getByRole('combobox', { name: 'Audio' });
+    await audio.focus();
+    const walked: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('s');
+      walked.push(await audio.evaluate((s: HTMLSelectElement) => s.selectedOptions[0].text));
+    }
+    expect(walked).toEqual(['Serbian', 'Sinhala', 'Slovak', 'Slovenian', 'Somali', 'Spanish', 'Swahili', 'Swedish']);
+  });
+
   test('16.C12: the account page’s buttons in one line', async ({ page }) => {
     await open(page, '/me');
     const out = (await page.getByRole('button', { name: 'sign out' }).boundingBox())!;

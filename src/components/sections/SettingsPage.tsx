@@ -340,6 +340,8 @@ function SelectField({
   options,
   narrow = false,
   onChange,
+  onFocus,
+  onBlur,
 }: {
   label: string;
   value: string;
@@ -347,6 +349,8 @@ function SelectField({
   /** As wide as its few short values need, not as the card. */
   narrow?: boolean;
   onChange: (v: string) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
 }) {
   return (
     <Field label={label} className="px-4 py-2.5">
@@ -355,13 +359,20 @@ function SelectField({
         value={value}
         options={[...options]}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={onFocus}
+        onBlur={onBlur}
       />
     </Field>
   );
 }
 
 /** A language setting: its choices in a select, the one set shown as it is
- *  named there ("eng" as English). */
+ *  named there ("eng" as English).
+ *
+ *  While the select has the focus its list keeps the order it had: on a
+ *  closed list a typed letter or an arrow picks the next one from where the
+ *  value stands, and a list that put each pick first would never be walked
+ *  through. Without the focus it is ordered by the value set. */
 function LanguageSetting({
   label,
   value,
@@ -373,6 +384,21 @@ function LanguageSetting({
   options: readonly LanguageChoice[];
   onChange: (v: string) => void;
 }) {
-  const picked = options.find((c) => sameChoice(c.value, value))?.value ?? value;
-  return <SelectField label={label} value={picked} options={options} onChange={onChange} />;
+  // The list as the select took the focus, none without it.
+  const [held, setHeld] = useState<readonly LanguageChoice[] | null>(null);
+  // Nothing leaves the held list; what it gains meanwhile stands at its end.
+  const gained = held ? options.filter((o) => !held.some((h) => sameChoice(h.value, o.value))) : [];
+  const shown = held ? [...held, ...gained] : options;
+  if (gained.length > 0) setHeld(shown);
+  const picked = shown.find((c) => sameChoice(c.value, value))?.value ?? value;
+  return (
+    <SelectField
+      label={label}
+      value={picked}
+      options={shown}
+      onChange={onChange}
+      onFocus={() => setHeld(shown)}
+      onBlur={() => setHeld(null)}
+    />
+  );
 }

@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import list from '../../../harness/recorded/list.json';
 import { TOKEN } from '../../test/auth';
-import { pass, serve } from '../../test/server';
+import { SILENCE, pass, serve, setVisibility } from '../../test/server';
 
 vi.mock('react-oidc-context', () => import('../../test/auth'));
 
@@ -16,13 +16,23 @@ let bodies: string[];
 let store: Map<string, string>;
 
 /** The settings page of a server with `features`; each test gets the app's
- *  modules anew. */
-async function settingsPage(features: Record<string, boolean> = ALL, { openAt = '' } = {}) {
-  serve((_method, path) => {
+ *  modules anew. `subtitles` are the languages the server names; `sync` reads
+ *  the settings again as the app comes to the front, as the app does;
+ *  `unanswered` leaves every read of the settings without an answer,
+ *  `refused` answers every change with a failure. */
+async function settingsPage(
+  features: Record<string, boolean> = ALL,
+  { openAt = '', subtitles = ['en', 'de'], sync = false, unanswered = false, refused = false } = {},
+) {
+  serve((method, path) => {
     if (path === '/api/config') return { body: { oidcEnabled: true, oidcIssuer: 'https://sign-in.example', features } };
     if (path.startsWith('/api/portal/contributions/chino?')) return { body: list.body };
-    if (path === '/api/v1/subtitles/languages') return { body: { languages: ['en', 'de'] } };
-    if (path === '/api/v1/me/settings') return { body: kept };
+    if (path === '/api/v1/subtitles/languages') return { body: { languages: subtitles } };
+    if (path === '/api/v1/me/settings') {
+      if (method === 'GET' && unanswered) return SILENCE;
+      if (method === 'PATCH' && refused) return { status: 500 };
+      return { body: kept };
+    }
     return undefined;
   });
   const served = globalThis.fetch;
@@ -40,9 +50,15 @@ async function settingsPage(features: Record<string, boolean> = ALL, { openAt = 
   const { SettingsPage } = await import('./SettingsPage');
   await loadRuntimeConfig();
   if (openAt) openSettingsAt(openAt);
+  const { PlaybackSettingsSync } = await import('../../hooks/usePlaybackSettings');
   function Page() {
     useContributionsReading();
-    return <SettingsPage />;
+    return (
+      <>
+        {sync && <PlaybackSettingsSync />}
+        <SettingsPage />
+      </>
+    );
   }
   render(<Page />);
   await pass(250);
@@ -57,6 +73,25 @@ const press = async (el: Element) => {
   await act(async () => void fireEvent.click(el));
   await pass(10);
 };
+const focus = async (name: string) => {
+  await act(async () => select(name).focus());
+};
+const blur = async (name: string) => {
+  await act(async () => select(name).blur());
+};
+const pick = async (name: string, value: string) => {
+  await act(async () => void fireEvent.change(select(name), { target: { value } }));
+  await pass(10);
+};
+/** The settings as changed on another device, read as the app comes to the
+ *  front. */
+const changedElsewhere = async (fields: Record<string, unknown>) => {
+  Object.assign(kept, fields);
+  await setVisibility('visible');
+  await pass(10);
+};
+/** The language a list offers first, after "Original" or "off". */
+const first = (name: string) => options(name)[1];
 
 beforeEach(() => {
   vi.resetModules();
@@ -200,4 +235,68 @@ test('4.C26: manage home opens settings at the group home rows', async () => {
   Element.prototype.scrollIntoView = vi.fn();
   await settingsPage(ALL, { openAt: 'home' });
   expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'home rows' }));
+});
+
+test('16.C3: a list with the focus keeps its order through two changes, and is ordered anew as it loses it', async () => {
+  await settingsPage();
+  await focus('Audio');
+  const before = options('Audio');
+  for (const value of ['es', 'sv']) {
+    await pick('Audio', value);
+    expect(options('Audio')).toEqual(before);
+    expect(select('Audio').value).toBe(value);
+  }
+  await blur('Audio');
+  expect(first('Audio')).toBe('Swedish');
+  expect(select('Audio').value).toBe('sv');
+});
+
+test('16.C3: the same for Subtitles where the server names no languages', async () => {
+  await settingsPage(ALL, { subtitles: [] });
+  await focus('Subtitles');
+  const before = options('Subtitles');
+  for (const value of ['es', 'sv']) {
+    await pick('Subtitles', value);
+    expect(options('Subtitles')).toEqual(before);
+    expect(select('Subtitles').value).toBe(value);
+  }
+  await blur('Subtitles');
+  expect(first('Subtitles')).toBe('Swedish');
+  expect(select('Subtitles').value).toBe('sv');
+});
+
+test('16.4.9: a change from elsewhere orders a list without the focus, and leaves the order of one with it', async () => {
+  kept.audio_language = 'sv';
+  await settingsPage(ALL, { sync: true });
+  // It arrived after the page was drawn.
+  expect(first('Audio')).toBe('Swedish');
+  await focus('Audio');
+  const before = options('Audio');
+  await changedElsewhere({ audio_language: 'es' });
+  expect(options('Audio')).toEqual(before);
+  expect(select('Audio').value).toBe('es');
+  await blur('Audio');
+  expect(first('Audio')).toBe('Spanish');
+  await changedElsewhere({ audio_language: 'sk' });
+  expect(first('Audio')).toBe('Slovak');
+  expect(select('Audio').value).toBe('sk');
+});
+
+test('16.C3: a language listed only because it is set stays, and a new one is added at the end, while the list has the focus', async () => {
+  // Swiss German is none of the languages every list carries.
+  kept.audio_language = 'gsw';
+  await settingsPage(ALL, { sync: true });
+  await focus('Audio');
+  const before = options('Audio');
+  expect(before).toContain('Swiss German');
+  await pick('Audio', 'sv');
+  expect(options('Audio')).toEqual(before);
+  await blur('Audio');
+  expect(options('Audio')).not.toContain('Swiss German');
+
+  await focus('Audio');
+  const without = options('Audio');
+  await changedElsewhere({ audio_language: 'gsw' });
+  expect(options('Audio')).toEqual([...without, 'Swiss German']);
+  expect(select('Audio').value).toBe('gsw');
 });
