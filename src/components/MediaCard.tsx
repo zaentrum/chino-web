@@ -47,8 +47,7 @@ interface MediaCardProps {
   // without it look as they always have.
   credit?: string;
   // The number a most watched order ranks by, "1.5 times" (5.C23). One
-  // line: on a narrow card it runs on under the menu's button, which ends
-  // above it.
+  // line, under the menu's button.
   times?: string;
   // A still, 16:9, in place of the poster: home's continue watching and
   // next up (docs/chino, home 4.6.2). The pictures it tries in order, one
@@ -195,9 +194,13 @@ export function MediaCard({ id, title, image, year, rating, type, episode, progr
       {/* The caption: the name, and the card's menu beside it. The menu
           opens over the poster at the card's own width, so a rail never
           cuts it off at either end. */}
-      <div ref={menuRef} className="relative p-3 flex items-start gap-1">
-        <div className="flex-1 min-w-0">
-          <h3 className="text-chino-text font-medium truncate">{title}</h3>
+      {/* A poster's caption below 640 px, three to a line: the name takes the
+          card's width and up to two lines, their room kept so the cards of a
+          row stay as high as each other; the menu stands with the year and the
+          rating. */}
+      <div ref={menuRef} className={`relative p-3 flex items-start gap-1 ${still ? '' : 'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-0 max-sm:px-2'}`}>
+        <div className={`flex-1 min-w-0 ${still ? '' : 'max-sm:contents'}`}>
+          <h3 className={`text-chino-text font-medium ${still ? 'truncate' : 'max-sm:col-span-2 max-sm:line-clamp-2 max-sm:min-h-12 max-sm:break-words sm:truncate'}`}>{title}</h3>
 
           {caption !== undefined ? (
             <div className="mt-1 min-h-5 font-mono text-[0.8125rem] leading-5 text-chino-muted truncate">{caption}</div>
@@ -206,7 +209,7 @@ export function MediaCard({ id, title, image, year, rating, type, episode, progr
             // card stays the same height as its siblings in the Continue
             // Watching strip. SxxExx (no space) matches the standard
             // file-naming convention and is tighter than 'S1 E1'.
-            <div className="flex items-center gap-2 mt-1 text-sm text-chino-muted truncate">
+            <div className={`flex items-center gap-2 mt-1 text-sm text-chino-muted truncate ${still ? '' : 'max-sm:col-start-1 max-sm:col-span-2 max-sm:row-start-2 max-sm:mt-2 max-sm:pr-7'}`}>
               <span className="text-chino-accent shrink-0">
                 {episodeCode(episode.season, episode.episode, episode.episodeEnd)}
               </span>
@@ -218,7 +221,7 @@ export function MediaCard({ id, title, image, year, rating, type, episode, progr
               ) : null}
             </div>
           ) : (
-            <div className="flex items-center gap-2 mt-1 text-sm text-chino-muted">
+            <div className={`flex items-center gap-2 mt-1 text-sm text-chino-muted ${still ? '' : 'max-sm:col-start-1 max-sm:col-span-2 max-sm:row-start-2 max-sm:mt-2 max-sm:gap-1'}`}>
               {year && <span>{year}</span>}
               {rating && (
                 <>
@@ -228,9 +231,9 @@ export function MediaCard({ id, title, image, year, rating, type, episode, progr
               )}
             </div>
           )}
-          {times ? <div className="mt-1 text-xs text-chino-muted whitespace-nowrap">{times}</div> : null}
+          {times ? <div className="max-sm:col-span-2 mt-1 text-xs text-chino-muted whitespace-nowrap">{times}</div> : null}
           {credit ? (
-            <div className="mt-1 text-xs text-chino-muted line-clamp-2" title={credit}>
+            <div className="max-sm:col-span-2 mt-1 text-xs text-chino-muted line-clamp-2" title={credit}>
               {credit}
             </div>
           ) : null}
@@ -241,7 +244,9 @@ export function MediaCard({ id, title, image, year, rating, type, episode, progr
           <>
             <button
               type="button"
-              className="shrink-0 -mr-2 -mt-1 w-10 h-12 flex items-center justify-center text-chino-muted hover:text-chino-fg hover:bg-chino-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan"
+              // Below 640 px a poster's button stands on the year's line, 44 px
+              // square: into the caption's padding where nothing follows.
+              className={`shrink-0 -mr-2 -mt-1 w-10 h-12 flex items-center justify-center text-chino-muted hover:text-chino-fg hover:bg-chino-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan ${still ? '' : `max-sm:relative max-sm:col-start-2 max-sm:row-start-2 max-sm:w-11 max-sm:h-11 max-sm:justify-end max-sm:pr-1 ${times || credit ? '' : 'max-sm:-mb-3'}`}`}
               onClick={(e) => {
                 e.stopPropagation();
                 setMenuOpen((v) => !v);

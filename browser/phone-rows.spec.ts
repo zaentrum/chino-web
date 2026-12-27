@@ -1,6 +1,6 @@
 // A phone held upright, 360 and 390 px wide: the watch history's episode rows,
-// the buttons of a watched film, series and episode, and the poster under back
-// and home. The app is built as it ships and served with a sign-in and a
+// the buttons of a watched film, series and episode, the poster under back and
+// home, and the names under posters. The app is built as it ships and served with a sign-in and a
 // chino-api of invented data; every size is measured in the browser.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -47,6 +47,11 @@ const episode = (show: string, season: number, n: number) => ({
   watched_at: '2026-12-12T20:00:00Z',
 });
 
+// A grid's and a row's posters: a name of two words, and a long one.
+const SHORT = 'Low Tide';
+const LONG_FILM = 'The Winter Cartographer and the Letters at Low Water';
+const POSTERS = [SHORT, LONG_FILM, 'Copper Sky', 'Slow River'].map((title, i) => movie(`p${i}`, title));
+
 // Season 12, and an episode number of three digits.
 const HISTORY = [episode('s1', 1, 2), episode('s2', 12, 102), movie('m1', 'Glass Orchard')].map((item, i) => ({
   ...item,
@@ -69,6 +74,8 @@ function answer(path: string, origin: string): unknown {
     return { access_token: token, id_token: token, token_type: 'Bearer', expires_in: 7200, scope: 'openid' };
   }
   if (path === '/api/v1/me/stream-token') return { stream_token: 't', expires_at: new Date(Date.now() + 3_600_000).toISOString() };
+  if (path === '/api/v1/items') return { items: POSTERS, total: POSTERS.length };
+  if (/\/similar$/.test(path)) return { items: POSTERS };
   if (path === '/api/v1/me/viewings/months') return { months: [{ month: '2026-12', count: HISTORY.length }] };
   if (path === '/api/v1/me/viewings') return { items: HISTORY };
   if ((m = /^\/api\/v1\/me\/items\/([^/]+)\/viewings$/.exec(path))) return { count: 1, days: ['2026-12-19'] };
@@ -285,6 +292,59 @@ for (const width of WIDTHS) {
         expect(number).toBe(1);
       }
     });
+
+    for (const [where, path] of [
+      ['the grid', '/movies'],
+      ['a row', '/i/m1'],
+    ]) {
+      test(`${where}: a poster’s name takes up to two lines, the cards as high as each other`, async ({ page }) => {
+        await open(page, path);
+        const cards = [];
+        for (const title of [SHORT, LONG_FILM]) {
+          const name = page.getByRole('heading', { name: title, exact: true }).first();
+          await name.scrollIntoViewIfNeeded();
+          const drawn = await name.evaluate((el) => {
+            const caption = el.closest('.relative')!.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const r = el.getBoundingClientRect();
+            // The lines the words would take, those cut away too.
+            const tops = new Set([...range.getClientRects()].map((x) => Math.round(x.top)));
+            return {
+              lines: Math.min(tops.size, Math.round(r.height / parseFloat(style.lineHeight))),
+              cut: el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth,
+              clamp: style.getPropertyValue('-webkit-line-clamp'),
+              whole: r.width / caption.width,
+              card: el.closest('.group\\/card')!.getBoundingClientRect().height,
+              bottom: r.bottom,
+            };
+          });
+          const long = title === LONG_FILM;
+          expect.soft(drawn.cut, `${title} cut`).toBe(long);
+          if (long) expect.soft([drawn.lines, drawn.clamp], title).toEqual([2, '2']);
+          // The card's width, but for its padding.
+          expect.soft(drawn.whole, `${title} width`).toBeGreaterThan(0.8);
+
+          const menu = page.getByRole('button', { name: `More for ${title}` }).first();
+          const size = await hitSize(menu);
+          expect.soft(Math.min(size.across, size.down), `${title} menu`).toBeGreaterThanOrEqual(44);
+          // Under the name, on the year's line, clear of the rating's figures.
+          const card = page.locator('.group\\/card', { has: menu }).first();
+          const box = (await menu.boundingBox())!;
+          const dots = (await menu.locator('svg').boundingBox())!;
+          const year = (await card.getByText('2017', { exact: true }).boundingBox())!;
+          const rating = (await card.getByText('8.1', { exact: true }).boundingBox())!;
+          const nameBox = (await name.boundingBox())!;
+          expect.soft(box.y, `${title} menu under the name`).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 4);
+          expect.soft(Math.abs(dots.y + dots.height / 2 - (year.y + year.height / 2)), `${title} menu by the year`).toBeLessThanOrEqual(2);
+          // The dots are the middle of their 16 px icon.
+          expect.soft(rating.x + rating.width, `${title} rating clear of the dots`).toBeLessThan(dots.x + dots.width / 2 - 3);
+          cards.push(drawn.card);
+        }
+        expect(cards[0]).toBe(cards[1]);
+      });
+    }
 
     test('the poster covers neither back nor home', async ({ page }) => {
       await open(page, '/i/m1');
