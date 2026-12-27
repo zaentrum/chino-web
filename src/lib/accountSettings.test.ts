@@ -33,8 +33,11 @@ function server() {
     asked,
     /** Unreachable while true. */
     down: false,
-    /** The status a PATCH is answered with instead of 200. */
+    /** The status a PATCH is answered with instead of 200; 400 refuses the
+     *  field sent. */
     refuse: 0,
+    /** Answers every GET and PATCH with this instead, when set. */
+    other: null as null | { status: number; body: unknown },
     /** Holds the next GET or PATCH until it is let go. */
     hold: null as null | 'get' | 'patch',
     release: (() => {}) as () => void,
@@ -45,14 +48,15 @@ function server() {
       if (s.down) throw new TypeError('failed to fetch');
       const answer = { status: 200, body: structuredClone(values) };
       if (s.hold === 'get') await held();
-      return answer;
+      return s.other ?? answer;
     },
     async patch(bearer: string, body: Choices) {
       const { sub, values } = of(bearer);
       asked.push(`PATCH ${sub} ${JSON.stringify(body)}`);
       if (s.down) throw new TypeError('failed to fetch');
       if (s.hold === 'patch') await held();
-      if (s.refuse) return { status: s.refuse, body: null };
+      if (s.other) return s.other;
+      if (s.refuse) return { status: s.refuse, body: { error: `${Object.keys(body)[0]}_invalid` } };
       Object.assign(values, body);
       return { status: 200, body: structuredClone(values) };
     },
@@ -79,16 +83,23 @@ function tab(
   s: ReturnType<typeof server>,
   local: ReturnType<typeof storage>,
   who: string | null,
-  { offered = true, device = null as string | null } = {},
+  { offered = true, device = null as string | null, mayWrite = true } = {},
 ) {
   const t = {
     bearer: who ? token(who) : null,
     offered,
+    /** What the server's flag says when asked again. */
+    flag: offered,
+    asks: 0,
     device,
     store: accountSettings({
       offered: () => t.offered,
       bearer: () => t.bearer,
-      mayWrite: () => true,
+      mayWrite: () => mayWrite,
+      askFlag: async () => {
+        t.asks++;
+        t.offered = t.flag;
+      },
       get: (b) => s.get(b),
       patch: (b, body) => s.patch(b, body),
       local,
@@ -184,9 +195,11 @@ test('the account signed in first gets the earlier choice; a later one nothing, 
   const s = server();
   const local = storage();
   const device = kept('deu', 'eng');
-  // The first run is against a server that keeps nothing: anna takes the claim.
-  await tab(s, local, 'anna', { offered: false, device }).store.read();
-  assert.deepEqual(s.asked, []);
+  // Anna is first, and the server is not reached.
+  s.down = true;
+  await tab(s, local, 'anna', { device }).store.read();
+  s.down = false;
+  s.asked.length = 0;
   const ben = tab(s, local, 'ben', { device });
   await ben.store.read();
   assert.deepEqual(s.asked, ['GET ben']);
@@ -199,9 +212,12 @@ test('the account signed in first gets the earlier choice; a later one nothing, 
 test('signed out before the choice was sent: the next account still gets nothing', async () => {
   const s = server();
   const local = storage();
-  const anna = tab(s, local, 'anna', { offered: false, device: kept('deu', 'eng') });
+  const anna = tab(s, local, 'anna', { device: kept('deu', 'eng') });
+  s.down = true;
   await anna.store.read();
+  s.down = false;
   anna.store.forget('anna');
+  s.asked.length = 0;
   const ben = tab(s, local, 'ben', { device: kept('deu', 'eng') });
   await ben.store.read();
   assert.deepEqual(s.asked, ['GET ben']);
@@ -387,4 +403,221 @@ test('storage off: the tab keeps the values itself', async () => {
   const t = tab(s, off as unknown as ReturnType<typeof storage>, 'anna');
   await t.store.change('countdown_seconds', 4);
   assert.equal(t.chosen()!.countdown_seconds, 4);
+});
+
+test('the earlier choice the server did not take is sent only after a new read: a choice made meanwhile stays', async () => {
+  const s = server();
+  const local = storage();
+  const t = tab(s, local, 'anna', { device: kept('deu', 'eng') });
+  s.refuse = 503;
+  await t.store.read();
+  assert.ok(t.store.waiting(), 'it is tried again');
+  assert.equal(t.chosen()!.audio_language, 'de');
+  // Another device chooses meanwhile.
+  s.of('anna').audio_language = 'fr';
+  s.refuse = 0;
+  s.asked.length = 0;
+  await t.store.read();
+  assert.deepEqual(s.asked, ['GET anna']);
+  assert.equal(s.of('anna').audio_language, 'fr');
+  assert.equal(t.chosen()!.audio_language, 'fr');
+  assert.ok(!t.store.waiting());
+});
+
+test('the earlier choice still never chosen at the next read is sent then, after the read', async () => {
+  const s = server();
+  const t = tab(s, storage(), 'anna', { device: kept('deu', 'off') });
+  s.refuse = 503;
+  await t.store.read();
+  assert.deepEqual(s.asked, ['GET anna', 'PATCH anna {"audio_language":"de"}']);
+  s.refuse = 0;
+  s.asked.length = 0;
+  await t.store.read();
+  assert.deepEqual(s.asked, ['GET anna', 'PATCH anna {"audio_language":"de"}', 'PATCH anna {"subtitle_language":"off"}']);
+});
+
+test('a refused earlier choice is dropped without a word; a field the person changed is not sent for it', async () => {
+  const s = server();
+  const local = storage();
+  const t = tab(s, local, 'anna', { device: kept('deu', 'off') });
+  s.refuse = 400;
+  await t.store.read();
+  assert.deepEqual(t.store.view()!.refused, {});
+  s.refuse = 0;
+  s.asked.length = 0;
+  await t.store.read();
+  assert.deepEqual(s.asked, ['GET anna']);
+
+  const other = server();
+  const u = tab(other, storage(), 'anna', { device: kept('deu', 'off') });
+  other.down = true;
+  await u.store.read();
+  await u.store.change('audio_language', 'fr');
+  other.down = false;
+  // The person's change is refused: theirs still, so the earlier one is not sent.
+  other.refuse = 400;
+  await u.store.read();
+  other.refuse = 0;
+  await u.store.read();
+  assert.ok(!other.asked.includes('PATCH anna {"audio_language":"de"}'), other.asked.join());
+  assert.equal(other.of('anna').audio_language, null);
+});
+
+test('any answer but a refusal of the field is a server that keeps nothing now: all is kept, the flag asked', async () => {
+  for (const answer of [
+    { status: 400, body: { error: 'setting_unknown' } },
+    { status: 400, body: null },
+    { status: 404, body: null },
+    { status: 503, body: null },
+    { status: 200, body: { language: null } },
+  ]) {
+    const why = JSON.stringify(answer);
+    const s = server();
+    s.of('anna').countdown_seconds = 7;
+    const local = storage();
+    const t = tab(s, local, 'anna', { device: kept('deu', 'eng') });
+    s.down = true;
+    await t.store.read(); // the claim, and nothing read
+    s.down = false;
+    await t.store.read();
+    s.other = answer;
+    await t.store.change('countdown_seconds', 4);
+    assert.equal(t.asks, 1, why);
+    assert.ok(t.store.waiting(), why);
+    assert.equal(t.chosen()!.countdown_seconds, 4, why);
+    assert.deepEqual(t.store.view()!.refused, {}, why);
+    await t.store.read();
+    assert.equal(JSON.parse(local.getItem(COPY_PREFIX + 'anna')!).known.audio_language, 'de', why);
+    assert.ok(t.asks > 1, why);
+  }
+});
+
+test('rolled back, the earlier choice waits and the account is not done; updated while the app runs, it is sent', async () => {
+  const s = server();
+  const local = storage();
+  const t = tab(s, local, 'anna', { device: kept('deu', 'eng') });
+  s.other = { status: 400, body: { error: 'setting_unknown' } };
+  t.flag = false;
+  await t.store.read();
+  assert.equal(t.store.view(), null, 'the flag was asked: the settings are the device\'s');
+  assert.ok(!JSON.parse(local.getItem(CLAIM_KEY)!).done);
+  s.other = null;
+  s.asked.length = 0;
+  t.flag = true;
+  await t.store.read();
+  assert.deepEqual(s.asked, ['GET anna', 'PATCH anna {"audio_language":"de"}']);
+});
+
+test('a change made while rolled back takes the place of the one still waiting', async () => {
+  const s = server();
+  const t = tab(s, storage(), 'anna');
+  await t.store.read();
+  s.down = true;
+  await t.store.change('countdown_seconds', 4);
+  s.down = false;
+  t.offered = t.flag = false;
+  assert.equal(t.store.change('countdown_seconds', 9), null);
+  assert.equal(t.store.change('auto_play_next', false), null);
+  t.flag = true;
+  s.asked.length = 0;
+  await t.store.read();
+  assert.deepEqual(s.asked, ['PATCH anna {"countdown_seconds":9}', 'GET anna']);
+});
+
+test('a sign-out while the server keeps nothing uses up nothing of the earlier choice', async () => {
+  const device = kept('deu', 'eng');
+  for (const claimed of [false, true]) {
+    const s = server();
+    const local = storage();
+    const anna = tab(s, local, 'anna', { device });
+    if (claimed) {
+      // Claimed before the server was rolled back.
+      s.down = true;
+      await anna.store.read();
+      s.down = false;
+    }
+    anna.offered = anna.flag = false;
+    await anna.store.read();
+    anna.store.forget('anna');
+    s.asked.length = 0;
+    await tab(s, local, 'ben', { device }).store.read();
+    assert.deepEqual(s.asked, ['GET ben', 'PATCH ben {"audio_language":"de"}'], `claimed ${claimed}`);
+  }
+});
+
+test("a deleted account's claim ends, whatever the server; another account's stays", async () => {
+  const device = kept('deu', 'eng');
+  const s = server();
+  const local = storage();
+  const anna = tab(s, local, 'anna', { device });
+  s.down = true;
+  await anna.store.read();
+  s.down = false;
+  anna.store.forget('ben', true);
+  assert.equal(JSON.parse(local.getItem(CLAIM_KEY)!).to, 'anna');
+  anna.offered = false;
+  anna.store.forget('anna', true);
+  s.asked.length = 0;
+  await tab(s, local, 'ben', { device }).store.read();
+  assert.deepEqual(s.asked, ['GET ben']);
+});
+
+test("an answer out as the account leaves is not kept in the copy made when it is back", async () => {
+  for (const hold of ['get', 'patch'] as const) {
+    const s = server();
+    const local = storage();
+    s.of('anna').countdown_seconds = 7;
+    const one = tab(s, local, 'anna');
+    const two = tab(s, local, 'anna');
+    s.hold = hold;
+    const out = hold === 'get' ? one.store.read() : one.store.change('countdown_seconds', 4);
+    await tick();
+    one.store.forget('anna');
+    two.store.heard(COPY_PREFIX + 'anna', null);
+    // Signed in again, in a tab loaded anew: a copy made anew.
+    const again = tab(s, local, 'anna');
+    s.down = true;
+    await again.store.read();
+    await again.store.change('countdown_seconds', 9);
+    s.down = false;
+    s.release();
+    await out;
+    const copy = JSON.parse(local.getItem(COPY_PREFIX + 'anna')!);
+    assert.deepEqual([copy.known, copy.waiting], [{}, { countdown_seconds: 9 }], hold);
+  }
+});
+
+test("a tab loaded for another account asks nothing, takes no change and claims nothing", async () => {
+  const s = server();
+  const local = storage();
+  const t = tab(s, local, 'anna', { device: kept('deu', 'eng'), mayWrite: false });
+  await t.store.read();
+  assert.equal(t.store.change('countdown_seconds', 4), null);
+  assert.deepEqual(s.asked, []);
+  assert.equal(local.getItem(CLAIM_KEY), null);
+});
+
+test('one request at a time for an account', async () => {
+  const s = server();
+  const t = tab(s, storage(), 'anna');
+  s.hold = 'patch';
+  const first = t.store.change('countdown_seconds', 4);
+  await tick();
+  const second = t.store.change('auto_play_next', false);
+  const reading = t.store.read();
+  await tick();
+  assert.deepEqual(s.asked, ['PATCH anna {"countdown_seconds":4}']);
+  s.release();
+  await Promise.all([first, second, reading]);
+  assert.deepEqual(s.asked.slice(1), ['PATCH anna {"auto_play_next":false}', 'GET anna']);
+});
+
+test('no account takes the earlier choice while the server keeps none', async () => {
+  const s = server();
+  const local = storage();
+  const device = kept('deu', 'eng');
+  // Anna, on the older server, never signs out: the sign-in ran out.
+  await tab(s, local, 'anna', { offered: false, device }).store.read();
+  await tab(s, local, 'ben', { device }).store.read();
+  assert.deepEqual(s.asked, ['GET ben', 'PATCH ben {"audio_language":"de"}']);
 });

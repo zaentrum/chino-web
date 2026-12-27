@@ -884,12 +884,18 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // 6-hour window" case — fresh sessions still see the intro.
   const { settings } = usePlaybackSettings(serverSubLangs);
   // The audio and subtitle settings the title goes by, held from the first
-  // /play/info (or its failure) on: an answer of the settings' read that
-  // comes later leaves what is playing as it is (docs/chino, settings
-  // 16.4.9).
-  const heldRef = useRef<ReturnType<typeof holdSettings> | null>(null);
-  const trackSettings = () => (heldRef.current ??= holdSettings())(serverSubLangs);
-  const tracks = heldRef.current ? heldRef.current(serverSubLangs) : settings;
+  // /play/info (or its failure) on, and the server's subtitle languages from
+  // the first subtitle on: an answer of the settings' read, or a list, that
+  // comes later applies from the next title (docs/chino, settings 16.4.9).
+  const heldRef = useRef<{
+    title: string;
+    settings: ReturnType<typeof holdSettings>;
+    languages?: readonly string[] | null;
+  } | null>(null);
+  const held = () =>
+    heldRef.current?.title === itemId ? heldRef.current : (heldRef.current = { title: itemId, settings: holdSettings() });
+  const now = heldRef.current?.title === itemId ? heldRef.current : null;
+  const tracks = now ? now.settings(now.languages !== undefined ? now.languages : serverSubLangs) : settings;
   const isBingeContin = useMemo(
     () => isBingeContinuation(parentSeriesId ?? undefined, itemId),
     [parentSeriesId, itemId],
@@ -1550,7 +1556,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
     if (j.duration_ms) setApiDurationSec(j.duration_ms / 1000);
     // The audio to start on (lib/audioPick.ts startingTrack): the setting's,
     // as it was when the title started, else the file's default.
-    const picked = startingTrack(j.audio_tracks ?? [], trackSettings().audio.preferredLang);
+    const picked = startingTrack(j.audio_tracks ?? [], held().settings(null).audio.preferredLang);
     // Not on every answer: a later one for the same title and caps - a
     // renewed sign-in asks again - brings the facts above, and leaves the
     // audio as it is; so does any answer once the person has picked.
@@ -1914,9 +1920,11 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   }, [info?.audio_tracks, streamAudioIdx]);
   useEffect(() => {
     if (!subsSettled || !infoSettled) return;
+    const title = held();
+    if (title.languages === undefined) title.languages = serverSubLangs;
     const id = autoSubtitle(subMenu, {
       audioLang: playingAudioLang,
-      subtitlePref: trackSettings().subtitles.preferredLang,
+      subtitlePref: title.settings(title.languages).subtitles.preferredLang,
     });
     // The same choice again is no change: the tracks, the PGS renderer and
     // the timing offset stay as they are.

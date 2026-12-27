@@ -10,13 +10,16 @@
 // out. Every tab of the browser reads and writes that one copy, a field at a
 // time, so one tab never undoes another's change. A waiting change stands
 // before the server's answer, is sent before the next read, and goes only
-// once the server took it (200) or refused it (400). The copy goes when the
-// account leaves the browser (`forget`).
+// once the server took it (200) or refused it (400 `<field>_invalid`). Any
+// other answer says the server does not keep the settings now, as after a
+// rollback: what waits stays, and the server's flag is asked again. The copy
+// goes when the account leaves the browser (`forget`).
 //
-// A choice made on this device before (lib/settings.ts) is sent once, for one
-// account: the one the app first sees here (`claim`), after its first read,
-// only for fields the server answers null, and only where it differs from the
-// web's first value before this change.
+// A choice made on this device before (lib/settings.ts) is not a change the
+// person makes: it is never among what waits. It is sent once, for one
+// account - the first seen here while the server keeps the settings
+// (`claim`) - only where it differs from the web's first value before this
+// change, and only right after a read that answers null for the field.
 //
 // A tab stays with the account it was loaded for (lib/tabAccount.ts): a
 // request goes only with a bearer the tab may write with, whose subject is
@@ -131,6 +134,8 @@ interface Claim {
   /** The account the device's earlier choice is for; '' once it is gone. */
   to: string;
   done: boolean;
+  /** The fields of that choice there is nothing more to send for. */
+  settled?: Field[];
 }
 
 /** What the tab shows for its account. */
@@ -157,6 +162,8 @@ export interface AccountSettingsParts {
   local: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
   /** What the device kept before (`chino:settings:v1`), as stored. */
   deviceKept(): string | null;
+  /** Asks the server again whether it keeps the settings, for `offered`. */
+  askFlag?(): Promise<void>;
 }
 
 export interface AccountSettings {
@@ -164,20 +171,19 @@ export interface AccountSettings {
    *  object while unchanged. */
   view(): AccountView | null;
   subscribe(listener: () => void): () => void;
-  /** The tab's account is here: it takes the device's earlier choice where
-   *  no account has yet. */
-  claim(): void;
   /** Sends what waits, then reads the account's settings again. */
   read(): Promise<void>;
-  /** A person's change: applied at once, then sent, that field alone. */
-  change<F extends Field>(field: F, value: NonNullable<Values[F]>): Promise<void>;
-  /** A change waits for the server. */
+  /** A person's change: applied at once, then sent, that field alone. Null
+   *  where the account does not take it - no account, or a server that keeps
+   *  none: then it is the device's to keep. */
+  change<F extends Field>(field: F, value: NonNullable<Values[F]>): Promise<void> | null;
+  /** Something waits for the server. */
   waiting(): boolean;
   /** A storage event from another tab of this browser. */
   heard(key: string | null, value: string | null): void;
-  /** The account `subject` leaves this browser: its copy goes, what waits
-   *  among it. */
-  forget(subject: string | null): void;
+  /** The account `subject` leaves this browser, signed out or `deleted`: its
+   *  copy goes, what waits among it. */
+  forget(subject: string | null, deleted?: boolean): void;
 }
 
 export function accountSettings(parts: AccountSettingsParts): AccountSettings {
@@ -259,15 +265,32 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
     return who && who.subject === subject ? who.bearer : null;
   }
 
-  function claim(): void {
-    const who = mine();
-    if (who && !json<Claim>(CLAIM_KEY)) setItem(CLAIM_KEY, JSON.stringify({ to: who.subject, done: false } satisfies Claim));
+  const keepClaim = (c: Claim) => setItem(CLAIM_KEY, JSON.stringify(c));
+
+  /** `subject` takes the device's earlier choice where no account has yet:
+   *  only as it is read, which is where the server keeps the settings - while
+   *  it keeps none they are the device's, and no account takes them. */
+  function claim(subject: string): void {
+    if (!json<Claim>(CLAIM_KEY)) keepClaim({ to: subject, done: false });
   }
 
   /** The device's earlier choice still to be sent for `subject`. */
   function before(subject: string): Choices {
     const c = json<Claim>(CLAIM_KEY);
-    return c && c.to === subject && !c.done ? choicesBefore(parts.deviceKept()) : {};
+    if (!c || c.to !== subject || c.done) return {};
+    const choices = choicesBefore(parts.deviceKept());
+    for (const field of c.settled ?? []) delete choices[field];
+    return choices;
+  }
+
+  /** Nothing more to send of the earlier choice for `subject`'s `field`; the
+   *  claim is done once that goes for all of it. */
+  function settle(subject: string, field: Field | null): void {
+    const c = json<Claim>(CLAIM_KEY);
+    if (!c || c.to !== subject || c.done) return;
+    const settled = field ? [...(c.settled ?? []), field] : c.settled ?? [];
+    const left = Object.keys(choicesBefore(parts.deviceKept())).some((f) => !settled.includes(f as Field));
+    keepClaim({ to: subject, done: !left, settled });
   }
 
   function view(): AccountView | null {
@@ -285,79 +308,116 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
     return shown.view;
   }
 
-  /** Sends what waits for `subject`, a field at a time; stops where the
-   *  server can't be reached, and what waits stays. */
+  /** Asks the flag again: the server answered as one that keeps nothing. */
+  async function askAgain(): Promise<void> {
+    await parts.askFlag?.();
+    changed();
+  }
+
+  /**
+   * Sends `value` for `subject`'s `field`: a change that waits, or (`earlier`)
+   * the device's earlier choice. False where the server did not decide on it:
+   * not reached, or not keeping the settings; then nothing more is sent now.
+   */
+  async function deliver(subject: string, copy: Copy, field: Field, value: unknown, earlier: boolean): Promise<boolean> {
+    const bearer = bearerOf(subject);
+    if (!bearer) return false;
+    const rev = copy.rev[field];
+    let answer: { status: number; body: unknown };
+    try {
+      answer = await parts.patch(bearer, { [field]: value } as Choices);
+    } catch {
+      return false;
+    }
+    let kept: Values | null = null;
+    if (answer.status === 200) {
+      try {
+        kept = settingsAnswer(answer.body);
+      } catch {
+        await askAgain();
+        return false;
+      }
+    } else if (answer.status !== 400 || (answer.body as { error?: unknown } | null)?.error !== `${field}_invalid`) {
+      await askAgain();
+      return false;
+    }
+    const now = load(subject);
+    if (!now || now.born !== copy.born) return false;
+    const since = now.rev[field] !== rev;
+    if (kept) {
+      if (!since) {
+        delete now.waiting[field];
+        (now.known as Record<string, unknown>)[field] = kept[field];
+        bump(now, field);
+      } else if (now.waiting[field] === undefined && now.known[field] != null && now.known[field] !== value) {
+        // Another tab's later change was taken before this one: the server
+        // may hold this one now, so the later goes again.
+        (now.waiting as Record<string, unknown>)[field] = now.known[field];
+      }
+    } else if (!since && !earlier) {
+      // Refused: the change is dropped, the setting goes back. A refused
+      // earlier choice is nobody's press, and is dropped without a word.
+      delete now.waiting[field];
+      bump(now, field);
+      refused.set(subject, { ...refused.get(subject), [field]: new HttpError(400, 'settings') });
+    }
+    if (earlier) settle(subject, field);
+    save(subject, now);
+    changed();
+    return true;
+  }
+
+  /** Sends what waits for `subject`, a field at a time. */
   async function send(subject: string): Promise<void> {
     // Bounded: a field changed while it is sent goes again, but not forever.
     for (let i = 0; i < 4 * FIELDS.length; i++) {
-      const bearer = bearerOf(subject);
       const copy = load(subject);
-      if (!bearer || !copy) return;
-      const field = FIELDS.find((f) => copy.waiting[f] !== undefined);
-      if (!field) return;
-      const value = copy.waiting[field]!;
-      const rev = copy.rev[field];
-      let answer: { status: number; body: unknown };
-      let kept: Values | null = null;
-      try {
-        answer = await parts.patch(bearer, { [field]: value });
-        if (answer.status === 200) kept = settingsAnswer(answer.body);
-        else if (answer.status !== 400) return;
-      } catch {
-        return;
-      }
-      const now = load(subject);
-      if (!now || now.born !== copy.born) return;
-      const since = now.rev[field] !== rev;
-      if (kept) {
-        if (!since) {
-          delete now.waiting[field];
-          (now.known as Record<string, unknown>)[field] = kept[field];
-          bump(now, field);
-        } else if (now.waiting[field] === undefined && now.known[field] != null && now.known[field] !== value) {
-          // Another tab's later change was taken before this one: the
-          // server may hold this one now, so the later goes again.
-          (now.waiting as Record<string, unknown>)[field] = now.known[field];
-        }
-      } else if (!since) {
-        // Refused: the change is dropped, the setting goes back.
-        delete now.waiting[field];
-        bump(now, field);
-        refused.set(subject, { ...refused.get(subject), [field]: new HttpError(400, 'settings') });
-      }
-      save(subject, now);
-      changed();
+      const field = copy && FIELDS.find((f) => copy.waiting[f] !== undefined);
+      if (!copy || !field) return;
+      if (!(await deliver(subject, copy, field, copy.waiting[field], false))) return;
     }
   }
 
   async function ask(subject: string): Promise<void> {
     await send(subject);
     const bearer = bearerOf(subject);
-    if (!bearer) return;
+    if (!bearer || !parts.offered()) return;
     const copy = ensure(subject);
+    let answer: { status: number; body: unknown };
+    try {
+      answer = await parts.get(bearer);
+    } catch {
+      return; // Not reached: the last known values stay.
+    }
     let values: Values;
     try {
-      const answer = await parts.get(bearer);
-      if (answer.status !== 200) return;
+      if (answer.status !== 200) throw new HttpError(answer.status);
       values = settingsAnswer(answer.body);
     } catch {
-      return; // Not read: the last known values stay.
+      await askAgain();
+      return;
     }
     const now = load(subject);
     if (!now || now.born !== copy.born) return;
-    const c = json<Claim>(CLAIM_KEY);
-    const earlier = before(subject);
     for (const field of FIELDS) {
       // Changed or saved while this read was out: its answer is older.
       if (now.rev[field] !== copy.rev[field]) continue;
       (now.known as Record<string, unknown>)[field] = values[field];
-      if (values[field] === null && now.waiting[field] === undefined && earlier[field] !== undefined) {
-        (now.waiting as Record<string, unknown>)[field] = earlier[field];
-      }
     }
     save(subject, now);
-    if (c && c.to === subject && !c.done) setItem(CLAIM_KEY, JSON.stringify({ to: subject, done: true } satisfies Claim));
     changed();
+    // The earlier choice, field by field, where this read says never chosen.
+    const earlier = before(subject);
+    settle(subject, null);
+    for (const field of FIELDS) {
+      if (earlier[field] === undefined) continue;
+      const latest = load(subject);
+      if (!latest || latest.born !== copy.born) return;
+      if (values[field] !== null) settle(subject, field);
+      else if (latest.rev[field] === copy.rev[field] && latest.waiting[field] === undefined) {
+        if (!(await deliver(subject, latest, field, earlier[field], true))) return;
+      }
+    }
     await send(subject);
   }
 
@@ -365,6 +425,22 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
     const next = (queues.get(subject) ?? Promise.resolve()).then(job).catch(() => undefined);
     queues.set(subject, next);
     return next;
+  }
+
+  function readNow(): Promise<void> {
+    const who = mine();
+    if (!who) return Promise.resolve();
+    const subject = who.subject;
+    claim(subject);
+    // A read not yet begun serves this one too.
+    const pending = reads.get(subject);
+    if (pending) return pending;
+    const read = queued(subject, () => {
+      reads.delete(subject);
+      return ask(subject);
+    });
+    reads.set(subject, read);
+    return read;
   }
 
   return {
@@ -375,30 +451,39 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
         listeners.delete(listener);
       };
     },
-    claim,
     read() {
       const who = mine();
       if (!who) return Promise.resolve();
-      claim();
-      if (!parts.offered()) return Promise.resolve();
-      const subject = who.subject;
-      // A read not yet begun serves this one too.
-      const pending = reads.get(subject);
-      if (pending) return pending;
-      const read = queued(subject, () => {
-        reads.delete(subject);
-        return ask(subject);
-      });
-      reads.set(subject, read);
-      return read;
+      // A server updated while the app runs says so when asked again.
+      if (!parts.offered()) {
+        if (!parts.askFlag) return Promise.resolve();
+        return parts.askFlag().then(() => {
+          if (!parts.offered()) return undefined;
+          changed();
+          return readNow();
+        });
+      }
+      return readNow();
     },
     change(field, value) {
       const who = mine();
-      if (!parts.offered() || !who) return Promise.resolve();
+      if (!who) return null;
+      if (!parts.offered()) {
+        // A change that still waits from before a rollback gives way to
+        // this later one, which the device keeps too.
+        const waits = load(who.subject);
+        if (waits?.waiting[field] !== undefined) {
+          (waits.waiting as Record<string, unknown>)[field] = value;
+          bump(waits, field);
+          save(who.subject, waits);
+        }
+        return null;
+      }
       const copy = ensure(who.subject);
       (copy.waiting as Record<string, unknown>)[field] = value;
       bump(copy, field);
       save(who.subject, copy);
+      settle(who.subject, field);
       const no = { ...refused.get(who.subject) };
       delete no[field];
       refused.set(who.subject, no);
@@ -407,8 +492,10 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
     },
     waiting() {
       const who = mine();
-      const copy = who ? load(who.subject) : null;
-      return parts.offered() && !!copy && Object.keys(copy.waiting).length > 0;
+      if (!who) return false;
+      const copy = load(who.subject);
+      if (copy && Object.keys(copy.waiting).length > 0) return true;
+      return parts.offered() && Object.keys(before(who.subject)).length > 0;
     },
     heard(key, value) {
       if (!key || (key !== CLAIM_KEY && !key.startsWith(COPY_PREFIX))) return;
@@ -423,14 +510,19 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
       }
       changed();
     },
-    forget(subject) {
+    forget(subject, deleted = false) {
       if (!subject) return;
       gone.add(subject);
       refused.delete(subject);
       removeItem(COPY_PREFIX + subject);
-      // Its claim on the device's earlier choice goes with it: a later
-      // account gets nothing.
-      if (json<Claim>(CLAIM_KEY)?.to === subject) setItem(CLAIM_KEY, JSON.stringify({ to: '', done: true } satisfies Claim));
+      // Its claim on the device's earlier choice goes with it, and a later
+      // account gets nothing - but a sign-out while the server keeps no
+      // settings uses nothing up: the choice is still to be sent.
+      const c = json<Claim>(CLAIM_KEY);
+      if (c?.to === subject) {
+        if (deleted || parts.offered()) keepClaim({ to: '', done: true });
+        else if (!c.done) removeItem(CLAIM_KEY);
+      }
       changed();
     },
   };

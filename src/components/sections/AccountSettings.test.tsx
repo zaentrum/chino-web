@@ -23,16 +23,21 @@ let kept: Record<string, unknown>;
 let asked: string[];
 let bodies: string[];
 let status: number;
+/** What /api/config says now. */
+let flag: boolean;
+/** The body of a PATCH not answered 200. */
+let problem: () => unknown;
 let store: Map<string, string>;
 
 /** The settings page with the app's part around it; each test gets the app's
  *  modules anew. */
 async function settingsPage({ offered = true, device = '' } = {}) {
+  flag = offered;
   asked = serve((method, path) => {
-    if (path === '/api/config') return { body: { oidcEnabled: true, oidcIssuer: 'https://sign-in.example', features: offered ? { playback_settings: true } : {} } };
+    if (path === '/api/config') return { body: { oidcEnabled: true, oidcIssuer: 'https://sign-in.example', features: flag ? { playback_settings: true } : {} } };
     if (path === '/api/v1/subtitles/languages') return { body: { languages: ['en', 'de'] } };
     if (path === '/api/v1/me/settings') {
-      if (method === 'PATCH' && status !== 200) return { status };
+      if (method === 'PATCH' && status !== 200) return { status, body: problem() };
       return { body: kept };
     }
     return undefined;
@@ -73,6 +78,7 @@ beforeEach(() => {
   kept = { ...NOTHING };
   bodies = [];
   status = 200;
+  problem = () => ({ error: `${Object.keys(JSON.parse(bodies.at(-1)!))[0]}_invalid` });
   store = new Map([['oidc.user:https://sign-in.example:chino', JSON.stringify({ access_token: TOKEN })]]);
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => store.get(key) ?? null,
@@ -167,4 +173,69 @@ test('a change on this device leaves what another tab changed', async () => {
 test('16.C9: there is no reset to defaults', async () => {
   await settingsPage();
   expect(screen.queryByRole('button', { name: /reset/i })).toBeNull();
+});
+
+/** Another tab of this browser saved `value` under `key`, or removed it. */
+async function otherTab(key: string, value: string | null) {
+  if (value === null) store.delete(key);
+  else store.set(key, value);
+  await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key, newValue: value })));
+}
+const COPY = 'chino:playbackSettings:anna';
+
+test('what another tab saved shows at once', async () => {
+  await settingsPage();
+  const copy = JSON.parse(store.get(COPY)!);
+  await otherTab(COPY, JSON.stringify({ ...copy, known: { ...copy.known, countdown_seconds: 12 } }));
+  expect(select('Countdown').value).toBe('12');
+});
+
+test('signed out in another tab: a press is kept on the device, never swallowed', async () => {
+  await settingsPage();
+  await otherTab(COPY, null);
+  bodies.length = 0;
+  await press(box(/Auto-play next/));
+  await act(async () => void fireEvent.change(select('Countdown'), { target: { value: '13' } }));
+  expect(box(/Auto-play next/).checked).toBe(false);
+  expect(select('Countdown').value).toBe('13');
+  expect(bodies).toEqual([]);
+  expect(JSON.parse(store.get('chino:settings:v1')!).binge).toMatchObject({ autoPlayNext: false, countdownSec: 13 });
+});
+
+test('a change waiting is sent as the connection returns', async () => {
+  await settingsPage();
+  status = 503;
+  await press(box(/Auto-play next/));
+  status = 200;
+  bodies.length = 0;
+  await act(async () => void window.dispatchEvent(new Event('online')));
+  await pass(10);
+  expect(bodies).toEqual(['{"auto_play_next":false}']);
+});
+
+test('a server updated while the app runs is noticed on return to the front', async () => {
+  kept.countdown_seconds = 8;
+  await settingsPage({ offered: false });
+  expect(select('Countdown').value).toBe('3');
+  flag = true;
+  await setVisibility('hidden');
+  await setVisibility('visible');
+  await pass(10);
+  expect(select('Countdown').value).toBe('8');
+});
+
+test("a server rolled back while the app runs: no error, the device's settings, and the change sent once it keeps them again", async () => {
+  await settingsPage();
+  status = 400;
+  problem = () => ({ error: 'setting_unknown' });
+  flag = false;
+  await press(box(/Auto-play next/));
+  expect(screen.queryByRole('alert')).toBeNull();
+  await press(box(/Auto-skip intros/));
+  expect(box(/Auto-skip intros/).checked).toBe(false);
+  status = 200;
+  flag = true;
+  bodies.length = 0;
+  await pass(30_000);
+  expect(bodies).toEqual(['{"auto_play_next":false}']);
 });

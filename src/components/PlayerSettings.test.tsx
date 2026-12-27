@@ -50,6 +50,11 @@ let settingsAnswer: () => Promise<void>;
 let audio: string;
 let subtitles: string | null;
 let asked: string[];
+/** The list of subtitle languages: its answer, when let go. */
+let languages: () => Promise<number>;
+/** /play/info as asked, by its place from 0: the status it is answered with. */
+let playInfo: (n: number) => number;
+let infoAsks: string[];
 
 /** The player of one title, its server keeping `audio` for the account. */
 async function player() {
@@ -79,6 +84,9 @@ beforeEach(() => {
   subtitles = null;
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['de-CH']);
   settingsAnswer = async () => {};
+  languages = async () => 200;
+  playInfo = () => 200;
+  infoAsks = [];
   vi.stubGlobal('localStorage', storage());
   vi.stubGlobal('sessionStorage', storage());
   // The browser decodes: /play/info is asked for with what it does.
@@ -108,7 +116,9 @@ beforeEach(() => {
     if (path === '/api/config') body = { oidcEnabled: true, oidcIssuer: 'https://sign-in.example', features: { playback_settings: true } };
     else if (path === '/api/v1/me/stream-token') body = { stream_token: 't', expires_at: new Date(Date.now() + 6 * 3600_000).toISOString() };
     else if (path === '/api/v1/items/title-1') body = { id: 'title-1', type: 'movie', title: 'A title', duration_ms: 600_000 };
-    else if (path === '/api/v1/items/title-1/play/info')
+    else if (path === '/api/v1/items/title-1/play/info') {
+      const status = playInfo(infoAsks.push(String(input)) - 1);
+      if (status !== 200) return new Response('{}', { status, headers: { 'content-type': 'application/json' } });
       body = {
         mode: 'packaged',
         duration_ms: 600_000,
@@ -122,7 +132,11 @@ beforeEach(() => {
           { index: 1, codec: 'subrip', language: 'eng' },
         ],
       };
-    else if (path === '/api/v1/subtitles/languages') body = { languages: ['en', 'de'] };
+    } else if (path === '/api/v1/subtitles/languages') {
+      const status = await languages();
+      if (status !== 200) return new Response('{}', { status, headers: { 'content-type': 'application/json' } });
+      body = { languages: ['en', 'de'] };
+    }
     else if (path === '/api/v1/items/title-1/subtitles') body = { subtitles: [] };
     else if (path === '/api/v1/me/settings') {
       await settingsAnswer();
@@ -178,4 +192,58 @@ test("a playing title keeps its subtitles when the settings' answer comes", asyn
   answer();
   for (let i = 0; i < 6; i++) await pass(10);
   expect(subtitleOn()).toBe('de');
+});
+
+test('no list of subtitle languages: off, not the browser\'s language on a guess', async () => {
+  languages = async () => 503;
+  await player();
+  expect(subtitleOn()).toBeUndefined();
+});
+
+test('a list that comes after the title started applies from the next title', async () => {
+  let answer = () => {};
+  languages = () => new Promise<number>((resolve) => (answer = () => resolve(200)));
+  await player();
+  expect(subtitleOn()).toBeUndefined();
+  answer();
+  for (let i = 0; i < 6; i++) await pass(10);
+  expect(subtitleOn()).toBeUndefined();
+});
+
+/** The browser says late that it cannot decode HEVC after all: the title is
+ *  asked for again, with other caps. */
+function refusesHevcLate() {
+  let refuse = () => {};
+  Object.defineProperty(navigator, 'mediaCapabilities', {
+    configurable: true,
+    value: { decodingInfo: () => new Promise((resolve) => (refuse = () => resolve({ supported: false }))) },
+  });
+  return async () => {
+    refuse();
+    for (let i = 0; i < 8; i++) await pass(10);
+  };
+}
+
+test('asked again for other caps, a title keeps the audio setting it started with', async () => {
+  const again = refusesHevcLate();
+  let answer = () => {};
+  audio = 'en';
+  settingsAnswer = () => new Promise<void>((resolve) => (answer = resolve));
+  await player();
+  answer();
+  for (let i = 0; i < 6; i++) await pass(10);
+  await again();
+  expect(infoAsks.length).toBe(2);
+  expect(hls.FakeHls.picked.at(-1)).toBe('ja');
+  expect(hls.FakeHls.picked).not.toContain('en');
+});
+
+test('a title asked for again that fails keeps its audio', async () => {
+  const again = refusesHevcLate();
+  audio = 'en';
+  playInfo = (n) => (n === 0 ? 200 : 503);
+  await player();
+  await again();
+  expect(infoAsks.length).toBe(2);
+  expect(hls.FakeHls.picked.at(-1)).toBe('en');
 });

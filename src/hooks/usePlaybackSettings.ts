@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS, SETTINGS_KEY, loadSettings, saveSetting, useSettings,
 import { AUDIO_ORIGINAL } from '../lib/settingsLanguages';
 import { firstSubtitleLanguage } from '../lib/subtitles';
 import { subjectOf } from '../lib/streamTokenCache';
-import { playbackSettingsOffered } from '../lib/runtimeConfig';
+import { playbackSettingsOffered, refreshPlaybackSettingsFlag } from '../lib/runtimeConfig';
 import { tabMayWrite } from '../auth/tabAccount';
 
 // The five playback settings in this tab: the account's where the server
@@ -37,7 +37,8 @@ async function ask(token: string, body?: unknown): Promise<{ status: number; bod
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: abort.signal,
     });
-    return { status: r.status, body: r.ok ? await r.json() : null };
+    // A refusal says which field in its body.
+    return { status: r.status, body: r.ok || r.status === 400 ? await r.json().catch(() => null) : null };
   } finally {
     clearTimeout(bound);
   }
@@ -51,6 +52,7 @@ const store = accountSettings({
   patch: ask,
   local: typeof window === 'undefined' ? null : localStore(),
   deviceKept: () => localStore()?.getItem(SETTINGS_KEY) ?? null,
+  askFlag: refreshPlaybackSettingsFlag,
 });
 
 // Another tab of this browser changed or read them, or its account left.
@@ -87,22 +89,21 @@ export interface SettingValues {
   countdown_seconds: number;
 }
 
-/** A person's change of one setting, `value` as the app holds it. */
+/** A person's change of one setting, `value` as the app holds it: the
+ *  account's, else the device's - also where the account signed out in
+ *  another tab, so that a press always shows. */
 export function changeSetting<F extends Field>(field: F, value: SettingValues[F]): void {
-  if (!playbackSettingsOffered()) {
-    saveSetting(field, value);
-    return;
-  }
   const sent =
     field === 'audio_language' || field === 'subtitle_language' ? wireLanguage(value, field) : (value as boolean | number);
-  // A value that names no language is not sent.
-  if (sent !== null) void store.change(field, sent as never);
+  // A value that names no language is not the account's to keep.
+  if (sent !== null && store.change(field, sent as never)) return;
+  if (sent === null && playbackSettingsOffered()) return;
+  saveSetting(field, value);
 }
 
 /** The settings as they are now, held: what a title that starts goes by to
- *  its end, whatever is read or changed meanwhile. Only the server's
- *  subtitle languages, which the first one goes by, may still be on their
- *  way. */
+ *  its end, whatever is read or changed meanwhile. The first subtitle
+ *  language goes by the server's languages, given once known or not. */
 export function holdSettings(): (serverLanguages: readonly string[] | null) => ChinoSettings {
   const device = loadSettings();
   const view = store.view();
@@ -160,9 +161,9 @@ export function usePlaybackSettingsSync(): void {
 }
 
 /** The account of `accessToken` leaves this browser - signed out, or
- *  deleted: its copy goes, in every tab, what waits among it. */
-export function forgetPlaybackSettings(accessToken: string | null | undefined): void {
-  store.forget(subjectOf(accessToken));
+ *  `deleted`: its copy goes, in every tab, what waits among it. */
+export function forgetPlaybackSettings(accessToken: string | null | undefined, deleted = false): void {
+  store.forget(subjectOf(accessToken), deleted);
 }
 
 /** usePlaybackSettingsSync where the app has no screen of its own for it. */

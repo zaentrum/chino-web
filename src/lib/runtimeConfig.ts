@@ -120,6 +120,19 @@ export function playbackSettingsOffered(): boolean {
   return RUNTIME?.features.playbackSettings === true;
 }
 
+/** Reads `playback_settings` anew: the server may be another by now, updated
+ *  or rolled back. No answer leaves it as it was. */
+export async function refreshPlaybackSettingsFlag(): Promise<void> {
+  try {
+    const res = await fetch('/api/config', { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout?.(10_000) });
+    if (!res.ok) return;
+    const offered = featuresFrom(await res.json()).playbackSettings;
+    if (RUNTIME) RUNTIME.features.playbackSettings = offered;
+  } catch {
+    /* not reached, or not JSON */
+  }
+}
+
 /**
  * Fetch `/api/config` and resolve the effective runtime configuration.
  *

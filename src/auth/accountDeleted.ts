@@ -119,7 +119,7 @@ export function signOutDeletedAccount(authorization: string | null): Promise<voi
   // the server's addons add.
   forgetWatchlistChoice(bearerToken(authorization));
   forgetHomeRowsChoice(bearerToken(authorization));
-  forgetPlaybackSettings(bearerToken(authorization));
+  forgetPlaybackSettings(bearerToken(authorization), true);
   forgetContributions(bearerToken(authorization));
   return signOut.signOut(authorization);
 }

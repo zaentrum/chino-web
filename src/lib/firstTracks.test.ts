@@ -40,7 +40,7 @@ test("the first subtitle language is the browser's where the server offers it, e
   assert.equal(firstSubtitleLanguage('zh-TW', ['zh-Hans', 'zh-Hant']), 'zh-Hant');
   assert.equal(firstSubtitleLanguage('zh-CN', ['en', 'zh-Hant']), 'off');
   // A server that names none offers every language; one not asked yet, none.
-  assert.equal(firstSubtitleLanguage('fr-FR', []), 'fr');
+  assert.equal(firstSubtitleLanguage('fr-FR', []), 'off');
   assert.equal(firstSubtitleLanguage('fr-FR', null), 'off');
   assert.equal(firstSubtitleLanguage(null, []), 'off');
 });

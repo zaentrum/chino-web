@@ -147,12 +147,13 @@ export function sameLanguage(want: string | null | undefined, code: string | nul
 
 /**
  * The subtitle language of a person who chose none (docs/chino, settings
- * 16.4.9): the browser's, where the server offers it, else off. A server
- * that names no languages offers every one; null, not known yet, is off.
+ * 16.4.9): the browser's, where the server offers it, else off. A list that
+ * is empty, failed to load or not known yet offers none: off, never the
+ * device's language on a guess.
  */
 export function firstSubtitleLanguage(browser: string | null, serverLanguages: readonly string[] | null): string {
   const lang = normalizeLang(browser);
-  if (!lang || !serverLanguages) return SUBTITLES_OFF;
+  if (!lang || !serverLanguages?.length) return SUBTITLES_OFF;
   // Chinese is offered in one script or the other: a region says which.
   let want = lang;
   if (lang === 'zh') {
@@ -163,7 +164,6 @@ export function firstSubtitleLanguage(browser: string | null, serverLanguages: r
       /* no script to tell */
     }
   }
-  if (serverLanguages.length === 0) return want;
   const offered = serverLanguages.find((l) => sameLanguage(want, l)) ?? serverLanguages.find((l) => sameLanguage(lang, l) && !scriptOf(languageTag(l)));
   return offered ? languageTag(offered) : SUBTITLES_OFF;
 }
