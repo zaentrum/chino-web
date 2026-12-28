@@ -8,6 +8,10 @@ import { pass, serve } from '../test/server';
 vi.mock('react-oidc-context', () => import('../test/auth'));
 vi.mock('./chino/ChinoApp', () => ({ ChinoApp: ({ page }: { page: { body: unknown } }) => page.body }));
 
+// The page's modules are loaded once before the tests: the first load takes
+// seconds on a busy machine, and no test's time is for that.
+await import('./WatchHistoryPage');
+
 const ON = { history_most_watched: true };
 
 /** The list's end comes into view. */
@@ -39,13 +43,15 @@ async function view(features: object, answer: (q: URLSearchParams) => { status?:
   return asked;
 }
 
+// Buttons by their text and rows as the page's links: a search by role reads
+// every element's styles, too slow on a page of 60 rows.
 async function press(name: string) {
-  fireEvent.click(screen.getByRole('button', { name }));
+  fireEvent.click(screen.getByText(name, { selector: 'button' }));
   await pass();
 }
 
 const pressed = () => screen.getAllByRole('button', { pressed: true }).map((b) => b.textContent);
-const rows = () => screen.queryAllByRole('link').map((a) => a.textContent);
+const rows = () => Array.from(document.querySelectorAll('a[href]'), (a) => a.textContent);
 const last = (asked: string[]) => new URLSearchParams(asked.filter((a) => a.includes('/most-watched?')).at(-1)?.split('?')[1]);
 
 beforeEach(() => {
