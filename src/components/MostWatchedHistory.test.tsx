@@ -8,8 +8,8 @@ import { pass, serve } from '../test/server';
 vi.mock('react-oidc-context', () => import('../test/auth'));
 vi.mock('./chino/ChinoApp', () => ({ ChinoApp: ({ page }: { page: { body: unknown } }) => page.body }));
 
-// The page's modules are loaded once before the tests: the first load takes
-// seconds on a busy machine, and no test's time is for that.
+// Imported before the tests: transforming the page's modules the first time
+// takes seconds on a busy machine, and no test's time is for that.
 await import('./WatchHistoryPage');
 
 const ON = { history_most_watched: true };
