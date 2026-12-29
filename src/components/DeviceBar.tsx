@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { Loader2, MonitorSmartphone, Pause, Play } from 'lucide-react';
 import { oidcUserManager } from '../auth/oidc';
@@ -12,16 +12,19 @@ import { DEVICE_WORDS, barLine } from '../lib/deviceBarWords';
 import { chooseDevice, chosenDevice } from '../lib/deviceHeld';
 import { sendAsk } from '../lib/deviceSend';
 import type { Device } from '../lib/devices';
+import { loadLater } from '../lib/loadLater';
 import { subjectOf } from '../lib/streamTokenCache';
 import { FadeImage } from './FadeImage';
 
 // The bar of what plays on another of the person's devices
 // (spec/chino/casting.md 14.7.2, figures 14.9 and 14.11): at the foot of every
-// page but the player's and zap's. The list and the banner load when they are
-// first wanted. A tap on the bar itself opens nothing yet (14.C20).
+// page but the player's and zap's. The list and the banner are not in the
+// app's first load: they are fetched as soon as the bar stands, and again at a
+// press where that failed (lib/loadLater.ts). A tap on the bar itself opens
+// nothing yet (14.C20).
 
-const DeviceList = lazy(() => import('./DeviceList'));
-const DeviceNotice = lazy(() => import('./DeviceNotice'));
+const list = loadLater(() => import('./DeviceList'));
+const banner = loadLater(() => import('./DeviceNotice'));
 
 // The buttons, their marks and the gaps are sized in pixels: they don't grow
 // with the text, which keeps its room on a phone at 200 %.
@@ -81,11 +84,19 @@ function Bar({
   const opener = useRef<HTMLButtonElement>(null);
   // One ask at a time for a device.
   const out = useRef(new Set<string>());
-  // Which device the button showed as a press on it began: the bar can turn
-  // before the press ends, and it must not ask another.
-  const begun = useRef<string | null>(null);
+  // What the button showed as a press on it began, which device and what it
+  // asks of it: both can change before the press ends (the bar turns, the
+  // device pauses by itself), and then nothing is asked.
+  const begun = useRef<{ ref: string; do: string } | null>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [said, setSaid] = useState<Said | null>(null);
+
+  useEffect(() => {
+    void list.load().then(redraw);
+    void banner.load().then(redraw);
+  }, []);
+  const DeviceList = list.get();
+  const DeviceNotice = banner.get();
 
   // The line goes on while the title plays.
   const state = bar.playing.state;
@@ -105,6 +116,7 @@ function Bar({
     out.current.add(ref);
     setSaid(null);
     redraw();
+    void banner.load().then(redraw);
     const may = () => {
       const token = bearer.current;
       return token && tabMayWrite(token) ? token : undefined;
@@ -139,11 +151,7 @@ function Bar({
 
   return (
     <>
-      {notice && (
-        <Suspense fallback={null}>
-          <DeviceNotice outcome={notice.outcome} name={notice.name} onDismiss={() => setSaid(null)} />
-        </Suspense>
-      )}
+      {notice && DeviceNotice && <DeviceNotice outcome={notice.outcome} name={notice.name} onDismiss={() => setSaid(null)} />}
       <section
         aria-label={DEVICE_WORDS.devices}
         className="chino-device-bar fixed inset-x-0 bottom-[var(--chino-tabs-clear)] z-40 flex h-16 items-center border-t border-chino-border bg-chino-surface md:h-[4.5rem]"
@@ -172,7 +180,10 @@ function Bar({
           title={DEVICE_WORDS.devices}
           aria-haspopup="dialog"
           aria-expanded={open}
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setOpen(true);
+            void list.load().then((here) => (here ? redraw() : setOpen(false)));
+          }}
           className={`${BUTTON} text-chino-accent`}
         >
           <MonitorSmartphone aria-hidden className={MARK} />
@@ -183,14 +194,15 @@ function Bar({
           title={DEVICE_WORDS[press.do]}
           aria-busy={pressing || undefined}
           disabled={!press.can}
-          onPointerDown={() => (begun.current = bar.ref)}
+          onPointerDown={() => (begun.current = { ref: bar.ref, do: press.do })}
           onKeyDown={(e) => {
-            if (!e.repeat) begun.current = bar.ref;
+            if (!e.repeat) begun.current = { ref: bar.ref, do: press.do };
           }}
           onClick={() => {
             const on = begun.current;
             begun.current = null;
-            if (on === null || on === bar.ref) void send();
+            // A click without a press before it (assistive tools) is as shown.
+            if (on === null || (on.ref === bar.ref && on.do === press.do)) void send();
           }}
           className={`${BUTTON} me-[8px] text-chino-fg md:me-[16px]`}
         >
@@ -203,22 +215,20 @@ function Bar({
           )}
         </button>
       </section>
-      {open && (
-        <Suspense fallback={null}>
-          <DeviceList
-            devices={devices}
-            bar={bar.ref}
-            onChoose={(ref) => {
-              onChoose(ref);
-              setOpen(false);
-              opener.current?.focus();
-            }}
-            onClose={() => {
-              setOpen(false);
-              opener.current?.focus();
-            }}
-          />
-        </Suspense>
+      {open && DeviceList && (
+        <DeviceList
+          devices={devices}
+          bar={bar.ref}
+          onChoose={(ref) => {
+            onChoose(ref);
+            setOpen(false);
+            opener.current?.focus();
+          }}
+          onClose={() => {
+            setOpen(false);
+            opener.current?.focus();
+          }}
+        />
       )}
     </>
   );

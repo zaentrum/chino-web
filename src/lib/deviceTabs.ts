@@ -142,6 +142,12 @@ export class DeviceTabs {
   private connected = false;
   /** The server refuses this browser's connection. */
   private isRefused = false;
+  /** Since when the connection is lost, on the wall's clock. */
+  private lostSince: number | null = null;
+  /** The page went, keeping what it knew: as of then. */
+  private goneAt: number | null = null;
+  /** When what is known stops being true, unless a hello comes. */
+  private staleAt: number | null = null;
   private ended = false;
   private routing: Promise<unknown> = Promise.resolve();
   private doing: Promise<unknown> = Promise.resolve();
@@ -164,6 +170,7 @@ export class DeviceTabs {
       },
       lost: () => {
         this.missed = true;
+        this.lostSince ??= deps.clocks().wall;
         this.forgetLater();
       },
       replaced: () => {
@@ -208,19 +215,37 @@ export class DeviceTabs {
     if (this.role === 'holder') this.conn.renew(signedInAnew);
   }
 
-  /** The page goes: the others are told, and one of them connects. */
+  /** The page goes: the others are told, and one of them connects. Nothing
+   *  changes on the page that goes: it is drawn, or kept, as it was. */
   leave(): void {
     if (this.idle !== null) clearTimeout(this.idle);
     this.idle = null;
     this.visible = false;
     this.plays = false;
-    this.rest();
+    this.goneAt = this.lostSince ?? this.d.clocks().wall;
+    this.rest(true);
+  }
+
+  /** A page the browser kept is shown again: it shows what it knew where that
+   *  is at most LOST_MS old, else nothing until a hello. */
+  back(): void {
+    if (this.goneAt === null) return;
+    this.staleAt = this.goneAt + LOST_MS;
+    this.goneAt = null;
+    if (this.d.clocks().wall > this.staleAt) this.tell(NO_DEVICES, false);
+    // Where the tab was seen first, its wait is already on: it ends with this.
+    if (this.lostTimer === null) return;
+    clearTimeout(this.lostTimer);
+    this.lostTimer = null;
+    this.forgetLater();
   }
 
   /** For good: the account left, or the app. */
   end(): void {
     if (this.ended) return;
     this.leave();
+    this.refusal(false);
+    this.tell(NO_DEVICES, false);
     this.ended = true;
     this.unlisten();
   }
@@ -252,13 +277,15 @@ export class DeviceTabs {
     this.claimIn(WHO_MS + this.d.random() * 100);
   }
 
-  private rest(): void {
+  /** `asItStands`: the page goes, and what it shows is left. */
+  private rest(asItStands = false): void {
     if (this.role === 'holder') {
       this.post({ t: 'bye', missed: this.missed });
       this.conn.stop();
     }
     this.stopTimers();
     this.role = 'out';
+    if (asItStands) return;
     this.refusal(false);
     // Not kept up from here on: a tab in front again asks anew.
     this.tell(NO_DEVICES, false);
@@ -276,6 +303,7 @@ export class DeviceTabs {
     // Back after letting go, with no holder to have heard anything meanwhile.
     if (this.connected) this.missed = true;
     this.connected = false;
+    this.lostSince = null;
     this.post({ t: 'claim' });
     this.conn.start();
     // What was known holds only so long without a hello.
@@ -327,6 +355,8 @@ export class DeviceTabs {
   private hello(ref: string, devices: Device[]): void {
     if (this.lostTimer !== null) clearTimeout(this.lostTimer);
     this.lostTimer = null;
+    this.lostSince = null;
+    this.staleAt = null;
     this.connected = true;
     if (this.isRefused) this.post({ t: 'taken' });
     this.refusal(false);
@@ -340,10 +370,13 @@ export class DeviceTabs {
 
   private forgetLater(): void {
     if (this.lostTimer !== null) return;
+    // A page shown again keeps what it knew no longer than it was true for.
+    const left = this.staleAt === null ? LOST_MS : Math.max(0, this.staleAt - this.d.clocks().wall);
     this.lostTimer = setTimeout(() => {
       this.lostTimer = null;
+      this.staleAt = null;
       this.tell(NO_DEVICES);
-    }, LOST_MS);
+    }, left);
   }
 
   private tell(state: DeviceState, share = true): void {

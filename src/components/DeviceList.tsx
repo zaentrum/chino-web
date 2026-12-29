@@ -28,9 +28,13 @@ export default function DeviceList({
   onClose: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  // While the list is open the focus is in it: it takes it as it opens, and
+  // again where it was lost - the row that had it turns into the bar's device,
+  // or its device leaves, and is a button no more. Escape and Tab act on the
+  // panel, and would go to the page otherwise.
   useLayoutEffect(() => {
-    panel.current?.focus();
-  }, []);
+    if (!panel.current?.contains(document.activeElement)) panel.current?.focus();
+  });
 
   // The keys stay in the panel while it is open; Escape closes it.
   const onKey = (e: KeyboardEvent) => {

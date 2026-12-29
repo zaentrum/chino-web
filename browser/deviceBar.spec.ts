@@ -162,6 +162,36 @@ test('at 200 % text on a narrow window the bar keeps room for its words, and the
   expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
 });
 
+test.describe('the list and the banner, which are not in the first load', () => {
+  // A service worker would answer for the files the test takes away.
+  test.use({ serviceWorkers: 'block' });
+
+  test('they are fetched as the bar stands; where that fails the page stays, and the next press asks again', async ({ page }) => {
+    const parts = /\/assets\/Device(List|Notice)-[^/]*\.js$/;
+    let away = true;
+    const asked: string[] = [];
+    await page.route(parts, (route) => {
+      asked.push(/Device(List|Notice)/.exec(route.request().url())![0]);
+      return away ? route.abort() : route.continue();
+    });
+    await page.goto(`http://127.0.0.1:${stand.port}/settings`);
+    await expect(bar(page)).toContainText('playing on Living Room TV');
+    // Both, before anything is pressed.
+    await expect.poll(() => [...new Set(asked)].sort()).toEqual(['DeviceList', 'DeviceNotice']);
+    const open = bar(page).getByRole('button', { name: 'devices' });
+    const list = page.getByRole('dialog', { name: 'devices' });
+    await open.click();
+    await page.waitForTimeout(500);
+    await expect(list).toHaveCount(0);
+    await expect(open).toHaveAttribute('aria-expanded', 'false');
+    await expect(bar(page)).toBeVisible();
+    await expect(page.getByText('Something went wrong')).toHaveCount(0);
+    away = false;
+    await open.click();
+    await expect(list).toBeVisible();
+  });
+});
+
 test('the list opens over the bar and closes by Escape and by a click beside it, the focus back on its button', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`http://127.0.0.1:${stand.port}/settings`);

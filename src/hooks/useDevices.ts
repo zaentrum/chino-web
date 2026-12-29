@@ -269,6 +269,7 @@ export function useDevices(): void {
     // A page the browser kept and shows again.
     const back = (e: PageTransitionEvent) => {
       if (!e.persisted) return;
+      tabs.back();
       plays();
       seen();
     };

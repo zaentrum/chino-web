@@ -295,6 +295,76 @@ test('14.C18: a press begun on one device\'s button asks no other when the bar t
   expect(s.asks.map((a) => a.url)).toEqual(['/api/v1/me/devices/d_1/ask']);
 });
 
+test('14.C18: a press that began as the button said pause and ends as it says play asks nothing', async () => {
+  const s = await open([TV]);
+  const button = (name: string) => inBar().getByRole('button', { name });
+  for (const begin of [() => fireEvent.pointerDown(button('pause')), () => fireEvent.keyDown(button('pause'), { key: ' ' })]) {
+    begin();
+    // The device pauses by itself before the press ends.
+    await s.say('device', device('d_tv', 'Living Room TV', { state: 'paused' }));
+    fireEvent.click(button('play'));
+    await settle();
+    expect(s.asks).toHaveLength(0);
+    await s.say('device', TV);
+  }
+  fireEvent.pointerDown(button('pause'));
+  await press('pause');
+  expect(s.asks.map((a) => a.body)).toEqual([{ by: 'd_me', do: 'pause' }]);
+});
+
+test('14.C18: a page the browser kept comes back with what it knew where that is at most 10 seconds old', async () => {
+  const s = await open([TV]);
+  const page = (what: 'pagehide' | 'pageshow') =>
+    act(async () => {
+      window.dispatchEvent(new PageTransitionEvent(what, { persisted: true }));
+    });
+  const hello = async () => {
+    s.devices.last().hello({ ...HELLO, ref: 'd_me', arrived: Date.now(), devices: [TV] });
+    await settle();
+  };
+  await page('pagehide');
+  // Nothing changes on the page that goes.
+  expect(inBar().getByText('playing on Living Room TV')).toBeTruthy();
+  vi.setSystemTime(Date.now() + 6_000);
+  await page('pageshow');
+  expect(inBar().getByText('playing on Living Room TV')).toBeTruthy();
+  // Without a hello it goes as what it knew turns 10 seconds old.
+  await connected();
+  await pass(3_000);
+  expect(bar()).not.toBeNull();
+  await pass(600);
+  await settle();
+  expect(bar()).toBeNull();
+  await hello();
+  expect(bar()).not.toBeNull();
+  // Longer away: nothing until hello.
+  await page('pagehide');
+  vi.setSystemTime(Date.now() + 10_100);
+  await page('pageshow');
+  await settle();
+  expect(bar()).toBeNull();
+  await connected();
+  await hello();
+  expect(inBar().getByText('playing on Living Room TV')).toBeTruthy();
+});
+
+test('14.C18: the focus stays in the open list, also where the row that had it is a button no more', async () => {
+  const s = await open([TV, TABLET]);
+  await openList();
+  const row = () => within(list()!).getByRole('button');
+  act(() => row().focus());
+  // The tablet begins anew: the bar is about it, and its row no button.
+  await s.say('device', { ...TABLET, playing: { ...TABLET.playing!, startedAt: '2026-11-15T19:00:00Z' } });
+  expect(document.activeElement).toBe(list());
+  // And where the row's device leaves: the TV's is the button now.
+  act(() => row().focus());
+  await s.say('gone', { ref: 'd_tv' });
+  expect(document.activeElement).toBe(list());
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  await settle();
+  expect(list()).toBeNull();
+});
+
 test('14.C18: the choice ends as the chosen device leaves, and doesn\'t come back with it', async () => {
   const s = await open();
   await openList();
