@@ -20,7 +20,7 @@ import { MetaItem } from './MetaItem';
 import { toApp } from '../lib/basepath';
 import { markAgainShown } from '../lib/markDay';
 import { groupCredits } from '../lib/credits';
-import { languageName } from '../lib/languages';
+import { subtitleLanguageNames } from '../lib/subtitles';
 import { ratingBadge } from '../lib/ratings';
 import { KIND_BADGE, kindWord } from '../lib/chromeWords';
 import { trailerChoice, trailerPath } from '../lib/trailers';
@@ -224,6 +224,8 @@ export function DetailPage({ itemId }: DetailPageProps) {
   // The actors, and the rest of the credits by role ("Created by",
   // "Directors", "Music", …) in the order lib/credits.ts lists them.
   const { actors, crew } = groupCredits(data.cast);
+  // Not a language the title has only foreign-language parts in (12.C4).
+  const subtitleNames = subtitleLanguageNames(data.subtitles ?? []);
   // The trailer this server plays, on the trailer page; else the link to
   // one online (lib/trailers.ts). A movie's or a series'.
   const trailer = trailerChoice(data);
@@ -465,11 +467,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
                   <CastNames people={group.people} />
                 </MetaItem>
               ))}
-              {data.subtitles && data.subtitles.length > 0 ? (
-                <MetaItem label="Subtitles">
-                  {Array.from(new Set(data.subtitles.map((s) => languageName(s.lang)))).join(', ')}
-                </MetaItem>
-              ) : null}
+              {subtitleNames.length > 0 ? <MetaItem label="Subtitles">{subtitleNames.join(', ')}</MetaItem> : null}
               {data.segments && data.segments.count > 0 ? (
                 <MetaItem label="Analyzed">
                   {[data.segments.has_intro && 'Intro', data.segments.has_credits && 'Credits', data.segments.has_recap && 'Recap']

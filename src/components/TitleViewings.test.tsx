@@ -60,6 +60,20 @@ describe('a title page and its viewings', () => {
     expect(reads(asked)).toEqual([`GET /api/v1/me/items/m1/viewings?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`]);
   });
 
+  it('12.C4: names no subtitle language a movie has the foreign-language parts alone in', async () => {
+    const { view } = open({
+      ...movie,
+      subtitles: [
+        { id: 'a', lang: 'eng' },
+        { id: 'b', lang: 'ger', forced: true },
+        { id: 'c', lang: 'fre', label: 'French (Forced)' },
+      ],
+    } as typeof movie);
+    await pass(100);
+    expect(view.getByText('English')).toBeTruthy();
+    expect(text()).not.toMatch(/German|French/);
+  });
+
   it('6.C27: says nothing with no viewing', async () => {
     viewings = { body: { count: 0, days: [] } };
     const { asked } = open(movie);
