@@ -9,7 +9,7 @@ import { useSimilarItems } from '../hooks/useSimilarItems';
 import { useContinueWatching } from '../hooks/useContinueWatching';
 import { useViewings } from '../hooks/useViewings';
 import { WatchedDays } from './WatchedDays';
-import { watchedThrough, watchedTimes } from '../lib/viewings';
+import { allAccountsAverage, allAccountsTimes, watchedThrough, watchedTimes } from '../lib/viewings';
 import { usePlayTitle } from '../hooks/usePlayTitle';
 import { useCatalogGen } from '../hooks/useCatalogEvents';
 import { AddToListControl, LikedToggle, WatchedToggle } from './TitleActions';
@@ -230,6 +230,12 @@ export function DetailPage({ itemId }: DetailPageProps) {
   // one online (lib/trailers.ts). A movie's or a series'.
   const trailer = trailerChoice(data);
   const rated = ratingBadge(data);
+  // All accounts' number (6.C29): none where the server says none, and a
+  // show's 0 is one.
+  const allAccounts =
+    viewings?.all_accounts === undefined
+      ? undefined
+      : (isSeries ? allAccountsAverage : allAccountsTimes)(viewings.all_accounts);
   // A marked title's row on one line on a phone, unless start over stands in
   // it too: that one has no icon to shrink to, so the row wraps.
   const resumes = isSeries ? !!seriesPlay && seriesPlay.resumeSec > 0 : resumeSec > 30;
@@ -442,10 +448,12 @@ export function DetailPage({ itemId }: DetailPageProps) {
             </div>
 
             {/* After the title row, before the description (6.C27): a movie's
-                viewings, or a show's full run-throughs. */}
+                viewings, or a show's full run-throughs, and all accounts'
+                number (6.C29). */}
             <WatchedDays
               watched={viewings}
               words={isSeries ? watchedThrough : watchedTimes}
+              allAccounts={allAccounts}
               className="-mt-2 mb-6 max-w-3xl text-sm"
             />
 
@@ -485,7 +493,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
             // series with nothing in it.
             <CouldntLoad title={couldntLoad('the episodes')} error={seasonsError} onRetry={retryEpisodes} quiet />
           ) : (
-            <EpisodesList seasons={seasons} focusEpisodeId={focusEpisodeId} progressById={episodeProgress} viewingsById={viewings?.episodes} />
+            <EpisodesList seasons={seasons} focusEpisodeId={focusEpisodeId} progressById={episodeProgress} viewingsById={viewings?.episodes} allAccountsById={viewings?.episodes_all_accounts} />
           )
         ) : null}
 
