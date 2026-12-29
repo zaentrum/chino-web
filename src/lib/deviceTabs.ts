@@ -410,7 +410,11 @@ export class DeviceTabs {
       case 'claim':
       case 'state':
         if (this.role !== 'asking' && this.role !== 'follower') return;
-        if (m.t === 'state') this.tell(m.state, false);
+        if (m.t === 'state') {
+          // The holder's word: what a page shown again knew runs out no more.
+          this.staleAt = null;
+          this.tell(m.state, false);
+        }
         this.unanswered = 0;
         this.outbidIfSilent = false;
         if (this.role === 'asking' || this.claiming !== null) {

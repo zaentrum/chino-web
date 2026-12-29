@@ -626,6 +626,22 @@ test('14.C14: the tab that opened last with no title in its player does not come
   assert.deepEqual([first.obeyed(), second.obeyed()], [['pause'], ['play']]);
 });
 
+test("14.C18: what a page shown again knew runs out no more once the holder has spoken", async (t) => {
+  const w = world(t);
+  const a = await w.tab();
+  await w.hello();
+  const b = await w.tab();
+  b.tabs.leave();
+  await w.pass(1_000);
+  b.tabs.back();
+  b.tabs.seen(true);
+  await w.pass(LOST_MS);
+  // Long after: the holder goes, and this tab takes over with what it knows.
+  a.tabs.leave();
+  await w.pass(500);
+  assert.deepEqual(w.names(b), ['Living Room TV']);
+});
+
 test('14.C14: a connection opened anew has every tab read the catalog again, a renewed sign-in on an open one does not', async (t) => {
   const w = world(t);
   const a = await w.tab();

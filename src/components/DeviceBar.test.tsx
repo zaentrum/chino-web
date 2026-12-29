@@ -289,6 +289,14 @@ test('14.C18: a press begun on one device\'s button asks no other when the bar t
     await settle();
     expect(s.asks).toHaveLength(0);
   }
+  // A key held while the bar turns repeats: it begins nothing anew.
+  fireEvent.keyDown(button(), { key: 'Enter' });
+  await s.say('device', device('d_5', 'TV 5', { startedAt: '2026-11-15T23:00:00Z' }));
+  fireEvent.keyDown(button(), { key: 'Enter', repeat: true });
+  fireEvent.click(button());
+  await settle();
+  expect(s.asks).toHaveLength(0);
+  await s.say('gone', { ref: 'd_5' });
   // A press begun on the button as it is now asks.
   fireEvent.pointerDown(button());
   await press('pause');
@@ -341,7 +349,7 @@ test('14.C18: a page the browser kept comes back with what it knew where that is
   await page('pagehide');
   vi.setSystemTime(Date.now() + 10_100);
   await page('pageshow');
-  await settle();
+  // At once, before any timer has run.
   expect(bar()).toBeNull();
   await connected();
   await hello();
@@ -526,6 +534,16 @@ test('14.C18: what the tab knew runs out after 10 seconds, and is not shown to a
     expect(bar()).toBeNull();
     cleanup();
   }
+});
+
+test('14.C18: a page loaded while the browser keeps another account shows nothing held, from its first frame', async () => {
+  offered.config = { oidcIssuer: 'https://id.example.org', oidcClientId: { web: 'chino' }, features: {} };
+  servers();
+  held();
+  const other = `header.${btoa(JSON.stringify({ sub: 'sam' }))}.signature`;
+  localStorage.setItem('oidc.user:https://id.example.org:chino', JSON.stringify({ access_token: other }));
+  render(<App />);
+  expect(bar()).toBeNull();
 });
 
 test('14.C18: another account signed in in another tab: the bar is gone, what was held too', async () => {

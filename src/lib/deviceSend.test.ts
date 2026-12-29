@@ -71,6 +71,20 @@ test('14.C18: a 401 is sent once more with a new bearer, and not without one', a
   assert.equal(none.sent.length, 1);
 });
 
+test('14.C18: a new bearer that comes after the 3 seconds sends nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = deps([json(401, {}), json(200, {})]);
+  let renewed = (_: string) => {};
+  s.d.renewBearer = () => new Promise((done) => (renewed = done));
+  const done = sendAsk(s.d, 'd_tv', 'play', 'd_me');
+  for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(ASK_MS);
+  assert.equal(await done, 'no_answer');
+  renewed('two');
+  for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(s.sent.length, 1);
+});
+
 test('14.C18: no answer after 3 seconds: the request is given up, and nothing is sent again', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const s = deps(['never']);
