@@ -4783,9 +4783,11 @@ function Player({
         // 'HH:MM 4G' system bar on iPhone (see #player-mobile-top).
         data-chrome-zone
         style={{ paddingTop: 'calc(1rem + env(safe-area-inset-top, 0px))' }}
-        className={`absolute top-0 inset-x-0 px-4 pb-4 bg-gradient-to-b from-black/80 to-transparent transition-opacity ${CONTROLS_PACE} ${chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+        className={`absolute top-0 inset-x-0 px-4 pb-4 bg-gradient-to-b from-black/80 to-transparent transition-opacity [container-type:inline-size] ${CONTROLS_PACE} ${chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
       >
-        <div className="flex items-center gap-3">
+        {/* Where this line is narrower than 20 rem, as at 200 % text on a
+            phone, who asked takes a line of its own (below). */}
+        <div className="flex items-center gap-3 [@container_(max-width:20rem)]:flex-wrap">
           <button
             // One step back where a page of the app opened the player,
             // else to the title's page, the player's entry replaced
@@ -4805,11 +4807,11 @@ function Player({
           >
             <House className="w-5 h-5" />
           </button>
-          <h1 className="min-w-0 text-lg font-medium truncate">{displayTitle}</h1>
+          <h1 className="min-w-0 text-lg font-medium truncate [@container_(max-width:20rem)]:flex-1">{displayTitle}</h1>
           {/* Who asked from another device, while the controls show (figure
               14.20); said to a screen reader once, below. */}
           {askedFrom !== null && (
-            <div aria-hidden className="ms-auto flex min-w-0 max-w-[60%] shrink-0 items-center gap-2 text-sm text-chino-text">
+            <div aria-hidden className="ms-auto flex min-w-0 max-w-[60%] shrink-0 items-center gap-2 text-sm text-chino-text [@container_(max-width:20rem)]:max-w-full [@container_(max-width:20rem)]:basis-full [@container_(max-width:20rem)]:justify-end">
               <DeviceIcon kind={senderKind} className="w-4 h-4 shrink-0" />
               <span className="truncate">{fromDevice(askedFrom)}</span>
             </div>

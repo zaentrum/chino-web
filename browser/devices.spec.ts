@@ -208,3 +208,26 @@ for (const address of ADDRESSES) {
     });
   });
 }
+
+test('14.C14: at 200 % text on a narrow window who asked stands inside it', async ({ page }) => {
+  stand.reset();
+  await page.context().addInitScript(standInVideo);
+  await page.setViewportSize({ width: 360, height: 740 });
+  const origin = `http://127.0.0.1:${stand.port}`;
+  // A first sign-in ends on home: signed in there, then the player.
+  await page.goto(`${origin}/`);
+  await expect(page.locator('#root > div.h-full')).toBeAttached();
+  await page.goto(`${origin}/player/title-1`);
+  await page.locator('video').evaluate((v: HTMLVideoElement) => v.play());
+  await expect.poll(() => stand.beats.at(-1)?.state).toBe('playing');
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  await expect.poll(() => stand.live().length).toBe(1);
+  stand.say(stand.live()[0], 'ask', { id: 'large', from: "Alex's phone", until: Date.now() + 3_000, do: 'pause' });
+  const line = page.locator('[data-chrome-zone] div[aria-hidden]', { hasText: "from Alex's phone" });
+  await expect(line).toBeVisible();
+  const box = (await line.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+  expect(box.width).toBeGreaterThan(200);
+  for (const c of stand.live()) c.res.end();
+});
