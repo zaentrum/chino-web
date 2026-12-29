@@ -10,6 +10,7 @@ import { PersonPage } from './components/PersonPage';
 import { ProfilePage } from './components/ProfilePage';
 import { WatchHistoryRoute } from './components/WatchHistoryPage';
 import { isHistoryPath } from './lib/historyMonths';
+import { DeviceBar } from './components/DeviceBar';
 import { InstallHint } from './components/InstallHint';
 import { UpdateAvailable } from './components/UpdateAvailable';
 import { AddonPageRoute } from './components/addons/AddonPage';
@@ -129,6 +130,8 @@ export function App() {
           it the sidebar collapses to content height and the bottom-
           anchored settings cell rides up next to the nav. */}
       <div key={routeKey} className="h-full">{pickRoute(route.path, route.search)}</div>
+      {/* Outside the keyed page, so a way back or forward keeps it (14.7.2). */}
+      {!onPlayer ? <DeviceBar /> : null}
       {!onPlayer ? <InstallHint /> : null}
       <UpdateAvailable />
     </AuthGate>

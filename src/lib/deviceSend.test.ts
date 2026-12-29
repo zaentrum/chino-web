@@ -1,0 +1,89 @@
+// A press sent to another of the person's devices (lib/deviceSend.ts).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ASK_MS, sendAsk, type AskDeps } from './deviceSend.ts';
+
+interface Sent {
+  url: string;
+  bearer: string;
+  body: unknown;
+  signal: AbortSignal;
+}
+
+function deps(answers: (Response | 'never' | 'no server')[], renewed?: string) {
+  const sent: Sent[] = [];
+  const d: AskDeps = {
+    fetch: async (url, init) => {
+      sent.push({
+        url,
+        bearer: (init.headers as Record<string, string>).Authorization,
+        body: JSON.parse(String(init.body)),
+        signal: init.signal!,
+      });
+      const next = answers.shift() ?? 'never';
+      if (next === 'no server') throw new TypeError('failed');
+      return next === 'never' ? new Promise<Response>(() => {}) : next;
+    },
+    bearer: () => 'one',
+    renewBearer: async () => renewed,
+  };
+  return { d, sent };
+}
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+test('14.C18: a press goes to the device it names, by this one, the bearer in its header', async () => {
+  const s = deps([json(200, { state: 'paused', positionSec: 12 })]);
+  assert.equal(await sendAsk(s.d, 'd tv', 'pause', 'd_me'), 'done');
+  assert.deepEqual(
+    s.sent.map(({ url, bearer, body }) => ({ url, bearer, body })),
+    [{ url: '/api/v1/me/devices/d%20tv/ask', bearer: 'Bearer one', body: { by: 'd_me', do: 'pause' } }],
+  );
+});
+
+test('14.C18: what the server answers a press with', async () => {
+  const cases: [Response | 'no server', string][] = [
+    [json(409, { error: 'device_refused', reason: 'cannot_play' }), 'cannot_play'],
+    [json(409, { error: 'device_refused', reason: 'needs_click' }), 'needs_click'],
+    [json(409, { error: 'device_refused', reason: 'not_now' }), 'silent'],
+    [new Response('', { status: 409 }), 'silent'],
+    [json(429, { error: 'too_many_asks' }), 'silent'],
+    [json(404, { error: 'device_gone' }), 'no_answer'],
+    [json(504, { error: 'device_no_answer' }), 'no_answer'],
+    ['no server', 'no_answer'],
+  ];
+  for (const [answer, outcome] of cases) {
+    const s = deps([answer]);
+    assert.equal(await sendAsk(s.d, 'd_tv', 'play', null), outcome);
+    assert.deepEqual(s.sent[0].body, { do: 'play' });
+    assert.equal(s.sent.length, 1);
+  }
+});
+
+test('14.C18: a 401 is sent once more with a new bearer, and not without one', async () => {
+  const again = deps([json(401, {}), json(200, {})], 'two');
+  assert.equal(await sendAsk(again.d, 'd_tv', 'play', 'd_me'), 'done');
+  assert.deepEqual(
+    again.sent.map((a) => a.bearer),
+    ['Bearer one', 'Bearer two'],
+  );
+  const none = deps([json(401, {}), json(200, {})]);
+  assert.equal(await sendAsk(none.d, 'd_tv', 'play', 'd_me'), 'no_answer');
+  assert.equal(none.sent.length, 1);
+});
+
+test('14.C18: no answer after 3 seconds: the request is given up, and nothing is sent again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = deps(['never']);
+  let outcome: string | null = null;
+  const done = sendAsk(s.d, 'd_tv', 'pause', 'd_me').then((o) => (outcome = o));
+  await Promise.resolve();
+  t.mock.timers.tick(ASK_MS - 1);
+  await Promise.resolve();
+  assert.equal(outcome, null);
+  assert.equal(s.sent[0].signal.aborted, false);
+  t.mock.timers.tick(1);
+  await done;
+  assert.equal(outcome, 'no_answer');
+  assert.equal(s.sent[0].signal.aborted, true);
+  assert.equal(s.sent.length, 1);
+});

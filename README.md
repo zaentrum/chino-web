@@ -203,6 +203,30 @@ Zap reports nothing of this and takes no asks. A title that the browser plays
 itself, without hls.js, names its audio only where `/play/info` does. Without
 the feature nothing is connected and the beat says what it said before.
 
+### The bar and the list
+
+While a title plays or is paused on another of the person's devices, every page
+but the player and zap has a bar at its foot (`src/components/DeviceBar.tsx`):
+the title, what it does and where ("playing on Living Room TV"), a thin line for
+how far it is, **devices**, and **play or pause**. It is about the device that
+began last, or the one the person turned it to in the list; that choice ends
+when the chosen device leaves.
+
+- **The list.** **devices** opens it: this browser, the bar's device, then the
+  others by name. A row that plays another title turns the bar to it; the other
+  rows are no buttons.
+- **Over page loads.** Every way to another page loads the app anew, so the next
+  page draws the bar at once from what the tab last knew (`chino:deviceBar`, the
+  same account, at most 10 seconds old) until the connection says what is so.
+- **A press** is sent once, to the device the button showed as the press began.
+  After 3 seconds without an answer a banner says the device doesn't answer;
+  `cannot_play` and `needs_click` have words of their own, `not_now` and too
+  many asks none. The banner goes with any word of the device newer than the
+  press.
+- **No connection.** A device the server has no connection to reads "no
+  connection to …", its button off and its line where it was. While this browser
+  has no connection the bar goes after 10 seconds.
+
 ## What the server's addons add
 
 Where `/api/config` says `features.extensions`, the app asks portal-api which

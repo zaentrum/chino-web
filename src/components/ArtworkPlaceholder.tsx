@@ -8,6 +8,8 @@ interface ArtworkPlaceholderProps {
   className?: string;
   /** The element it is: a span inside a button, where a div may not be. */
   as?: 'div' | 'span';
+  /** Letters that fit a slot a few dozen pixels wide. */
+  small?: boolean;
 }
 
 /**
@@ -20,7 +22,8 @@ interface ArtworkPlaceholderProps {
  * centred JetBrains Mono initials in fg-dim — or the `>c` brand mark
  * when there's no usable title.
  */
-export function ArtworkPlaceholder({ title = '', className = '', as: Tag = 'div' }: ArtworkPlaceholderProps) {
+export function ArtworkPlaceholder({ title = '', className = '', as: Tag = 'div', small }: ArtworkPlaceholderProps) {
+  const size = small ? 'text-sm' : 'text-2xl md:text-3xl';
   // First letter of the first two words, uppercased — mirrors the
   // PersonAvatar initials idiom.
   const initials = title
@@ -36,12 +39,12 @@ export function ArtworkPlaceholder({ title = '', className = '', as: Tag = 'div'
       aria-hidden="true"
     >
       {initials ? (
-        <span className="font-mono text-chino-dim text-2xl md:text-3xl tracking-wide">
+        <span className={`font-mono text-chino-dim tracking-wide ${size}`}>
           {initials}
         </span>
       ) : (
         // Brand mark fallback for generic / untitled artwork.
-        <span className="font-mono text-chino-dim text-2xl md:text-3xl">&gt;c</span>
+        <span className={`font-mono text-chino-dim ${size}`}>&gt;c</span>
       )}
     </Tag>
   );

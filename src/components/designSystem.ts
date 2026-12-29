@@ -9,8 +9,8 @@
 // the same, as `[type='button']` and one class do.
 import '@nalet/design-system/styles.css';
 
-export { Button, Card, Field, Select, Switch } from '@nalet/design-system';
-export type { ButtonProps, CardProps, FieldProps, SelectOption, SelectProps, SwitchProps } from '@nalet/design-system';
+export { Banner, Button, Card, Field, Select, Switch } from '@nalet/design-system';
+export type { BannerProps, ButtonProps, CardProps, FieldProps, SelectOption, SelectProps, SwitchProps } from '@nalet/design-system';
 
 /** The `data-nc-screen` of a page on a screen made for touch, where the
  *  design system draws its controls large, 48 px to a touch; none elsewhere.

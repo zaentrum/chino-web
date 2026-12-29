@@ -52,7 +52,8 @@ export function InstallHint() {
     <div
       // safe-area-inset-bottom + a little extra so it sits above the
       // iOS Safari bottom toolbar that hosts the Share button.
-      style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 5rem)' }}
+      // And above the bar of the person's other devices, where it shows.
+      style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + var(--chino-device-bar) + 5rem)' }}
       className="fixed left-3 right-3 z-50 rounded-xl bg-chino-surface border border-white/15 shadow-2xl backdrop-blur p-4 flex items-start gap-3"
     >
       <div className="flex-1 text-sm">

@@ -20,6 +20,7 @@ import { AddonToaster } from '../addons/AddonActions';
 import { NoticesBarEnd, NoticesProvider, NoticesScreen, useNoticesShared } from '../NoticesBell';
 import { NOTIFICATION_WORDS } from '../../lib/notices';
 import { HELD_MEDIA_SELECTOR, holdMedia, pageHold, releaseMedia } from '../../lib/pageHold';
+import { useHideDeviceBar } from '../../hooks/useBarHidden';
 
 /** A page inside the frame that is none of the rail's views or the tabs: an
  *  addon's page (docs/chino, addons in the apps, 19.5.3 and 19.5.4). `bar`
@@ -136,6 +137,8 @@ function Frame({ initialSearchQuery, initialSection, page }: ChinoAppProps) {
 
   // While the notifications' screen shows, no view is current.
   const shownView = onNotices ? NO_VIEW : activeSection;
+  // Zap has no bar of what plays on another device (14.7.2).
+  useHideDeviceBar(shownView === 'zap');
 
   const renderSection = () => {
     if (onPage) return onPage.body;
@@ -172,8 +175,10 @@ function Frame({ initialSearchQuery, initialSection, page }: ChinoAppProps) {
         {screenBar}
 
         {/* Below md, the room the phone's bottom bar covers: its 56 px
-            and the home indicator's inset under it (index.css). */}
-        <div className="relative flex-1 min-h-0 flex flex-col">
+            and the home indicator's inset under it (index.css). The bar of
+            the person's other devices stands over that: the content ends
+            above it (14.7.2). */}
+        <div className="relative mb-[var(--chino-device-bar)] flex-1 min-h-0 flex flex-col">
           <main className="flex-1 overflow-y-auto pb-[var(--chino-bottom-bar)] md:pb-0" ref={mainRef}>
             {/* p-4 (1rem) on all breakpoints so the section content
                 lines up with the search bar's px-4 (1rem) in Header —

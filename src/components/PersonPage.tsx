@@ -55,7 +55,7 @@ export function PersonPage({ personId }: PersonPageProps) {
   const about = facts.length > 0 || !!biography;
 
   return (
-    <div className="min-h-screen bg-chino-bg text-white">
+    <div className="min-h-screen bg-chino-bg pb-[var(--chino-device-bar)] text-white">
       <BackButton />
       <div className="max-w-6xl mx-auto px-6 pt-[calc(5rem+var(--chino-safe-top))] pb-16">
         {/* Header: one grid, so the same elements lay out both ways. On a

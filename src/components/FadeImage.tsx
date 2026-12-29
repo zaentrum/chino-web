@@ -14,6 +14,8 @@ interface FadeImageProps extends ImgHTMLAttributes<HTMLImageElement> {
   fallbackTitle?: string;
   /** The placeholder's element: 'span' inside a button. */
   fallbackAs?: 'div' | 'span';
+  /** The placeholder's letters fit a small slot. */
+  fallbackSmall?: boolean;
 }
 
 /**
@@ -33,7 +35,7 @@ interface FadeImageProps extends ImgHTMLAttributes<HTMLImageElement> {
  *  - A picture the browser holds already is shown at once, however early
  *    its load came (lib/fadeImage.ts).
  */
-export function FadeImage({ className = '', onLoad, onError, fallbackTitle, fallbackAs, src, ...rest }: FadeImageProps) {
+export function FadeImage({ className = '', onLoad, onError, fallbackTitle, fallbackAs, fallbackSmall, src, ...rest }: FadeImageProps) {
   // What is known about this `src` (lib/fadeImage.ts). A src change
   // (including a call-site onError retry that swaps it) re-arms the element
   // for a fresh load attempt - here, while rendering, so before the element
@@ -65,7 +67,7 @@ export function FadeImage({ className = '', onLoad, onError, fallbackTitle, fall
   }, [src]);
 
   if (fadeShowsPlaceholder(fade, fallbackTitle)) {
-    return <ArtworkPlaceholder title={fallbackTitle} className={className} as={fallbackAs} />;
+    return <ArtworkPlaceholder title={fallbackTitle} className={className} as={fallbackAs} small={fallbackSmall} />;
   }
 
   return (

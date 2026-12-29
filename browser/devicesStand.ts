@@ -57,6 +57,8 @@ export function devicesStand() {
     who: 'robin',
     /** Who the hello lists. */
     devices: [TV] as unknown[],
+    /** How long after a connection the hello comes. */
+    helloMs: 0,
     port: 0,
     live: () => stand.connections.filter((c) => !c.over),
     say: (c: Connection, event: string, data: unknown) => c.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
@@ -80,6 +82,7 @@ export function devicesStand() {
     stand.beats.length = 0;
     stand.who = 'robin';
     stand.devices = [TV];
+    stand.helloMs = 0;
   }
 
   function usual(path: string, origin: string): unknown {
@@ -131,7 +134,12 @@ export function devicesStand() {
             stand.connections.push(connection);
             res.on('close', () => (connection.over = true));
             res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-            stand.say(connection, 'hello', { arrived: Date.now(), ref: 'd_me', devices: stand.devices });
+            const arrived = Date.now();
+            const greet = () => connection.over || stand.say(connection, 'hello', { arrived, ref: 'd_me', devices: stand.devices });
+            if (stand.helloMs) {
+              res.flushHeaders();
+              setTimeout(greet, stand.helloMs);
+            } else greet();
             return;
           }
           const asked = path.match(/^\/api\/v1\/me\/devices\/asks\/(.+)$/);

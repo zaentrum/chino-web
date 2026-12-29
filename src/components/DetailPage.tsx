@@ -249,7 +249,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
   const sectionsFor = partsShownFor === itemId ? sectionTitleId(data, itemId) : null;
 
   return (
-    <div className="min-h-screen bg-chino-bg text-white">
+    <div className="min-h-screen bg-chino-bg pb-[var(--chino-device-bar)] text-white">
       {/* Hero: full-width backdrop with a top-to-bottom gradient that
           fades into the page bg so the content below sits flush.
           aspect-[21/9] gives a cinematic shape on phones; max-h cap

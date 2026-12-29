@@ -11,7 +11,10 @@
 //    the titles the hero rotates, as the account may see them, kept up to an
 //    hour, with the stream pass inside their artwork's addresses;
 //  - who asked for the episode this tab went to, sessionStorage
-//    `chino:askedFrom` (hooks/useAskedPlayer.ts): another device's name.
+//    `chino:askedFrom` (hooks/useAskedPlayer.ts): another device's name;
+//  - the account's other devices as this tab last knew them, and the one the
+//    bar was turned to, sessionStorage `chino:deviceBar` and
+//    `chino:deviceChosen` (lib/deviceHeld.ts): their names and titles.
 //
 // The browser's, for all its tabs and kept for no account by name
 // (forgetBrowserData): forgotten only where the stored sign-in was the
@@ -41,6 +44,7 @@
 
 import { STREAM_TOKEN_KEY } from './streamTokenCache.ts';
 import { HERO_POOL_KEY } from './heroPool.ts';
+import { CHOSEN_DEVICE_KEY, HELD_DEVICES_KEY } from './deviceHeld.ts';
 
 /** sessionStorage: who asked for the episode this tab is going to. */
 export const ASKED_FROM_KEY = 'chino:askedFrom';
@@ -81,6 +85,8 @@ export function forgetTabData(session: KeyStore | null): void {
   remove(session, STREAM_TOKEN_KEY);
   remove(session, HERO_POOL_KEY);
   remove(session, ASKED_FROM_KEY);
+  remove(session, HELD_DEVICES_KEY);
+  remove(session, CHOSEN_DEVICE_KEY);
 }
 
 /**

@@ -7,9 +7,11 @@
      inset where the page is drawn under it (viewport-fit=cover, in
      index.html: an iPhone's home screen app), 0 elsewhere.
      --chino-bottom-bar is the phone's bottom bar (ChinoMobileNav, below
-     md): its 56 px of tabs over that inset. --chino-bottom-clear is what
-     anything else fixed to the foot keeps clear: the inset, and the
-     bottom bar where one shows.
+     md): its 56 px of tabs over that inset. --chino-tabs-clear is the
+     inset, and the bottom bar where one shows; --chino-device-bar the
+     height of the bar of the person's other devices over that, where it
+     shows (DeviceBar). --chino-bottom-clear is what anything else fixed to
+     the foot keeps clear: the two together.
      The top, the same way: --chino-safe-top is the status bar's inset
      where the page is drawn under it (the home screen app's status bar
      is translucent, index.html), 0 elsewhere; --chino-header is the
@@ -19,7 +21,19 @@
     --chino-header: calc(4rem + var(--chino-safe-top));
     --chino-safe-bottom: env(safe-area-inset-bottom, 0px);
     --chino-bottom-bar: calc(4rem + var(--chino-safe-bottom));
-    --chino-bottom-clear: var(--chino-safe-bottom);
+    --chino-tabs-clear: var(--chino-safe-bottom);
+    --chino-device-bar: 0px;
+    --chino-bottom-clear: calc(var(--chino-tabs-clear) + var(--chino-device-bar));
+  }
+  /* The bar is 72 px on a computer, 64 px on a phone (figures 14.11 and
+     14.9); beside the rail where the page has one. */
+  :root:has(.chino-device-bar) {
+    --chino-device-bar: 4.5rem;
+  }
+  @media (min-width: 768px) {
+    :root:has([data-rail]) :where(.chino-device-bar, .chino-device-notice) {
+      inset-inline-start: 5rem;
+    }
   }
   @media not all and (min-width: 768px) {
     /* A phone's bar and tabs are 56 px each (docs/chino, the frame,
@@ -29,7 +43,10 @@
       --chino-bottom-bar: calc(3.5rem + var(--chino-safe-bottom));
     }
     :root:has(.chino-bottom-bar) {
-      --chino-bottom-clear: var(--chino-bottom-bar);
+      --chino-tabs-clear: var(--chino-bottom-bar);
+    }
+    :root:has(.chino-device-bar) {
+      --chino-device-bar: 4rem;
     }
   }
 

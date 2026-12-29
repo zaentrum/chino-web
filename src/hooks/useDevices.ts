@@ -4,6 +4,7 @@ import { oidcUserManager } from '../auth/oidc';
 import { accessTokenOf, storedAccessToken, storedSignInKey } from '../auth/storedSignIn';
 import { tabMayWrite } from '../auth/tabAccount';
 import { deviceKind, deviceName, installationId } from '../lib/device';
+import { endChoice, holdDevices } from '../lib/deviceHeld';
 import { answerUrl, canAsk } from '../lib/devices';
 import { DeviceConnection } from '../lib/deviceConnection';
 import { DeviceTabs, NO_DEVICES, type Answer, type Channel, type DeviceState } from '../lib/deviceTabs';
@@ -38,6 +39,15 @@ function local(): Storage | null {
 function playingTab(): string | null {
   try {
     return local()?.getItem(PLAYING_TAB_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The tab's own, which the next page load has too. */
+function session(): Storage | null {
+  try {
+    return window.sessionStorage;
   } catch {
     return null;
   }
@@ -236,7 +246,11 @@ export function useDevices(): void {
       },
       clocks: () => ({ wall: Date.now(), steady: performance.now() }),
       random: Math.random,
-      state: publish,
+      state: (state) => {
+        // Before the bar draws it: a choice ends with its device.
+        endChoice(session(), account, state);
+        publish(state);
+      },
       catalog: () => catalogListeners.forEach((l) => l()),
       refused: publishRefused,
     });
@@ -244,7 +258,11 @@ export function useDevices(): void {
     given.current = bearerRef.current;
     const plays = () => tabs.playing(screenPlayer()?.playing() ?? false);
     const seen = () => tabs.seen(document.visibilityState === 'visible');
-    const leave = () => tabs.leave();
+    const leave = () => {
+      // For the next page's bar, which is drawn before it hears anything.
+      if (may()) holdDevices(session(), account, devicesState(), Date.now());
+      tabs.leave();
+    };
     // A page the browser kept and shows again.
     const back = (e: PageTransitionEvent) => {
       if (!e.persisted) return;
