@@ -63,6 +63,9 @@ import {
   NO_SUBTITLE,
   afterSidecarRead,
   autoSubtitle,
+  listedOn,
+  offersSubtitles,
+  subtitleOn,
   menuEntries,
   playerChooses,
   serverSubtitleLanguages,
@@ -454,11 +457,11 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // language are known.
   const [subsSettled, setSubsSettled] = useState(false);
   const [infoSettled, setInfoSettled] = useState(false);
-  // The subtitle on - one at a time, null for off - and whether the viewer
-  // picked it (lib/subtitles.ts): the player's choice until they do, theirs
-  // for the rest of the playback after.
+  // The listed subtitle on - one at a time, null for off - and whether the
+  // viewer picked it (lib/subtitles.ts): the player's choice until they do,
+  // theirs for the rest of the playback after. What the player shows is
+  // activeSubId: that one, else the foreign-language parts.
   const [subChoice, setSubChoice] = useState<SubtitleChoice>(NO_SUBTITLE);
-  const activeSubId = subChoice.on;
   // The subtitle languages the server is set up for (GET
   // /api/v1/subtitles/languages, asked once a session); null until known.
   const [serverSubLangs, setServerSubLangs] = useState<readonly string[] | null>(null);
@@ -1691,7 +1694,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
             // the menu names the track by its language (subEntries below).
             title: label?.trim() || undefined,
           }));
-        // Leave activeSubId untouched here — the merged-subs effect
+        // Leave the choice untouched here — the merged-subs effect
         // below decides whether to apply a sidecar default, an
         // embedded track, or a user preference once both sources have
         // landed.
@@ -1823,24 +1826,33 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
         audio: tracks.audio.preferredLang,
         device: browserLang,
         serverLanguages: serverSubLangs ?? [],
-        on: activeSubId,
+        on: subChoice.on,
       }),
-    [subEntries, tracks.subtitles.preferredLang, tracks.audio.preferredLang, browserLang, serverSubLangs, activeSubId],
+    [subEntries, tracks.subtitles.preferredLang, tracks.audio.preferredLang, browserLang, serverSubLangs, subChoice.on],
   );
-  // The subtitle on, as the menu lists it: a track tagged with no language
+  // The language of the audio that plays.
+  const playingAudioLang = useMemo(() => {
+    const tracks = info?.audio_tracks ?? [];
+    return (tracks.find((t) => t.index === streamAudioIdx) ?? tracks.find((t) => t.default) ?? tracks[0])?.language;
+  }, [info?.audio_tracks, streamAudioIdx]);
+  // The listed subtitle that is on, which the menu marks and the button's
+  // accent says, and the track the player shows: that one, else the
+  // foreign-language parts in the audio's language, which follow the audio,
+  // once both track lists are known.
+  const listedSubId = listedOn(subMenu, subChoice.on);
+  const activeSubId = subsSettled && infoSettled ? subtitleOn(subMenu, subChoice.on, playingAudioLang) : listedSubId;
+  const subtitlesButton = offersSubtitles(subMenu, info?.audio_tracks?.length ?? 0);
+  // The track shown, as the menu has it: a track tagged with no language
   // there takes the language of the twin it stands for (its <track
   // srclang>, the overlay's lang).
   const activeSub = useMemo<SubtitleEntry<Subtitle> | null>(
-    () =>
-      activeSubId
-        ? menuEntries(subMenu).find((s) => s.id === activeSubId) ?? subEntries.find((s) => s.id === activeSubId) ?? null
-        : null,
-    [subMenu, subEntries, activeSubId],
+    () => (activeSubId ? [...menuEntries(subMenu), ...subMenu.parts].find((s) => s.id === activeSubId) ?? null : null),
+    [subMenu, activeSubId],
   );
   // "more languages" opens closed, unless the subtitle on is among them;
   // its list at its top.
   useEffect(() => {
-    if (showCaptionsMenu) setMoreLangsOpen(subMenu.more.some((s) => s.id === activeSubId));
+    if (showCaptionsMenu) setMoreLangsOpen(subMenu.more.some((s) => s.id === listedSubId));
     setSubListScrolled(false);
     // Only as the menu opens: a click inside it opens and closes it after.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1901,23 +1913,18 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   }, [info?.audio_tracks]);
   const playingAudio = audioMenu.find((t) => t.index === streamAudioIdx);
 
-  // The subtitle that comes on by itself (lib/subtitles.ts autoSubtitle),
-  // decided once both track lists and the audio language are known: OFF,
-  // unless the audio playing is in another language than the subtitle
-  // language chosen in Settings - compared with the audio that plays, never
-  // the preferred audio language - and then the track in it. Where
-  // none would come on, the FORCED track in the audio's language, if the
-  // title has one (a text one before a PGS one): the lines a film shows in
-  // another language than its audio's. Never anything else: the file's own
-  // default flag does not count (it marked German subtitles on an English
-  // film). They follow the audio - a switch to another language decides
-  // again - until the viewer picks in the menu: from then on the subtitle
-  // is theirs for this playback, a track stays on whatever the audio, and
-  // an Off stays off (playerChooses).
-  const playingAudioLang = useMemo(() => {
-    const tracks = info?.audio_tracks ?? [];
-    return (tracks.find((t) => t.index === streamAudioIdx) ?? tracks.find((t) => t.default) ?? tracks[0])?.language;
-  }, [info?.audio_tracks, streamAudioIdx]);
+  // The listed subtitle that comes on by itself (lib/subtitles.ts
+  // autoSubtitle), decided once both track lists and the audio language are
+  // known: none, unless the audio playing is in another language than the
+  // subtitle language chosen in Settings - compared with the audio that
+  // plays, never the preferred audio language - and then the track in it.
+  // Never anything else: the file's own default flag does not count (it
+  // marked German subtitles on an English film). It follows the audio - a
+  // switch to another language decides again - until the viewer picks in the
+  // menu: from then on the choice is theirs for this playback, a track stays
+  // on whatever the audio, and an "off" stays (playerChooses). The
+  // foreign-language parts are no choice: they are on where no listed
+  // subtitle is (activeSubId above).
   useEffect(() => {
     if (!subsSettled || !infoSettled) return;
     const title = held();
@@ -2209,9 +2216,10 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   // like a switch in the audio menu: the default is what Settings says.
   // (Writing every pick back made one "Off" on a film the viewer
   // understood switch subtitles off for every foreign one after it.) Any
-  // pick ends the subtitles that come on by themselves for this playback:
-  // an Off, or a forced track turned off, stays off when the audio
-  // changes, and a track picked stays on (lib/subtitles.ts viewerPicks).
+  // pick ends the listed subtitles that come on by themselves for this
+  // playback: an "off" stays when the audio changes, and a track picked
+  // stays on (lib/subtitles.ts viewerPicks). Under "off" the foreign-language
+  // parts still are.
   const chooseSub = (s: Subtitle | null) => {
     setSubChoice((prev) => viewerPicks(prev, s?.id ?? null));
   };
@@ -4760,18 +4768,18 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
           {/* The subtitles menu opens above the whole bar, at its right
               end, within its 16 px sides: never over the seek bar, and
               never past the left edge on a narrow screen. */}
+          {subtitlesButton && (
           <div>
             <button
               onClick={() => toggleMenu('captions')}
-              className={`p-2 ${activeSubId ? PICTURE_BUTTON_ON : PICTURE_BUTTON}`}
+              className={`p-2 ${listedSubId ? PICTURE_BUTTON_ON : PICTURE_BUTTON}`}
               title="Subtitles"
               aria-haspopup="menu"
               aria-expanded={showCaptionsMenu}
-              disabled={mergedSubs.length === 0}
             >
               <Captions className="w-5 h-5" />
             </button>
-            {showCaptionsMenu && mergedSubs.length > 0 && (
+            {showCaptionsMenu && (
               <div className={SUBTITLES_MENU} role="menu" aria-label="subtitles">
                 <div className={`px-4 pt-2 pb-1 ${MENU_HEADER}`}>{MENU_HEADERS.subtitles}</div>
                 {/* "off", the languages that matter here, then "more
@@ -4780,7 +4788,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
                     header, outside the list that scrolls where it is long:
                     "more languages" opened scrolls the rest into view and
                     "off" is still there, a press away. */}
-                <MenuChoice picked={!activeSubId} onPick={() => chooseSub(null)}>
+                <MenuChoice picked={!listedSubId} onPick={() => chooseSub(null)}>
                   {SUBTITLES_OFF_ROW}
                 </MenuChoice>
                 <div
@@ -4789,7 +4797,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
                   className={`${SUBTITLES_LIST} ${subListScrolled ? SUBTITLES_LIST_SCROLLED : SUBTITLES_LIST_AT_TOP}`}
                 >
                   {subMenu.top.map((s) => (
-                    <MenuChoice key={s.id} picked={s.id === activeSubId} onPick={() => chooseSub(s)}>
+                    <MenuChoice key={s.id} picked={s.id === listedSubId} onPick={() => chooseSub(s)}>
                       {s.label}
                     </MenuChoice>
                   ))}
@@ -4810,7 +4818,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
                       </button>
                       {moreLangsOpen &&
                         subMenu.more.map((s) => (
-                          <MenuChoice key={s.id} picked={s.id === activeSubId} onPick={() => chooseSub(s)}>
+                          <MenuChoice key={s.id} picked={s.id === listedSubId} onPick={() => chooseSub(s)}>
                             {s.label}
                           </MenuChoice>
                         ))}
@@ -4857,6 +4865,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
               </div>
             )}
           </div>
+          )}
 
           {/* The quality menu: the transcode ladder's rungs, one row per
               name (a 720p original's high and medium are one "Medium

@@ -3,6 +3,13 @@
 // design system's subtitles pattern). Pure, but for the server's languages
 // (a fetch, given in): subtitles.test.ts runs it under node --test.
 //
+// The foreign-language parts - a forced track, only the lines in another
+// language than the audio's - stand in no list (change 12.C4). Whatever says
+// a track is one counts: chino-api's forced, the file's flag, its title; one
+// that is for the deaf and hard of hearing too is still one. They are on
+// whenever no listed subtitle is, "off" included, in the language of the
+// audio that plays (subtitleOn).
+//
 // A title's subtitles are the streams embedded in its original file
 // (/play/info subtitle_tracks; chino-stream extracts a text one as WebVTT on
 // demand) and its sidecars (GET /items/{id}/subtitles). A packaged title's
@@ -10,7 +17,8 @@
 // its menu is any title's.
 
 import {
-  autoSubtitleTrack,
+  defaultSubtitleTrack,
+  forcedSubtitleTrack,
   isAiSubtitle,
   isPictureSubtitle,
   isSdhSubtitle,
@@ -72,7 +80,7 @@ export function subtitleEntries<T extends SubtitleSource>(tracks: readonly T[]):
     const sdh = isSdhSubtitle(t.title);
     return {
       ...t,
-      label: subtitleLabel({ lang: t.lang, title: t.title, forced, sdh }),
+      label: subtitleLabel({ lang: t.lang, title: t.title, sdh }),
       tag: subtitleLanguage(t),
       forced,
       sdh,
@@ -84,10 +92,12 @@ export function subtitleEntries<T extends SubtitleSource>(tracks: readonly T[]):
 
 /** The subtitles menu under "off": `top`, the languages that matter here,
  *  and `more`, what "more languages" opens - empty where there is nothing
- *  more to open. */
+ *  more to open. `parts` are the foreign-language parts, which the menu never
+ *  shows: what is on where no listed subtitle is (foreignParts). */
 export interface SubtitleMenu<T extends SubtitleSource = SubtitleSource> {
   top: SubtitleEntry<T>[];
   more: SubtitleEntry<T>[];
+  parts: SubtitleEntry<T>[];
 }
 
 export interface SubtitleMenuOptions {
@@ -160,10 +170,11 @@ export function firstSubtitleLanguage(browser: string | null, serverLanguages: r
   return offered ? languageTag(offered) : SUBTITLES_OFF;
 }
 
-// Within a language: plain, for deaf and hard of hearing, foreign-language
-// parts only, then the ones the platform made.
+// Within a language: plain, for deaf and hard of hearing, then the ones the
+// platform made. Among the foreign-language parts only the last counts: one
+// that is for the deaf and hard of hearing too is one for the parts.
 function kindRank(e: SubtitleEntry): number {
-  return e.ai ? 3 : e.forced ? 2 : e.sdh ? 1 : 0;
+  return e.ai ? 2 : e.sdh && !e.forced ? 1 : 0;
 }
 
 /** The tracks of one run by their kinds (kindRank), each kind in the order
@@ -280,8 +291,9 @@ function standsForBoth<T extends SubtitleSource>(
  * alphabetical order of their names
  * ("Chinese", "Chinese (Simplified)", "Chinese (Simplified) · AI",
  * "Chinese (Traditional)"), and within a run the plain track first, then
- * for deaf and hard of hearing, then foreign-language parts only, then the
- * ones the platform made ("· AI"). Then "more languages" with the rest, the
+ * for deaf and hard of hearing, then the ones the platform made ("(AI)").
+ * The foreign-language parts are in neither: they are `parts`, each once, in
+ * the same runs. Then "more languages" with the rest, the
  * languages in alphabetical order of their names (a track in no language
  * by its own name), a language's regions and scripts with it, in runs the
  * same way. A packaged title is no different: a package keeps the tracks
@@ -310,12 +322,18 @@ export function subtitleMenu<T extends SubtitleSource>(
   entries: readonly SubtitleEntry<T>[],
   { preferred, audio, device, serverLanguages, on }: SubtitleMenuOptions,
 ): SubtitleMenu<T> {
-  const firstOf = new Map<string, SubtitleEntry<T>>();
-  for (const e of entries) {
-    const seen = firstOf.get(e.label);
-    firstOf.set(e.label, seen ? standsForBoth(seen, e, on) : e);
-  }
-  const unique = [...firstOf.values()];
+  // One of each name, in the place of the first of them: among the listed
+  // ones and among the foreign-language parts, which read like them.
+  const once = (list: readonly SubtitleEntry<T>[]) => {
+    const firstOf = new Map<string, SubtitleEntry<T>>();
+    for (const e of list) {
+      const seen = firstOf.get(e.label);
+      firstOf.set(e.label, seen ? standsForBoth(seen, e, on) : e);
+    }
+    return [...firstOf.values()];
+  };
+  const unique = once(entries.filter((e) => !e.forced));
+  const parts = byLanguage(once(entries.filter((e) => e.forced))).flatMap((g) => g.entries);
   const named = serverLanguages.some((l) => languageTag(l));
   // The server's languages after the subtitle setting's; where it names
   // none, the person's own, each the whole language.
@@ -341,34 +359,64 @@ export function subtitleMenu<T extends SubtitleSource>(
   }
   const top = blocks.flatMap((b) => byRun(b));
   const rest = byLanguage(unique.filter((e) => !placed.has(e)));
-  return { top, more: alphabetical(rest).flatMap((g) => g.entries) };
+  return { top, more: alphabetical(rest).flatMap((g) => g.entries), parts };
 }
 
-/** Every entry of the menu, in its order. */
+/** Every entry the menu lists, in its order. */
 export function menuEntries<T extends SubtitleSource>(menu: SubtitleMenu<T>): SubtitleEntry<T>[] {
   return [...menu.top, ...menu.more];
 }
 
 /**
- * The subtitle that comes on by itself, or null for off: the viewer's
- * preferred subtitle language (Settings) where the title has it and the
+ * The listed subtitle that comes on by itself, or null for none: the viewer's
+ * preferred subtitle language (Settings) where the menu lists it and the
  * audio playing is in another language - compared with the audio that
- * plays, never the audio language they prefer - its first track in the menu
- * that is not the foreign-language parts only, the setting's script or
- * region first (a "zh-Hant" setting turns on "Chinese (Traditional)" where
- * the title has it, not the bare "Chinese" the menu lists before it), or its
- * foreign-language parts only where the title has no other track in it (the phone app's
- * defaultSubtitleTrack too); else the foreign-language parts only in the
- * language of the audio playing, a text one before a picture one. Never
- * another language, and never a track because it comes first or a file
- * flags it default.
+ * plays, never the audio language they prefer - its first track in the menu,
+ * the setting's script or region first (a "zh-Hant" setting turns on
+ * "Chinese (Traditional)" where the title has it, not the bare "Chinese" the
+ * menu lists before it). Never another language, and never a track because
+ * it comes first or a file flags it default. The foreign-language parts are
+ * not chosen: they are on by themselves (subtitleOn).
  */
 export function autoSubtitle(menu: SubtitleMenu, defaults: SubtitleDefaults): string | null {
-  return autoSubtitleTrack(menuEntries(menu), defaults);
+  return defaultSubtitleTrack(menuEntries(menu), defaults);
 }
 
-/** Who decides the subtitle on, and which one it is: `on` is its id, null
- *  for off; `picked` once the viewer has chosen in the menu. */
+/** The foreign-language parts that go with audio in `audioLang`, or null: the
+ *  first in that language, a region or script aside, a text one before a
+ *  picture one. None for audio in no known language. */
+export function foreignParts(menu: SubtitleMenu, audioLang: string | null | undefined): string | null {
+  return forcedSubtitleTrack(menu.parts, audioLang);
+}
+
+/** The listed subtitle that is on: `on`, where the menu lists it. One the
+ *  title no longer has, after a reload, is none. */
+export function listedOn(menu: SubtitleMenu, on: string | null | undefined): string | null {
+  return on && menuEntries(menu).some((e) => e.id === on) ? on : null;
+}
+
+/** The track the player shows for audio in `audioLang`: the listed subtitle
+ *  `on`, else that audio's foreign-language parts, "off" or not; null for
+ *  none. */
+export function subtitleOn(menu: SubtitleMenu, on: string | null | undefined, audioLang: string | null | undefined): string | null {
+  return listedOn(menu, on) ?? foreignParts(menu, audioLang);
+}
+
+/** Whether there is a subtitles button: a listed subtitle, or a second audio
+ *  track, whose title's menu holds "off" alone (docs/chino, subtitles:
+ *  states). */
+export function offersSubtitles(menu: SubtitleMenu, audioTracks: number): boolean {
+  return menuEntries(menu).length > 0 || audioTracks > 1;
+}
+
+/** The subtitle languages a title's page names, each once: those the menu
+ *  would list. A language with foreign-language parts alone is not one. */
+export function subtitleLanguageNames(subtitles: readonly { lang: string; label?: string; forced?: boolean }[]): string[] {
+  return [...new Set(subtitles.filter((s) => !s.forced && !saysForced(s.label)).map((s) => languageName(s.lang)))];
+}
+
+/** Who decides the listed subtitle on, and which one it is: `on` is its id,
+ *  null for "off"; `picked` once the viewer has chosen in the menu. */
 export interface SubtitleChoice {
   on: string | null;
   picked: boolean;

@@ -236,18 +236,10 @@ export interface SubtitleLabelInput {
   lang?: string;
   /** The track's own title, from the file or the catalog, when it has one. */
   title?: string;
-  /** Forced: only the lines in another language than the audio's. A title
-   *  that says so counts too. */
-  forced?: boolean;
   /** For the deaf and hard of hearing, where the player knows it other than
    *  by the title; a title that says so (isSdhSubtitle) counts too. */
   sdh?: boolean;
 }
-
-/** What a forced subtitle is, after its language ("English · foreign-language
- *  parts only"): the lines a film shows in another language than its
- *  audio's, not the dialogue. */
-export const FORCED_SUBTITLE_KIND = 'foreign-language parts only';
 
 /** The tag of a subtitle that also describes the sounds and names who
  *  speaks, in brackets after its language: "English (CC)" (chino, section
@@ -262,11 +254,23 @@ export const AI_SUBTITLE_TAG = 'AI';
 // words (case kept: "Ai" is no tag).
 const AI_WORD = /(^|[^A-Za-z])AI(?![A-Za-z])/g;
 
-// What a track's own title may say of a forced subtitle. No lookbehind (an
-// older Safari cannot parse one): the character before is captured and put
-// back.
+// What a track's own title may say of a forced subtitle: "forced" in any form
+// ("English (Forced)", "EnglishForced", "forced subs") but a negated one
+// ("Non-Forced", "not forced", "unforced", "Forced: No"), "enforced" or
+// "reinforced"; "foreign parts only", "foreign-language parts", "foreign
+// only" - not where the foreign parts come with the rest ("incl. foreign
+// parts"). The same words in every app. No lookbehind (an older Safari cannot
+// parse one): what stands before a match is looked at on its own.
 const FORCED_WORDS =
-  /(^|[^A-Za-z])(foreign[ -]language parts( only)?|foreign parts( only)?|forced( narrative| subtitles?| subs)?)(?![A-Za-z])/gi;
+  /forced(?!\s*[:=]\s*(?:no|false)\b)(?:[ _-]?(?:narrative|subtitles?|subs))?|foreign(?:(?:[ -]language)? parts(?: only)?| only)(?![A-Za-z])/gi;
+const NOT_FORCED_BEFORE = /(\bnon[ _-]?|\bnot[ _-]|\bno[ _-]|\bun|en|rein)$/i;
+const NOT_FOREIGN_BEFORE = /([A-Za-z]|\bincl\.? |\binc\. |\bincluding |\bwith |\bplus )$/i;
+
+/** Whether the match `words` at `at` of `title` says the track is forced. */
+function forcedAt(title: string, words: string, at: number): boolean {
+  const not = /^forced/i.test(words) ? NOT_FORCED_BEFORE : NOT_FOREIGN_BEFORE;
+  return !not.test(title.slice(0, at));
+}
 
 // What a track's own title may say of a subtitle for the deaf and hard of
 // hearing - the words isSdhSubtitle reads, and the phrases they are part of.
@@ -284,11 +288,7 @@ export function isSdhSubtitle(title: string | undefined | null): boolean {
 /** Whether a subtitle's title says it is forced ("German (Forced)",
  *  "foreign-language parts only"). */
 export function saysForced(title: string | undefined | null): boolean {
-  if (!title) return false;
-  FORCED_WORDS.lastIndex = 0;
-  const found = FORCED_WORDS.test(title);
-  FORCED_WORDS.lastIndex = 0;
-  return found;
+  return !!title && [...title.matchAll(FORCED_WORDS)].some((m) => forcedAt(title, m[0], m.index));
 }
 
 // A number a server gave a title to keep it unique in its group ("English
@@ -309,7 +309,7 @@ const PART_SEPARATOR = /\s*[·|/–—]\s*|\s+-\s+|\s*:\s+|\s*,\s+/;
 function titleWithoutKind(title: string): string {
   return title
     .replace(TRAILING_NUMBER, '')
-    .replace(FORCED_WORDS, '$1 ')
+    .replace(FORCED_WORDS, (words: string, at: number, all: string) => (forcedAt(all, words, at) ? ' ' : words))
     .replace(SDH_PHRASES, '$1 ')
     .replace(EMPTY_BRACKETS, ' ')
     .replace(SEPARATOR_AFTER_OPEN, '$1')
@@ -772,14 +772,13 @@ function besideName(title: string, name: string): string | null {
  * tags in one bracket: "CC" for one that also describes the sounds, "AI" for
  * one the platform made, in that order ("English (CC)", "German (AI)",
  * "English (CC, AI)", "Chinese (Simplified) (AI)"). A title that says a kind
- * itself ("English SDH", "[CC]", "German AI") says it once, as its tag. A
- * forced track keeps "foreign-language parts only" after it, until such
- * tracks leave the list (12.C4). The phone app's subtitleLabel: the same
+ * itself ("English SDH", "[CC]", "German AI") says it once, as its tag. The
+ * foreign-language parts have no words here: they stand in no list (12.C4),
+ * and a title's "forced" is dropped. The phone app's subtitleLabel: the same
  * track has the same name there.
  */
 export function subtitleLabel(track: SubtitleLabelInput): string {
   const raw = (track.title ?? '').trim();
-  const forced = !!track.forced || saysForced(raw);
   const sdh = !!track.sdh || isSdhSubtitle(raw);
   const ai = isAiSubtitle(raw);
   // "AI" is a tag, as "CC" is: it leaves the words the title adds.
@@ -803,8 +802,7 @@ export function subtitleLabel(track: SubtitleLabelInput): string {
   else if (!isAiSubtitle(title) && startsWord(name.toLowerCase(), lower)) label = name;
   else label = `${name} (${title})`;
   const tags = [sdh ? SDH_SUBTITLE_TAG : '', ai ? AI_SUBTITLE_TAG : ''].filter(Boolean);
-  const named = tags.length ? `${label} (${tags.join(', ')})` : label;
-  return forced ? `${named} · ${FORCED_SUBTITLE_KIND}` : named;
+  return tags.length ? `${label} (${tags.join(', ')})` : label;
 }
 
 /** The subtitle labels, one per track, in order (subtitleLabel). Two that
@@ -1036,8 +1034,8 @@ function formRank(setting: string, tag: string): 0 | 1 | 2 | 3 {
 }
 
 /** The track to switch on by default, or null: one in the language
- *  defaultSubtitleLang names, a full one rather than a forced one - the
- *  forced one where it is the only one in that language. Within the
+ *  defaultSubtitleLang names, never a forced one - the foreign-language
+ *  parts are no subtitles in a language (forcedSubtitleTrack). Within the
  *  language, the setting's script and region first: a "zh-Hant" setting
  *  turns on "Chinese (Traditional)" where the title has it, before a bare
  *  "Chinese" or the Simplified; then one in its script or its region that
@@ -1054,9 +1052,9 @@ export function defaultSubtitleTrack<T extends { id: string; lang?: string; tag?
   if (!want) return null;
   const setting = languageTag(defaults.subtitlePref);
   const tagOf = (t: T) => languageTag(t.tag || t.lang);
-  const inLang = tracks.filter((t) => normalizeLang(tagOf(t)) === want);
+  const inLang = tracks.filter((t) => !t.forced && normalizeLang(tagOf(t)) === want);
   const ranked = [0, 1, 2, 3].flatMap((rank) => inLang.filter((t) => formRank(setting, tagOf(t)) === rank));
-  return (ranked.find((t) => !t.forced) ?? ranked[0])?.id ?? null;
+  return ranked[0]?.id ?? null;
 }
 
 // Subtitle formats drawn as pictures: PGS, and the bitmap kinds the player
@@ -1079,38 +1077,17 @@ function isTextSubtitle(t: { format?: string }): boolean {
 /** The forced track in the language of the audio playing, or null - the
  *  one a film carries for what is said or written in another language
  *  than its audio (a sign, a letter, a call abroad) - a text one before a
- *  picture one (PGS). None when the audio's language is not known. */
-export function forcedSubtitleTrack<T extends { id: string; lang?: string; forced?: boolean; format?: string }>(
+ *  picture one (PGS), else the first as given. The language counts, a
+ *  region or script aside; a track is in the language its tag says (`tag`,
+ *  the menu's), else its code. None when the audio's language is not known. */
+export function forcedSubtitleTrack<T extends { id: string; lang?: string; tag?: string; forced?: boolean; format?: string }>(
   tracks: readonly T[],
   audioLang: string | null | undefined,
 ): string | null {
   const audio = normalizeLang(audioLang);
   if (!audio) return null;
-  const forced = tracks.filter((t) => t.forced && normalizeLang(t.lang) === audio);
+  const forced = tracks.filter((t) => t.forced && normalizeLang(t.tag || t.lang) === audio);
   return (forced.find(isTextSubtitle) ?? forced[0])?.id ?? null;
-}
-
-export interface AutoSubtitles extends SubtitleDefaults {
-  /** The viewer chose Off in the player: nothing comes on by itself for the
-   *  rest of the session. */
-  off?: boolean;
-}
-
-/**
- * The subtitle that comes on by itself, or null: the one defaultSubtitleTrack
- * picks - a full track in the Settings language, for audio playing in
- * another language - else, where none would come on (the audio is in that
- * language, or subtitles are off in Settings), the forced track in the
- * audio's language, which is part of the film rather than subtitles to read
- * along. Asked again whenever the audio's language changes. Nothing after
- * the viewer's Off in the player.
- */
-export function autoSubtitleTrack<T extends { id: string; lang?: string; tag?: string; forced?: boolean; format?: string }>(
-  tracks: readonly T[],
-  state: AutoSubtitles,
-): string | null {
-  if (state.off) return null;
-  return defaultSubtitleTrack(tracks, state) ?? forcedSubtitleTrack(tracks, state.audioLang);
 }
 
 /**

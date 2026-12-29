@@ -7,15 +7,20 @@ import {
   NO_SUBTITLE,
   afterSidecarRead,
   autoSubtitle,
+  foreignParts,
   forgetServerSubtitleLanguages,
   languagesFromResponse,
+  listedOn,
   menuEntries,
+  offersSubtitles,
   playerChooses,
   sameLanguage,
   serverSubtitleLanguages,
   settingsSubtitleLanguages,
   subtitleEntries,
+  subtitleLanguageNames,
   subtitleMenu,
+  subtitleOn,
   viewerPicks,
   type SidecarList,
   type SubtitleChoice,
@@ -47,14 +52,18 @@ function menu(tracks: readonly SubtitleSource[], opts: Partial<Parameters<typeof
   return subtitleMenu(subtitleEntries(tracks), { preferred: 'eng', serverLanguages: SERVER, ...opts });
 }
 
+/** What the player shows as a title starts: the listed subtitle that comes
+ *  on by itself, else the foreign-language parts. */
+function plays(m: ReturnType<typeof menu>, defaults: { audioLang: string; subtitlePref: string }) {
+  return subtitleOn(m, autoSubtitle(m, defaults), defaults.audioLang);
+}
+
 test('the menu: the viewer\'s language, then the server\'s, then "more languages" with the rest', () => {
   const m = menu(ORIGINAL);
   assert.deepEqual(labels(m.top), [
     'English',
     'English (CC)',
-    'German',
-    'German · foreign-language parts only',
-    'German (AI)',
+    'German',    'German (AI)',
     // The server's Simplified Chinese brings the whole language: the
     // file's Traditional with it, not under "more languages".
     'Chinese (Simplified) (AI)',
@@ -65,7 +74,7 @@ test('the menu: the viewer\'s language, then the server\'s, then "more languages
   assert.deepEqual(labels(m.more), ['French', 'Japanese', 'Signs']);
 });
 
-test('within a language: plain, (CC), the foreign-language parts, then what the platform made', () => {
+test('12.C4: within a language: plain, (CC), then what the platform made; the foreign-language parts apart', () => {
   const m = menu([
     { id: 'ai', lang: 'en', title: 'AI' },
     { id: 'f', lang: 'eng', title: 'Forced' },
@@ -75,9 +84,9 @@ test('within a language: plain, (CC), the foreign-language parts, then what the 
   assert.deepEqual(labels(m.top), [
     'English',
     'English (CC)',
-    'English · foreign-language parts only',
     'English (AI)',
   ]);
+  assert.deepEqual(m.parts.map((e) => e.id), ['f']);
   // "AI" as a word of its own, in capitals: not inside "MAIN", not "Plain".
   assert.deepEqual(
     subtitleEntries([{ id: 'a', lang: 'en', title: 'MAIN' }, { id: 'b', lang: 'en', title: 'Plain' }, { id: 'c', lang: 'en', title: 'AI (beta)' }]).map((e) => e.ai),
@@ -87,15 +96,11 @@ test('within a language: plain, (CC), the foreign-language parts, then what the 
 
 test('a viewer with subtitles off in Settings has the server\'s languages on top; their own first where it is not one of them', () => {
   assert.deepEqual(labels(menu(ORIGINAL, { preferred: 'off', serverLanguages: ['de'] }).top), [
-    'German',
-    'German · foreign-language parts only',
-    'German (AI)',
+    'German',    'German (AI)',
   ]);
   assert.deepEqual(labels(menu(ORIGINAL, { preferred: 'fre', serverLanguages: ['de'] }).top), [
     'French',
-    'German',
-    'German · foreign-language parts only',
-    'German (AI)',
+    'German',    'German (AI)',
   ]);
 });
 
@@ -167,9 +172,7 @@ test('a server with no subtitle languages (404, or none set): the person\'s own 
     'English',
     'English (CC)',
     'Japanese',
-    'German',
-    'German · foreign-language parts only',
-    'German (AI)',
+    'German',    'German (AI)',
   ]);
   // The rest in alphabetical order of their names, a language's scripts
   // together: Chinese (Simplified) · AI with the file's Chinese.
@@ -182,9 +185,7 @@ test('a server with no subtitle languages (404, or none set): the person\'s own 
     'Chinese (Simplified) (AI)',
     'Chinese (Traditional)',
     'French',
-    'German',
-    'German · foreign-language parts only',
-    'German (AI)',
+    'German',    'German (AI)',
     'Japanese',
     'Signs',
   ]);
@@ -450,7 +451,7 @@ test('a track tagged with no language that reads as one: the file\'s own, else t
     { id: 'emb-4', lang: 'und', title: 'English Forced', embedded: true },
     { id: 's2', lang: 'eng', forced: true },
   ]);
-  assert.equal(autoSubtitle(forced, { audioLang: 'eng', subtitlePref: 'off' }), 'emb-4');
+  assert.equal(plays(forced, { audioLang: 'eng', subtitlePref: 'off' }), 'emb-4');
   // Untagged tracks that read the same are one.
   assert.equal(menu([{ id: 'a', lang: 'und', title: 'Signs' }, { id: 'b', lang: '', title: 'Signs' }]).more.length, 1);
 });
@@ -596,8 +597,8 @@ test('what comes on by itself: the preferred language where the audio is in anot
 test('what comes on by itself: else the foreign-language parts only in the audio\'s language, never another language', () => {
   const m = menu(ORIGINAL, { preferred: 'eng' });
   // German audio: the German forced track, whatever Settings say.
-  assert.equal(autoSubtitle(m, { audioLang: 'ger', subtitlePref: 'off' }), 'emb-3');
-  assert.equal(autoSubtitle(m, { audioLang: 'ger', subtitlePref: 'ger' }), 'emb-3');
+  assert.equal(plays(m, { audioLang: 'ger', subtitlePref: 'off' }), 'emb-3');
+  assert.equal(plays(m, { audioLang: 'ger', subtitlePref: 'ger' }), 'emb-3');
   // The file flags a track default: it counts for nothing.
   const flagged = menu([{ id: 'de', lang: 'ger', title: 'German' }, { id: 'en', lang: 'eng' }]);
   assert.equal(autoSubtitle(flagged, { audioLang: 'eng', subtitlePref: 'eng' }), null);
@@ -691,7 +692,7 @@ test('the subtitle setting, as the player goes by it', () => {
   ];
   assert.equal(autoSubtitle(menu(tracks), { audioLang: 'ger', subtitlePref: 'eng' }), 'en');
   // ...otherwise only the foreign-language parts, where the title has them...
-  assert.equal(autoSubtitle(menu(tracks), { audioLang: 'eng', subtitlePref: 'eng' }), 'en-forced');
+  assert.equal(plays(menu(tracks), { audioLang: 'eng', subtitlePref: 'eng' }), 'en-forced');
   assert.equal(autoSubtitle(menu(tracks.slice(2)), { audioLang: 'ger', subtitlePref: 'ger' }), null);
   // ...and a choice in the player holds for what is playing only: the next
   // playback starts from NO_SUBTITLE and the setting again.
@@ -880,4 +881,144 @@ test("Settings' languages: a failure is said with its status, not taken for none
   // A server without the route names none: every language is offered.
   assert.deepEqual(await settingsSubtitleLanguages(async () => ({ status: 404, body: null }), storage), []);
   forgetServerSubtitleLanguages(storage);
+});
+
+// The foreign-language parts: in no list, and on wherever no listed subtitle
+// is (change 12.C4).
+
+const DUBBED: SubtitleSource[] = [
+  { id: 'en-parts', lang: 'eng', forced: true, embedded: true },
+  { id: 'en', lang: 'eng', embedded: true },
+  { id: 'de-parts', lang: 'ger', forced: true, embedded: true },
+  { id: 'de', lang: 'ger', embedded: true },
+];
+
+const ids = (list: readonly { id: string }[]) => list.map((e) => e.id);
+
+test('12.C4: no row for the parts, in no language, whatever says a track is one', () => {
+  const tracks: SubtitleSource[] = [
+    { id: 'api', lang: 'eng', forced: true },
+    { id: 'flag', lang: 'fre', forced: true, embedded: true },
+    { id: 'named', lang: 'ger', title: 'Forced' },
+    { id: 'words', lang: 'ita', title: 'Italian (foreign parts only)', embedded: true },
+    { id: 'full', lang: 'ger' },
+  ];
+  for (const serverLanguages of [[], ['en', 'de', 'fr', 'it']]) {
+    const m = menu(tracks, { serverLanguages });
+    assert.deepEqual(ids(menuEntries(m)), ['full']);
+    assert.deepEqual(ids(m.parts).sort(), ['api', 'flag', 'named', 'words']);
+  }
+});
+
+test('12.C4: a name says forced in the words every app reads; a negated one is a full track', () => {
+  const forced = [
+    'English (Forced)', 'Forced', 'EnglishForced', 'ForcedNarrative', 'Forced Narrative', 'English Forced Narrative',
+    'forced subs', 'English (foreign parts only)', 'Foreign only', 'English (foreign only)', 'Foreign-language parts',
+    'English · foreign-language parts only', 'Forced: Yes',
+  ];
+  const full = [
+    'English', 'Reinforced', 'English (Non-Forced)', 'English (not forced)', 'Unforced', 'English (no forced)',
+    'English (incl. foreign parts)', 'English (including foreign parts)', 'English (with foreign parts)', 'English (Foreign)',
+    'Enforced', 'English Enforced', 'Non_Forced', 'Not_Forced', 'Forced: No', 'forced=no', 'Forced = false',
+  ];
+  for (const title of forced) assert.equal(menuEntries(menu([{ id: 'a', lang: 'eng', title }])).length, 0, title);
+  for (const title of full) assert.equal(menuEntries(menu([{ id: 'a', lang: 'eng', title }])).length, 1, title);
+  // A negated word stays as the file writes it.
+  assert.deepEqual(labels(menu([{ id: 'a', lang: 'eng', title: 'English (Non-Forced)' }]).top), ['English (Non-Forced)']);
+});
+
+test('12.C4: "off" leaves the parts of the audio\'s language on, and they follow the audio; none in the new one, nothing', () => {
+  const m = menu(DUBBED);
+  const off = viewerPicks(NO_SUBTITLE, null);
+  assert.equal(subtitleOn(m, off.on, 'eng'), 'en-parts');
+  assert.equal(subtitleOn(m, off.on, 'deu'), 'de-parts');
+  assert.equal(subtitleOn(m, off.on, 'fre'), null);
+});
+
+test('12.C4: while a listed subtitle is on the parts are not; "off" again brings them at once', () => {
+  const m = menu(DUBBED);
+  for (const audio of ['eng', 'ger', 'fre']) assert.equal(subtitleOn(m, 'de', audio), 'de');
+  assert.equal(subtitleOn(m, viewerPicks(viewerPicks(NO_SUBTITLE, 'de'), null).on, 'ger'), 'de-parts');
+});
+
+test('12.C4: a chosen subtitle the title no longer has, after a reload, counts as none on: the parts are', () => {
+  const p = playback({ audioLang: 'eng', subtitlePref: 'off' });
+  const parts = { id: 'parts', lang: 'eng', forced: true };
+  p.read('title-1', 200, [{ id: 'side-de', lang: 'ger' }, parts]);
+  p.picks('side-de');
+  p.read('title-1', 200, [parts]);
+  const m = menu([parts]);
+  assert.equal(listedOn(m, p.on), null);
+  assert.equal(subtitleOn(m, p.on, 'eng'), 'parts');
+});
+
+test('12.C4: the menu\'s mark and the button\'s accent are for a listed subtitle, never the parts', () => {
+  const m = menu(DUBBED);
+  assert.equal(listedOn(m, null), null);
+  assert.equal(listedOn(m, 'en-parts'), null);
+  assert.equal(listedOn(m, 'en'), 'en');
+});
+
+test('12.C4: the button, where only parts are listed for: one audio track none, two or more one holding "off" alone', () => {
+  const only = menu([{ id: 'parts', lang: 'eng', forced: true }]);
+  assert.deepEqual(menuEntries(only), []);
+  assert.equal(offersSubtitles(only, 1), false);
+  assert.equal(offersSubtitles(only, 2), true);
+  // No subtitles at all is the same state; a listed one is always a button.
+  assert.equal(offersSubtitles(menu([]), 1), false);
+  assert.equal(offersSubtitles(menu([{ id: 'en', lang: 'eng' }]), 0), true);
+});
+
+test('12.C4: the title page names no language it has the parts alone in', () => {
+  assert.deepEqual(
+    subtitleLanguageNames([
+      { lang: 'eng' },
+      { lang: 'ger', forced: true },
+      { lang: 'fre', label: 'French (Forced)' },
+      { lang: 'ita', label: 'Italian', forced: false },
+      { lang: 'en', label: 'SDH' },
+    ]),
+    ['English', 'Italian'],
+  );
+  assert.deepEqual(subtitleLanguageNames([{ lang: 'eng', forced: true }]), []);
+});
+
+test('12.C4: a track for the parts and for the deaf and hard of hearing is one for the parts', () => {
+  const m = menu([{ id: 'both', lang: 'eng', title: 'Forced, SDH' }]);
+  assert.deepEqual(menuEntries(m), []);
+  assert.equal(foreignParts(m, 'eng'), 'both');
+});
+
+test('12.C4: the setting\'s language with parts alone is no subtitles in it: the audio\'s parts, else nothing', () => {
+  const german = { id: 'de-parts', lang: 'ger', forced: true };
+  const english = { id: 'en-parts', lang: 'eng', forced: true };
+  const viewer = { audioLang: 'eng', subtitlePref: 'de' };
+  assert.equal(plays(menu([german]), viewer), null);
+  assert.equal(plays(menu([german, english]), viewer), 'en-parts');
+});
+
+test('12.C4: two parts in the audio\'s language: text before pictures, then the menu\'s order', () => {
+  const commentary = { id: 'c', lang: 'eng', title: 'Commentary', forced: true, embedded: true };
+  const plain = { id: 'p', lang: 'eng', forced: true, embedded: true };
+  assert.equal(foreignParts(menu([commentary, plain]), 'eng'), 'c');
+  const picture = { ...commentary, format: 'pgs' };
+  assert.equal(foreignParts(menu([picture, plain]), 'eng'), 'p');
+  assert.equal(foreignParts(menu([picture]), 'eng'), 'c');
+  // What the platform made comes last, as among the listed ones.
+  assert.equal(foreignParts(menu([{ id: 'ai', lang: 'eng', title: 'AI', forced: true }, commentary]), 'eng'), 'c');
+  // The sidecar and the file's own of the same parts are one, the file's.
+  assert.deepEqual(ids(menu([{ id: 'side', lang: 'en', forced: true }, plain]).parts), ['p']);
+});
+
+test('12.C4: a region of the audio or of the parts makes no difference; the bare name first', () => {
+  const parts = (...tags: string[]) => menu(tags.map((lang) => ({ id: lang, lang, forced: true })));
+  assert.equal(foreignParts(parts('pt'), 'pt-BR'), 'pt');
+  assert.equal(foreignParts(parts('pt-PT'), 'pt-BR'), 'pt-PT');
+  assert.equal(foreignParts(parts('pt-PT', 'pt-BR', 'pt'), 'pt-PT'), 'pt');
+  assert.equal(foreignParts(parts('pt-PT', 'pt-BR'), 'pt-PT'), 'pt-BR');
+});
+
+test('12.C4: with audio in no known language nothing comes on', () => {
+  const m = menu([...DUBBED, { id: 'und', lang: 'und', forced: true }]);
+  for (const audio of ['und', 'zxx', '', undefined, null]) assert.equal(subtitleOn(m, null, audio), null, String(audio));
 });

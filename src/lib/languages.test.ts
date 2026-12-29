@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LIBRARY_LANGUAGES,
-  autoSubtitleTrack,
   builtInLanguageName,
   defaultSubtitleLang,
   defaultSubtitleTrack,
@@ -167,7 +166,7 @@ test('the menu of the demo\'s Sintel: every track named, none blank', () => {
   ]);
 });
 
-test('the kind as a tag after the language, the foreign-language parts in words after it', () => {
+test('12.C4: the kind as a tag after the language, no words for the foreign-language parts', () => {
   assert.deepEqual(
     subtitleLabels([
       { lang: 'eng', sdh: true },
@@ -177,9 +176,9 @@ test('the kind as a tag after the language, the foreign-language parts in words 
     ]),
     [
       'English (CC)',
-      'English · foreign-language parts only',
-      'English (CC) · foreign-language parts only',
-      'Chinese (Simplified) · foreign-language parts only',
+      'English',
+      'English (CC)',
+      'Chinese (Simplified)',
     ],
   );
 });
@@ -192,14 +191,14 @@ test('both tracks of a language, each with its kind', () => {
       { lang: 'ger' },
       { lang: 'ger', title: 'German (forced)', forced: true },
     ]),
-    ['English', 'English (CC)', 'German', 'German · foreign-language parts only'],
+    ['English', 'English (CC)', 'German', 'German'],
   );
 });
 
 test('a label that says the kind itself says it once, as its tag', () => {
   const sdh = 'English (CC)';
-  const forced = 'English · foreign-language parts only';
-  const both = 'English (CC) · foreign-language parts only';
+  const forced = 'English';
+  const both = 'English (CC)';
   const cases: [string, string][] = [
     ['English SDH', sdh],
     ['SDH', sdh],
@@ -215,7 +214,7 @@ test('a label that says the kind itself says it once, as its tag', () => {
     ['English (Forced)', forced],
     ['Forced', forced],
     ['English Forced Narrative', forced],
-    [forced, forced],
+    ['English · foreign-language parts only', forced],
     ['English · SDH (forced)', both],
     ['Forced, SDH', both],
     [both, both],
@@ -241,7 +240,7 @@ test('words that only name the language again go, in any language; words that ad
   assert.equal(subtitleLabel({ lang: 'ja', title: '日本語' }), 'Japanese');
   // Named in a third language: still only the language.
   assert.equal(subtitleLabel({ lang: 'ger', title: 'Allemand' }), 'German');
-  assert.equal(subtitleLabel({ lang: 'de', title: 'Deutsch (Forced)' }), 'German · foreign-language parts only');
+  assert.equal(subtitleLabel({ lang: 'de', title: 'Deutsch (Forced)' }), 'German');
   assert.equal(subtitleLabel({ lang: 'de', title: 'Deutsch · Kommentar' }), 'German (Kommentar)');
   // Another language's own name is something else.
   assert.equal(subtitleLabel({ lang: 'de', title: 'Español' }), 'German (Español)');
@@ -309,7 +308,7 @@ test('a language\'s own name before a region: the region in brackets after the l
     ['ger', 'German (Austrian)', 'German (Austria)', 'de-AT'],
     ['por', 'Brazilian', 'Portuguese (Brazil)', 'pt-BR'],
     ['por', 'Portuguese - Brazilian', 'Portuguese (Brazil)', 'pt-BR'],
-    ['spa', 'Spanish (Latin American) (Forced)', 'Spanish (Latin America) · foreign-language parts only', 'es-419'],
+    ['spa', 'Spanish (Latin American) (Forced)', 'Spanish (Latin America)', 'es-419'],
   ];
   for (const [lang, title, label, tag] of cases) {
     assert.equal(subtitleLabel({ lang, title }), label, title);
@@ -323,7 +322,7 @@ test('a language\'s own name before a region: the region in brackets after the l
   assert.equal(subtitleLabel({ lang: 'fre', title: 'Canada Commentaire' }), 'French (Canada Commentaire)');
   assert.equal(subtitleLabel({ lang: 'por', title: 'Brazilian Commentary' }), 'Portuguese (Brazilian Commentary)');
   // With the kind: once, after.
-  assert.equal(subtitleLabel({ lang: 'spa', title: 'Español (Latinoamérica) (Forced)' }), 'Spanish (Latin America) · foreign-language parts only');
+  assert.equal(subtitleLabel({ lang: 'spa', title: 'Español (Latinoamérica) (Forced)' }), 'Spanish (Latin America)');
 });
 
 test('a title that is a code of the track\'s language: its region or script stays, in the word list\'s form', () => {
@@ -340,7 +339,7 @@ test('a title that is a code of the track\'s language: its region or script stay
     ['eng', 'en-GB', 'English (United Kingdom)', 'en-GB'],
     // In brackets after the language's name, and with the kind.
     ['por', 'Português (PT-BR)', 'Portuguese (Brazil)', 'pt-BR'],
-    ['por', 'PT-BR (Forced)', 'Portuguese (Brazil) · foreign-language parts only', 'pt-BR'],
+    ['por', 'PT-BR (Forced)', 'Portuguese (Brazil)', 'pt-BR'],
     // The tag's own again says nothing more; a code alone is the language.
     ['pt-BR', 'PT-BR', 'Portuguese (Brazil)', 'pt-BR'],
     ['por', 'pt', 'Portuguese', 'pt'],
@@ -368,7 +367,7 @@ test('a region\'s code in brackets after the language: the region, where it is o
     ['fre', 'Français (CA)', 'French (Canada)', 'fr-CA'],
     ['ger', 'Deutsch (CH)', 'German (Switzerland)', 'de-CH'],
     ['chi', '中文（TW）', 'Chinese (Taiwan)', 'zh-TW'],
-    ['spa', 'Español (419) (Forced)', 'Spanish (Latin America) · foreign-language parts only', 'es-419'],
+    ['spa', 'Español (419) (Forced)', 'Spanish (Latin America)', 'es-419'],
   ];
   for (const [lang, title, label, tag] of cases) {
     assert.equal(subtitleLabel({ lang, title }), label, title);
@@ -400,7 +399,7 @@ test('what else a title says stays before the kind', () => {
       'English (Commentary)',
       'English (Commentary)',
       'English (Commentary) (CC)',
-      'German (Signs & Songs) · foreign-language parts only',
+      'German (Signs & Songs)',
       'English (United Kingdom)',
       'Chinese (Simplified) (Converted)',
     ],
@@ -431,7 +430,7 @@ test('a code that only repeats the tag\'s region goes: "GB" on en-GB, "AT" on de
   assert.equal(subtitleLabel({ lang: 'en-GB', title: 'GB' }), 'English (United Kingdom)');
   assert.equal(subtitleLabel({ lang: 'de-AT', title: 'AT' }), 'German (Austria)');
   assert.equal(subtitleLabel({ lang: 'es-419', title: '419' }), 'Spanish (Latin America)');
-  assert.equal(subtitleLabel({ lang: 'de-AT', title: 'AT (Forced)' }), 'German (Austria) · foreign-language parts only');
+  assert.equal(subtitleLabel({ lang: 'de-AT', title: 'AT (Forced)' }), 'German (Austria)');
   // So the track reads as its untitled twin, and the menu shows it once.
   assert.equal(subtitleLabel({ lang: 'en-GB', title: 'GB' }), subtitleLabel({ lang: 'en-GB' }));
   // Beside the name too, in any language: the code goes with it.
@@ -505,8 +504,8 @@ test('the same label twice reads the same, never numbered; the server\'s number 
     'English',
     'English (CC)',
     'English (CC)',
-    'German · foreign-language parts only',
-    'German · foreign-language parts only',
+    'German',
+    'German',
     'Unknown',
   ]);
   for (const label of labels) assert.doesNotMatch(label, /\(\d+\)/);
@@ -523,7 +522,7 @@ test('subtitles without dialogue, or in no known language: "No dialogue", else t
       { lang: '', title: 'Forced', forced: true },
       { lang: 'und' },
     ]),
-    ['No dialogue', 'No dialogue', 'No dialogue (Signs)', 'Signs & Songs', 'Unknown', 'Unknown · foreign-language parts only', 'Unknown'],
+    ['No dialogue', 'No dialogue', 'No dialogue (Signs)', 'Signs & Songs', 'Unknown', 'Unknown', 'Unknown'],
   );
 });
 
@@ -755,14 +754,14 @@ test('never with subtitles set Off, nor when the audio\'s language is unknown', 
   }
 });
 
-test('the track: one in that language, a full one before a forced one; the file\'s default flag counts for nothing', () => {
+test('12.C4: the track: a full one in that language, never a forced one; the file\'s default flag counts for nothing', () => {
   const tracks = [
     { id: 'de', lang: 'ger', default: true },
     { id: 'en-forced', lang: 'eng', forced: true },
     { id: 'en', lang: 'en' },
   ];
   assert.equal(defaultSubtitleTrack(tracks, { audioLang: 'fre', subtitlePref: 'eng' }), 'en');
-  assert.equal(defaultSubtitleTrack(tracks.slice(0, 2), { audioLang: 'fre', subtitlePref: 'eng' }), 'en-forced');
+  assert.equal(defaultSubtitleTrack(tracks.slice(0, 2), { audioLang: 'fre', subtitlePref: 'eng' }), null);
   // English audio: off, although German is flagged default in the file.
   assert.equal(defaultSubtitleTrack(tracks, { audioLang: 'eng', subtitlePref: 'eng' }), null);
   // No track in the chosen language: off, not some other language.
@@ -821,54 +820,17 @@ test('the track: the setting\'s script or region first, then one that names neit
   assert.equal(defaultSubtitleTrack(english.slice(0, 1), { audioLang: 'fre', subtitlePref: 'en-GB' }), 'us');
 });
 
-test('forced subtitles in the audio\'s language come on where no subtitles would: the audio is the viewer\'s own', () => {
-  const tracks = [
-    { id: 'en', lang: 'eng' },
-    { id: 'en-forced', lang: 'eng', forced: true },
-    { id: 'de', lang: 'ger' },
-    { id: 'de-forced', lang: 'deu', forced: true },
-  ];
-  const viewer = { subtitlePref: 'eng' };
-  // English audio, English subtitles in Settings: no subtitles by the rule - its forced ones.
-  assert.equal(defaultSubtitleTrack(tracks, { ...viewer, audioLang: 'eng' }), null);
-  assert.equal(autoSubtitleTrack(tracks, { ...viewer, audioLang: 'eng' }), 'en-forced');
-  // The German audio playing: another language, so the full English ones -
-  // asked again when the viewer switches the audio.
-  assert.equal(autoSubtitleTrack(tracks, { ...viewer, audioLang: 'ger' }), 'en');
-  assert.equal(autoSubtitleTrack(tracks, { ...viewer, audioLang: 'en' }), 'en-forced');
-  // Subtitles off in Settings: the forced track in the audio's language still, part of the film.
-  assert.equal(autoSubtitleTrack(tracks, { subtitlePref: 'off', audioLang: 'eng' }), 'en-forced');
-  assert.equal(autoSubtitleTrack(tracks, { subtitlePref: 'off', audioLang: 'ger' }), 'de-forced');
-});
-
-test('full subtitles where the rule picks them, before any forced track', () => {
-  const tracks = [
-    { id: 'fr-forced', lang: 'fre', forced: true },
-    { id: 'en', lang: 'eng' },
-    { id: 'en-forced', lang: 'eng', forced: true },
-  ];
-  // French audio, an English viewer: the full English subtitles, not the French forced ones.
-  assert.equal(autoSubtitleTrack(tracks, { audioLang: 'fre', subtitlePref: 'eng' }), 'en');
-  // The viewer switches to the English audio: the forced English ones instead.
-  assert.equal(autoSubtitleTrack(tracks, { audioLang: 'eng', subtitlePref: 'eng' }), 'en-forced');
-  // As before, a forced track in the Settings language where it is the only one in it.
-  assert.equal(autoSubtitleTrack([tracks[0], tracks[2]], { audioLang: 'fre', subtitlePref: 'eng' }), 'en-forced');
-});
-
-test('no forced track in the audio\'s language: none', () => {
+test('the forced track in the audio\'s language, a region or script aside; none where the audio\'s is not known', () => {
   const tracks = [{ id: 'en', lang: 'eng' }, { id: 'de-forced', lang: 'ger', forced: true }];
-  assert.equal(autoSubtitleTrack(tracks, { audioLang: 'eng', subtitlePref: 'eng' }), null);
-  assert.equal(autoSubtitleTrack([], { audioLang: 'eng', subtitlePref: 'eng' }), null);
-  // The audio's language not known: no forced track is in it.
+  assert.equal(forcedSubtitleTrack(tracks, 'deu'), 'de-forced');
+  assert.equal(forcedSubtitleTrack(tracks, 'eng'), null);
+  assert.equal(forcedSubtitleTrack([], 'eng'), null);
+  assert.equal(forcedSubtitleTrack([{ id: 'pt', lang: 'por', forced: true }], 'pt-BR'), 'pt');
+  // The menu's tag, where the track's code names no language.
+  assert.equal(forcedSubtitleTrack([{ id: 'twin', lang: 'und', tag: 'en', forced: true }], 'eng'), 'twin');
   for (const audioLang of ['und', 'zxx', '', undefined, null]) {
-    assert.equal(autoSubtitleTrack([{ id: 'und', lang: 'und', forced: true }, ...tracks], { audioLang, subtitlePref: 'eng' }), null, String(audioLang));
+    assert.equal(forcedSubtitleTrack([{ id: 'und', lang: 'und', forced: true }, ...tracks], audioLang), null, String(audioLang));
   }
-});
-
-test('the viewer\'s Off in the player: none, forced or full, whatever the audio', () => {
-  const tracks = [{ id: 'en', lang: 'eng' }, { id: 'en-forced', lang: 'eng', forced: true }];
-  assert.equal(autoSubtitleTrack(tracks, { audioLang: 'eng', subtitlePref: 'eng', off: true }), null);
-  assert.equal(autoSubtitleTrack(tracks, { audioLang: 'fre', subtitlePref: 'eng', off: true }), null);
 });
 
 test('a text forced track before a PGS one; a PGS one where there is no other', () => {

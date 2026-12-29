@@ -33,6 +33,8 @@ export interface SubtitleRef {
   label?: string;
   format?: string;
   default?: boolean;
+  /** The foreign-language parts only, as chino-api says. */
+  forced?: boolean;
 }
 
 /** A link to a trailer online. chino-api always sends `url`: a trailer this
