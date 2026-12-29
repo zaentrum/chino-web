@@ -971,6 +971,23 @@ test('loading counts as playing where the session ran out', async (t) => {
   p.close();
 });
 
+test('a parked player that is loading opens again where a request of it was refused', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const local = memory();
+  const { p, at } = player(srv, { local });
+  await p.start({ itemId: 'title-1' });
+  local.setItem(PLAYING_TAB_KEY, 'tab-2');
+  at.report = { state: 'paused' };
+  srv.answer = (a) => (a.path.endsWith('/beat') ? { status: 410, body: { error: 'session_ended', by: 'timeout' } } : undefined);
+  await pass(30_000);
+  assert.equal(p.isParked(), true);
+  at.report = { state: 'loading' };
+  assert.equal(await p.check(), 'renewed');
+  assert.deepEqual(p.state, { kind: 'open', pass: 'pass2' });
+  p.close();
+});
+
 test('the beat\'s word on a video: playing or paused, the second, the height it is named by', () => {
   const v = { paused: false, ended: false, currentTime: 61.7, videoWidth: 1920, videoHeight: 800 };
   assert.deepEqual(reportOf(v), { state: 'playing', positionSec: 61, height: 1080 });

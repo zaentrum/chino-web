@@ -193,7 +193,8 @@ test('45 seconds without a word and it is opened again; a comment is a word', as
   open(h).comment('ping');
   await settle();
   await h.pass(SILENCE_MS - 1);
-  assert.equal(h.server.tries, 1);
+  assert.ok(!h.heard.includes('lost'));
+  assert.equal(h.server.opened[0].over, false);
   await h.pass(1);
   assert.equal(h.heard.at(-1), 'lost');
   assert.equal(h.server.opened[0].over, true);

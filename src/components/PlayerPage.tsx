@@ -4809,7 +4809,7 @@ function Player({
           {/* Who asked from another device, while the controls show (figure
               14.20); said to a screen reader once, below. */}
           {askedFrom !== null && (
-            <div aria-hidden className="ml-auto flex min-w-0 max-w-[60%] shrink-0 items-center gap-2 text-sm text-chino-text">
+            <div aria-hidden className="ms-auto flex min-w-0 max-w-[60%] shrink-0 items-center gap-2 text-sm text-chino-text">
               <DeviceIcon kind={senderKind} className="w-4 h-4 shrink-0" />
               <span className="truncate">{fromDevice(askedFrom)}</span>
             </div>

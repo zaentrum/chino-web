@@ -330,6 +330,10 @@ test('14.C14: after ": replaced" a tab looked at anew connects again, at once to
   w.server.last().comment('replaced');
   w.server.last().close();
   await w.pass(100);
+  // In front all along is not looked at anew.
+  a.tabs.seen(true);
+  await w.pass(500);
+  assert.equal(w.server.tries, 1);
   // Behind others it stays out, playing or not.
   a.tabs.seen(false);
   a.player(true);
@@ -361,6 +365,11 @@ test('14.C14: while the server refuses the connection every tab knows it, and th
   await w.pass(50);
   assert.deepEqual([a.refused(), b.refused()], [false, false]);
   assert.deepEqual(w.names(b), ['Living Room TV']);
+  // Refused later, with both tabs there already: both hear of it.
+  w.server.refuse = () => ({ status: 404 });
+  w.server.last().close();
+  await w.pass(2_000);
+  assert.deepEqual([a.refused(), b.refused()], [true, true]);
 });
 
 test('replaced by a tab it hears, it follows it', async (t) => {

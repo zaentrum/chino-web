@@ -114,8 +114,21 @@ function playingVideo(view: ReturnType<typeof render>, o: { paused?: boolean; cu
   return { video, at };
 }
 
-async function open(o: { paused?: boolean; currentTime?: number; hold?: string } = {}) {
+/** `series`: the title is a series' first episode, with one after it. */
+async function open(o: { paused?: boolean; currentTime?: number; hold?: string; series?: boolean } = {}) {
   const s = servers();
+  if (o.series) {
+    const usual = s.sessions.answer!;
+    const episodes = [
+      { id: 'title-1', episode_number: 1 },
+      { id: 'title-2', episode_number: 2 },
+    ];
+    s.sessions.answer = (r) => {
+      if (r.url === '/api/v1/items/title-1') return { body: { id: 'title-1', type: 'episode', parent_id: 'series-1', title: 'One' } };
+      if (r.url === '/api/v1/series/series-1/episodes') return { body: { seasons: [{ season: 1, episodes }] } };
+      return usual(r);
+    };
+  }
   if (o.hold) {
     const usual = s.sessions.answer!;
     s.sessions.answer = (r) => (r.url.endsWith(o.hold!) ? { until: new Promise(() => {}) } : usual(r));
@@ -305,6 +318,16 @@ test('14.C14: who asked goes along to the page of that episode alone, for that a
   expect((await open()).view.queryAllByText("from Alex's phone")).toHaveLength(0);
 });
 
+test("14.C14: next opens the episode after, and holds who asked for that episode's page", async () => {
+  const s = await open({ series: true });
+  expect(await s.ask('next')).toEqual({ done: true, state: 'loading', positionSec: 0 });
+  expect(JSON.parse(window.sessionStorage.getItem('chino:askedFrom')!)).toMatchObject({
+    from: "Alex's phone",
+    item: 'title-2',
+    account: 'anna',
+  });
+});
+
 test('14.C14: a key, a tap or a click in the player takes the line away, the controls stay', async () => {
   const s = await open();
   const chrome = () => s.view.container.querySelector('[data-chrome-zone]')!.className;
@@ -317,6 +340,19 @@ test('14.C14: a key, a tap or a click in the player takes the line away, the con
     expect(s.view.queryAllByText("from Alex's phone")).toHaveLength(0);
     expect(chrome()).toContain('opacity-100');
   }
+});
+
+test('14.C14: an ask brings the controls up where they had gone, and who asked goes with them', async () => {
+  const s = await open();
+  const chrome = () => s.view.container.querySelector('[data-chrome-zone]')!.className;
+  await pass(10_000);
+  expect(chrome()).toContain('opacity-0');
+  await s.ask('seek', { positionSec: 120 });
+  expect(chrome()).toContain('opacity-100');
+  expect(s.view.getAllByText("from Alex's phone")).toHaveLength(2);
+  await pass(10_000);
+  expect(chrome()).toContain('opacity-0');
+  expect(s.view.queryAllByText("from Alex's phone")).toHaveLength(0);
 });
 
 test('14.C14: an ask of a sender without a name reads "from another device"', async () => {
@@ -341,6 +377,8 @@ test('14.C14: a title that has ended is paused in the beat, and play is not_now'
   s.at.paused = true;
   await act(async () => {
     s.video.dispatchEvent(new Event('pause'));
+    // A browser that says it waits as the stream ends loads nothing.
+    s.video.dispatchEvent(new Event('waiting'));
   });
   await pass(30_000);
   expect(s.beats().at(-1)!.state).toBe('paused');

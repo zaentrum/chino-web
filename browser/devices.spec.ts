@@ -18,10 +18,11 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => stand.stop());
 
-/** The two addresses: one the browser takes for secure, and plain http. */
+/** The two addresses: one the browser takes for secure, and plain http at a
+ *  home address, where the app signs in too (lib/plainHttp.ts). */
 const ADDRESSES = [
   { name: 'secure context', host: '127.0.0.1', secure: true },
-  { name: 'plain http', host: 'media.test', secure: false },
+  { name: 'plain http', host: 'media.local', secure: false },
 ] as const;
 
 for (const address of ADDRESSES) {
@@ -31,7 +32,7 @@ for (const address of ADDRESSES) {
     let origin = '';
 
     test.beforeAll(async () => {
-      browser = await chromium.launch({ args: ['--host-resolver-rules=MAP media.test 127.0.0.1', '--no-proxy-server'] });
+      browser = await chromium.launch({ args: ['--host-resolver-rules=MAP media.local 127.0.0.1', '--no-proxy-server'] });
       origin = `http://${address.host}:${stand.port}`;
     });
     test.afterAll(async () => browser?.close());
@@ -90,6 +91,8 @@ for (const address of ADDRESSES) {
         address.secure,
         true,
       ]);
+      // And the app signs in there.
+      await expect.poll(() => live().length).toBe(1);
     });
 
     test('three tabs with nothing playing: one connection, and each hears the catalog once', async () => {
