@@ -150,4 +150,72 @@ describe('a title page and its viewings', () => {
     expect(view.getByText('watched once')).toBeTruthy();
     expect(view.getByText('5 nov 2026')).toBeTruthy();
   });
+
+  /** The lines of what a page or a row says, in the order it says them. */
+  const said = (within: Element) =>
+    Array.from(within.querySelectorAll('p, li'))
+      .map((el) => el.textContent ?? '')
+      .filter((t) => /^(watched |all accounts:|\d{1,2} [a-z]{3} \d{4}$)/.test(t));
+  const row = (view: ReturnType<typeof open>['view'], name: string) => view.getByRole('group', { name }).parentElement!;
+
+  it('6.C29: says all accounts’ number under this account’s line and above its days', async () => {
+    viewings = { body: { count: 1, days: ['2026-11-05'], all_accounts: 5 } };
+    open(movie);
+    await pass(100);
+    expect(said(document.body)).toEqual(['watched once', 'all accounts: 5 times', '5 nov 2026']);
+  });
+
+  it('6.C29: says it alone where this account has no viewing, "1 time" for one', async () => {
+    viewings = { body: { count: 0, days: [], all_accounts: 1 } };
+    open(movie);
+    await pass(100);
+    expect(said(document.body)).toEqual(['all accounts: 1 time']);
+    expect(document.querySelector('ul li')).toBeNull();
+  });
+
+  it('6.C29: says nothing of all accounts without their number, as from an older server', async () => {
+    viewings = { body: { count: 1, days: ['2026-11-05'] } };
+    open(movie);
+    await pass(100);
+    expect(said(document.body)).toEqual(['watched once', '5 nov 2026']);
+    expect(text()).not.toMatch(/all accounts/);
+  });
+
+  it.each([
+    [1.5, 'all accounts: 1.5 times'],
+    [1, 'all accounts: 1.0 times'],
+    [0, 'all accounts: 0.0 times'],
+  ])('6.C29: says a show’s number %s to one decimal', async (all_accounts, words) => {
+    viewings = { body: { count: 0, days: [], episodes: {}, all_accounts, episodes_all_accounts: {} } };
+    open(show);
+    await pass(100);
+    expect(said(document.body)).toEqual([words]);
+  });
+
+  it('6.C29: says each episode’s number in its row, also one this account never watched', async () => {
+    episodes = [episode('e1', 1), episode('e2', 2), episode('e3', 3)];
+    viewings = {
+      body: {
+        count: 1,
+        days: ['2026-10-02'],
+        episodes: { e1: { count: 2, days: ['2026-11-05', '2026-10-01'] } },
+        all_accounts: 1,
+        episodes_all_accounts: { e1: 2, e3: 1 },
+      },
+    };
+    const { view } = open(show);
+    await pass(100);
+    expect(said(document.body).slice(0, 3)).toEqual(['watched through once', 'all accounts: 1.0 times', '2 oct 2026']);
+    expect(said(row(view, 'S01E01 Part 1'))).toEqual(['watched 2 times', 'all accounts: 2 times', '5 nov 2026', '1 oct 2026']);
+    expect(said(row(view, 'S01E02 Part 2'))).toEqual([]);
+    expect(said(row(view, 'S01E03 Part 3'))).toEqual(['all accounts: 1 time']);
+  });
+
+  it('6.C29: says a file’s number where only an episode it covers has one', async () => {
+    episodes = [{ ...episode('e1', 1), covers: ['e2'], episodeEnd: 2 }, { ...episode('e2', 2), coveredBy: 'e1' }];
+    viewings = { body: { count: 0, days: [], episodes_all_accounts: { e2: 3 } } };
+    open(show);
+    await pass(100);
+    expect(said(document.body)).toEqual(['all accounts: 3 times']);
+  });
 });

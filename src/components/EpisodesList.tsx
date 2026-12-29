@@ -8,7 +8,7 @@ import { ACTION_GAP } from '../lib/titleActions';
 import { FadeImage } from './FadeImage';
 import { AddToListControl, WatchedToggle } from './TitleActions';
 import { WatchedDays } from './WatchedDays';
-import { watchedTimes, type Watched } from '../lib/viewings';
+import { allAccountsTimes, watchedTimes, type Watched } from '../lib/viewings';
 
 // Saved playback position for one episode, cross-referenced by the
 // caller from the continue-watching feed (the episodes payload itself
@@ -30,6 +30,8 @@ interface EpisodesListProps {
   progressById?: Record<string, EpisodeProgress>;
   // episodeId -> how many times it was watched, and when (6.C27).
   viewingsById?: Record<string, Watched>;
+  // episodeId -> how many times all accounts watched it (6.C29).
+  allAccountsById?: Record<string, number>;
 }
 
 /**
@@ -44,7 +46,7 @@ interface EpisodesListProps {
  * one. The episodes are listed inside it by number and title, and none of
  * them plays on its own: the file says nowhere where one ends.
  */
-export function EpisodesList({ seasons, focusEpisodeId, progressById, viewingsById }: EpisodesListProps) {
+export function EpisodesList({ seasons, focusEpisodeId, progressById, viewingsById, allAccountsById }: EpisodesListProps) {
   // Episodes that have no SxxEyy coordinates land in season 0; hide that
   // accordion unless it's the only one, since the rest are usually
   // already covered by named seasons.
@@ -90,6 +92,7 @@ export function EpisodesList({ seasons, focusEpisodeId, progressById, viewingsBy
             focusEpisodeId={focusEpisodeId}
             progressById={progressById}
             viewingsById={viewingsById}
+            allAccountsById={allAccountsById}
           />
         ))}
       </div>
@@ -104,6 +107,7 @@ function SeasonAccordion({
   focusEpisodeId,
   progressById,
   viewingsById,
+  allAccountsById,
 }: {
   season: Season;
   open: boolean;
@@ -111,6 +115,7 @@ function SeasonAccordion({
   focusEpisodeId?: string;
   progressById?: Record<string, EpisodeProgress>;
   viewingsById?: Record<string, Watched>;
+  allAccountsById?: Record<string, number>;
 }) {
   // No overflow-hidden here: corners are square (theme maps rounded-* to
   // 0) so it clipped nothing visible, but it DID clip a row's
@@ -135,6 +140,9 @@ function SeasonAccordion({
           {fileEntries(season.episodes).map((entry) => {
             const ids = entryIds(entry);
             const resumeId = ids.find((id) => progressById?.[id]);
+            // All accounts' number of the file (6.C29): of the first episode
+            // it holds that has one.
+            const totalId = ids.find((id) => allAccountsById?.[id] !== undefined);
             return (
               <EpisodeRow
                 key={entry.episode.id}
@@ -145,6 +153,7 @@ function SeasonAccordion({
                 // The file's, as its mark is: of the first episode it holds
                 // that has viewings.
                 viewings={viewingsById?.[ids.find((id) => (viewingsById[id]?.count ?? 0) > 0) ?? entry.episode.id]}
+                allAccounts={totalId ? allAccountsById?.[totalId] : undefined}
               />
             );
           })}
@@ -160,6 +169,7 @@ function EpisodeRow({
   focused,
   progress,
   viewings,
+  allAccounts,
 }: {
   // The file's entry: its holder is the episode played, marked and listed;
   // the other episodes it holds add their numbers and titles to the row.
@@ -168,6 +178,7 @@ function EpisodeRow({
   focused?: boolean;
   progress?: EpisodeProgress;
   viewings?: Watched;
+  allAccounts?: number;
 }) {
   // Deep-link focus: scroll the row into the viewport centre once mounted. The
   // row only exists after its season auto-expands, so defer one frame (rAF) to
@@ -344,8 +355,13 @@ function EpisodeRow({
             </ol>
           </>
         ) : null}
-        {/* Under the length (6.C27). */}
-        <WatchedDays watched={viewings} words={watchedTimes} className="text-xs mt-0.5" />
+        {/* Under the length (6.C27), with all accounts' number (6.C29). */}
+        <WatchedDays
+          watched={viewings}
+          words={watchedTimes}
+          allAccounts={allAccounts === undefined ? undefined : allAccountsTimes(allAccounts)}
+          className="text-xs mt-0.5"
+        />
         {progress ? (
           <div className="text-chino-accent text-xs font-medium mt-0.5">
             {remainingMin != null ? `Resume · ${remainingMin}m left` : 'Resume'}
