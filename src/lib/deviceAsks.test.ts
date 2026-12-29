@@ -52,8 +52,11 @@ function player(o: Partial<{ covered: boolean; stuck: 'not_now' | 'title_not_fou
     neighbour: (to, sender) => (o.next === false ? null : () => pressed.push(`open ${to}${sender ? ` for ${sender}` : ''}`)),
     audio: (t) => (t === 'a1' ? (pressed.push('audio a1'), true) : false),
     subtitles: (t) => (t === null || t === 'emb:4' ? (pressed.push(`subtitles ${t}`), true) : false),
-    volume: (l) => (o.refuses ? 'refused' : (pressed.push(`volume ${l}`), 'done')),
-    mute: (m) => (o.refuses ? 'refused' : (pressed.push(`mute ${m}`), 'done')),
+    sound: (l, m) => {
+      if (o.refuses) return 'refused';
+      pressed.push(`sound${l === undefined ? '' : ` ${l}`}${m === undefined ? '' : ` mute ${m}`}`);
+      return 'done';
+    },
     leave: () => pressed.push('leave'),
   };
   return { controls, pressed };
@@ -81,8 +84,10 @@ test('each ask presses its control and answers with the state after it', async (
     [ask('audio', { track: 'a1' }), ['audio a1'], 'playing', 100],
     [ask('subtitles', { track: 'emb:4' }), ['subtitles emb:4'], 'playing', 100],
     [ask('subtitles', { track: null }), ['subtitles null'], 'playing', 100],
-    [ask('volume', { level: 140 }), ['volume 100'], 'playing', 100],
-    [ask('volume', { muted: true }), ['mute true'], 'playing', 100],
+    [ask('volume', { level: 140 }), ['sound 100'], 'playing', 100],
+    [ask('volume', { muted: true }), ['sound mute true'], 'playing', 100],
+    // Both at once are one change.
+    [ask('volume', { level: -3, muted: false }), ['sound 0 mute false'], 'playing', 100],
   ];
   for (const [a, pressed, state, positionSec, o] of cases) {
     const got = await answered(a, player(o));

@@ -318,6 +318,57 @@ test('14.C14: who asked goes along to the page of that episode alone, for that a
   expect((await open()).view.queryAllByText("from Alex's phone")).toHaveLength(0);
 });
 
+test('14.C14: after an ask that leaves the page every further one is not_now, until the page is shown again', async () => {
+  vi.spyOn(window.history, 'back').mockImplementation(() => {});
+  vi.spyOn(window.history, 'length', 'get').mockReturnValue(3);
+  for (const leaves of ['next', 'stop']) {
+    cleanup();
+    const s = await open({ series: true });
+    expect(await s.ask(leaves)).toMatchObject({ done: true });
+    for (const then of ['pause', 'play', 'stop', 'next']) {
+      expect(await s.ask(then), `${leaves}, then ${then}`).toEqual({ done: false, reason: 'not_now' });
+    }
+    expect(s.video.pause).not.toHaveBeenCalled();
+    // A page the browser kept and shows again takes them anew.
+    await act(async () => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await settle();
+    s.devices.last().hello({ ...HELLO, arrived: Date.now() });
+    await settle();
+    expect(await s.ask('pause')).toMatchObject({ done: true, state: 'paused' });
+  }
+});
+
+test('14.C14: a volume that needs a click leaves the player as it was, the level too', async () => {
+  const s = await open();
+  // The browser refused the sound at the start: the player plays muted.
+  let muted = false;
+  Object.defineProperty(s.video, 'muted', {
+    configurable: true,
+    get: () => muted,
+    set: (m: boolean) => {
+      muted = m;
+      // As Chromium: sound without a click stops the video.
+      if (!m) s.at.paused = true;
+    },
+  });
+  s.video.play = vi.fn(async () => {
+    if (!muted) throw Object.assign(new Error('no'), { name: 'NotAllowedError' });
+    s.at.paused = false;
+    s.video.dispatchEvent(new Event('play'));
+  });
+  await act(async () => {
+    s.video.dispatchEvent(new Event('loadedmetadata'));
+  });
+  await settle();
+  expect([s.video.muted, s.at.paused]).toEqual([true, false]);
+  for (const asked of [{ level: 10 }, { level: 10, muted: false }, { level: 0, muted: false }, { muted: false }]) {
+    expect(await s.ask('volume', asked)).toEqual({ done: false, reason: 'needs_click' });
+    expect([s.video.volume, s.video.muted, s.at.paused], JSON.stringify(asked)).toEqual([1, true, false]);
+  }
+});
+
 test("14.C14: next opens the episode after, and holds who asked for that episode's page", async () => {
   const s = await open({ series: true });
   expect(await s.ask('next')).toEqual({ done: true, state: 'loading', positionSec: 0 });

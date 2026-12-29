@@ -43,10 +43,10 @@ export interface AskedControls {
   /** false where the player has no track of that name. */
   audio(track: string): boolean;
   subtitles(track: string | null): boolean;
-  /** 'refused' where the browser gives the sound only to a click on the
-   *  page. */
-  volume(level: number): 'done' | 'refused';
-  mute(muted: boolean): 'done' | 'refused';
+  /** The level (0 to 100) and whether it is mute, as one change; 'refused'
+   *  where the browser gives the sound only to a click on the page, and then
+   *  nothing of it is changed. */
+  sound(level: number | undefined, muted: boolean | undefined): 'done' | 'refused';
   /** Leaves the player. */
   leave(): void;
 }
@@ -107,11 +107,8 @@ export async function obeyAsk(ask: Ask, player: AskedControls): Promise<Obeyed> 
       return player.subtitles(ask.track) ? done() : track('subtitles');
     case 'volume': {
       if (ask.level === undefined && ask.muted === undefined) return cannot();
-      if (ask.level !== undefined && player.volume(Math.max(0, Math.min(100, ask.level))) === 'refused') {
-        return refused('needs_click');
-      }
-      if (ask.muted !== undefined && player.mute(ask.muted) === 'refused') return refused('needs_click');
-      return done();
+      const level = ask.level === undefined ? undefined : Math.max(0, Math.min(100, ask.level));
+      return player.sound(level, ask.muted) === 'refused' ? refused('needs_click') : done();
     }
     case 'stop':
       return { answer: { done: true, positionSec: Math.floor(player.position()) }, after: () => player.leave() };

@@ -4254,14 +4254,20 @@ function Player({
     }
     return 'started';
   };
-  // A browser stops a video it played muted where the sound comes on without
-  // a click on the page: it plays on muted then.
-  const askedSound = (change: (v: HTMLVideoElement) => void): 'done' | 'refused' => {
+  // The level and mute asked, as the controls set them: a level above nothing
+  // brings the sound back where nothing is said of mute. A browser stops a
+  // video it played muted where the sound comes on without a click on the
+  // page: it plays on then, muted and at the level it had.
+  const askedSound = (level: number | undefined, mute: boolean | undefined): 'done' | 'refused' => {
     const v = videoRef.current;
     if (!v) return 'done';
     const playingMuted = !v.paused && v.muted && playerMutedRef.current;
-    change(v);
+    const before = v.volume;
+    if (level !== undefined) v.volume = level / 100;
+    const muted = mute ?? (level !== undefined && level > 0 ? false : v.muted);
+    if (muted !== v.muted) v.muted = muted;
     if (playingMuted && !v.muted && v.paused) {
+      v.volume = before;
       v.muted = true;
       v.play().catch(() => undefined);
       return 'refused';
@@ -4307,15 +4313,7 @@ function Player({
       chooseSub(sub);
       return true;
     },
-    volume: (level) =>
-      askedSound((v) => {
-        v.volume = level / 100;
-        if (level > 0 && v.muted) v.muted = false;
-      }),
-    mute: (m) =>
-      askedSound((v) => {
-        v.muted = m;
-      }),
+    sound: askedSound,
     leave: goBack,
   });
   useAskedPlayer({

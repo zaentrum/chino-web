@@ -128,6 +128,28 @@ for (const address of ADDRESSES) {
       await expect(front.getByText("from Alex's phone")).toHaveCount(0);
     });
 
+    test('two players, the later one paused by hand: asks go to it, the session the other devices show', async () => {
+      // The first holds the connection and plays on.
+      const first = await tab('/settings');
+      await expect.poll(() => live().length).toBe(1);
+      await first.goto(`${origin}/player/title-1`);
+      await first.locator('video').evaluate((v: HTMLVideoElement) => v.play());
+      await expect.poll(() => stand.beats.at(-1)?.state).toBe('playing');
+      await expect.poll(() => live().length).toBe(1);
+      const second = await player();
+      await second.locator('video').evaluate((v: HTMLVideoElement) => v.pause());
+      await expect.poll(() => stand.beats.at(-1)?.state).toBe('paused');
+      await first.bringToFront();
+      await first.waitForTimeout(500);
+      const pause = ask('pause');
+      await expect.poll(() => answered(pause)).toEqual([{ done: true, state: 'paused', positionSec: 0 }]);
+      expect(await paused(first)).toBe(false);
+      const play = ask('play');
+      await expect.poll(() => answered(play)).toEqual([{ done: true, state: 'playing', positionSec: 0 }]);
+      expect(await paused(second)).toBe(false);
+      await expect(second.getByText("from Alex's phone").first()).toBeAttached();
+    });
+
     test('the tab with the connection closes while another plays: that one connects, and asks reach it again', async () => {
       const holder = await tab('/settings');
       await expect.poll(() => live().length).toBe(1);

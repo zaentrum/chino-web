@@ -230,13 +230,43 @@ test('a renewed sign-in opens the next connection with it, and nothing counts as
   open(h).hello();
   await settle();
   h.at.bearer = 'second';
-  h.connection.renew();
+  h.connection.renew(true);
   await settle();
   assert.equal(h.server.opened.length, 2);
   assert.equal(h.server.opened[0].over, true);
   assert.equal(open(h).authorization, 'Bearer second');
   assert.ok(!h.heard.includes('lost'));
   assert.ok(!h.heard.includes('replaced'));
+});
+
+test('14.C14: any other connection opened anew counts as lost, and a renewed sign-in on a quiet stream does', async (t) => {
+  const h = harness(t);
+  const lost = () => h.heard.filter((said) => said === 'lost').length;
+  await h.start();
+  open(h).hello();
+  await settle();
+  // The network is back, or this device says something else of itself.
+  h.connection.renew();
+  await settle();
+  assert.equal(lost(), 1);
+  open(h).hello();
+  await settle();
+  // Heard from 25 seconds ago, as the server speaks every 20: alive.
+  await h.pass(25_000);
+  h.connection.renew(true);
+  await settle();
+  assert.equal(lost(), 1);
+  open(h).hello();
+  await settle();
+  // Longer ago: it may be dead without anybody knowing yet.
+  await h.pass(25_001);
+  h.connection.renew(true);
+  await settle();
+  assert.equal(lost(), 2);
+  // And one that was never greeted has told nothing.
+  h.connection.renew(true);
+  await settle();
+  assert.equal(lost(), 3);
 });
 
 test('14.C14: a refused connection waits what Retry-After says, at most five minutes, and a minute where it says nothing', async (t) => {
@@ -340,6 +370,8 @@ test('where the clock was set meanwhile, an ask is left and the connection opene
     assert.deepEqual(h.asks, [], `set by ${by}`);
     assert.equal(h.server.opened.length, 2, `set by ${by}`);
     assert.equal(h.server.opened[0].over, true);
+    // What was said meanwhile may not have been heard.
+    assert.ok(h.heard.includes('lost'), `set by ${by}`);
     h.connection.stop();
     t.mock.timers.reset();
   }

@@ -28,8 +28,10 @@ const settle = async () => {
 /** A channel between tabs: every other one hears, a moment later. */
 function bus() {
   const hearing = new Map<object, (m: unknown) => void>();
+  /** What reaches a tab late: the kind of message, and by how long. */
+  const late = new Map<object, { kind: string; ms: number }>();
   return {
-    channel(): Channel & { cut(): void } {
+    channel(): Channel & { cut(): void; slow(kind: string, ms: number): void } {
       const self = {};
       let cut = false;
       return {
@@ -37,9 +39,14 @@ function bus() {
           if (cut) return;
           const sent = JSON.stringify(m);
           for (const [other, hear] of hearing) {
-            if (other !== self) queueMicrotask(() => hearing.get(other) === hear && hear(JSON.parse(sent)));
+            if (other === self) continue;
+            const deliver = () => hearing.get(other) === hear && hear(JSON.parse(sent));
+            const slow = late.get(other);
+            if (slow && slow.kind === (m as { t: string }).t) setTimeout(deliver, slow.ms);
+            else queueMicrotask(deliver);
           }
         },
+        slow: (kind: string, ms: number) => void late.set(self, { kind, ms }),
         listen: (hear) => {
           hearing.set(self, hear);
           return () => hearing.delete(self);
@@ -60,8 +67,9 @@ interface Tab {
   state: () => DeviceState;
   catalogs: () => number;
   refused: () => boolean;
-  /** A player on the page, playing or not. */
-  player: (playing: boolean, since?: number) => void;
+  /** A player on the page, playing or not; not `real`, one that says why it
+   *  has none. */
+  player: (playing: boolean, since?: number, real?: boolean) => void;
   obeyed: () => string[];
   answered: () => [string, Answer][];
   crash: () => void;
@@ -83,6 +91,8 @@ function world(t: TestContext) {
     }
   };
   let count = 0;
+  /** The tab that opened a play session last, as localStorage keeps it. */
+  let mark: string | null = null;
   const tab = async (o: { account?: string; visible?: boolean; channel?: boolean } = {}): Promise<Tab> => {
     const n = ++count;
     const channel = channels.channel();
@@ -108,6 +118,7 @@ function world(t: TestContext) {
           on,
         })),
       player: () => player,
+      marked: () => mark,
       answer: (id, a) => answered.push([id, a]),
       clocks,
       random: () => 0.5,
@@ -121,9 +132,9 @@ function world(t: TestContext) {
       state: () => state,
       catalogs: () => catalogs,
       refused: () => refused,
-      player: (playing, since = Date.now()) => {
+      player: (playing, since = Date.now(), real = true) => {
         player = {
-          real: true,
+          real,
           playing: () => playing,
           since: () => since,
           obey: async (ask: Ask) => {
@@ -155,7 +166,9 @@ function world(t: TestContext) {
     await pass(OFFER_MS + 50);
   };
   const names = (x: Tab) => x.state().devices.map((d) => d.name);
-  return { server, tab, pass, hello, ask, names };
+  /** The tab that opened a play session last: the n-th one made. */
+  const opened = (n: number | null) => (mark = n === null ? null : `tab-${n}`);
+  return { server, tab, pass, hello, ask, names, opened, channels };
 }
 
 test('two tabs with nothing playing keep one connection, and both know the list and hear the catalog', async (t) => {
@@ -482,4 +495,87 @@ test('asks are done one after the other, and a late one is not done', async (t) 
   free();
   await w.pass(100);
   assert.ok(!order.includes('4'));
+});
+
+test('14.C14: an ask goes to the tab that opened a session last, also while another plays', async (t) => {
+  const w = world(t);
+  // The first plays and holds the connection; the second, opened later, was
+  // paused by hand: its title is the one the other devices show.
+  const first = await w.tab();
+  await w.hello();
+  first.player(true);
+  const second = await w.tab();
+  second.player(false);
+  w.opened(2);
+  await w.ask('1', 'pause');
+  await w.ask('2', 'play');
+  assert.deepEqual(second.obeyed(), ['pause', 'play']);
+  assert.deepEqual(first.obeyed(), []);
+  // The holder itself opened last: it does it at once.
+  w.opened(1);
+  w.server.last().event('ask', { id: '3', do: 'pause', from: "Alex's phone", until: Date.now() + 3_000 });
+  await w.pass(50);
+  assert.deepEqual(first.obeyed(), ['pause']);
+});
+
+test('14.C14: the tab that opened last is waited for up to a second before anybody else gets the ask', async (t) => {
+  const w = world(t);
+  const first = await w.tab();
+  await w.hello();
+  first.player(true);
+  const second = await w.tab();
+  second.player(false);
+  w.opened(2);
+  // Its offer comes 600 ms late.
+  second.channel.slow('offer?', 600);
+  await w.ask('1', 'pause');
+  await w.pass(300);
+  assert.deepEqual([first.obeyed(), second.obeyed()], [[], []]);
+  await w.pass(200);
+  assert.deepEqual([first.obeyed(), second.obeyed()], [[], ['pause']]);
+  // A tab that is gone: after a second the one that plays does it.
+  w.opened(9);
+  await w.ask('2', 'play');
+  await w.pass(700);
+  assert.deepEqual(first.obeyed(), []);
+  await w.pass(200);
+  assert.deepEqual(first.obeyed(), ['play']);
+  assert.deepEqual(second.obeyed(), ['pause']);
+});
+
+test('14.C14: the tab that opened last with no title in its player does not come before one that has it', async (t) => {
+  const w = world(t);
+  const first = await w.tab();
+  await w.hello();
+  first.player(true);
+  const second = await w.tab();
+  // Its opening was refused: its page says why it has no player.
+  second.player(false, undefined, false);
+  w.opened(2);
+  await w.ask('1', 'pause');
+  assert.deepEqual([first.obeyed(), second.obeyed()], [['pause'], []]);
+  // And the holder that has none leaves it to the tab that has.
+  first.player(false, undefined, false);
+  w.opened(1);
+  second.player(true);
+  await w.ask('2', 'play');
+  assert.deepEqual([first.obeyed(), second.obeyed()], [['pause'], ['play']]);
+});
+
+test('14.C14: a connection opened anew has every tab read the catalog again, a renewed sign-in on an open one does not', async (t) => {
+  const w = world(t);
+  const a = await w.tab();
+  await w.hello();
+  const b = await w.tab();
+  a.tabs.renew(true);
+  await w.pass(50);
+  await w.hello();
+  await w.pass(50);
+  assert.deepEqual([a.catalogs(), b.catalogs()], [0, 0]);
+  // "online": what happened while the network was away was not heard.
+  a.tabs.renew();
+  await w.pass(50);
+  await w.hello();
+  await w.pass(50);
+  assert.deepEqual([a.catalogs(), b.catalogs()], [1, 1]);
 });

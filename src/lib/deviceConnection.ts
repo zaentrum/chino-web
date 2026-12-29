@@ -25,6 +25,8 @@ import {
 /** The server says something every 20 seconds: after this long without a
  *  word the connection is gone. */
 export const SILENCE_MS = 45_000;
+/** A stream heard from this lately has missed nothing. */
+export const QUIET_MS = 25_000;
 /** The pauses before one that was cut, or got no answer, is opened again, the
  *  last one from then on. */
 export const RETRY_MS = [1_000, 2_000, 4_000, 8_000];
@@ -81,6 +83,8 @@ export class DeviceConnection {
   private renewed = false;
   /** When this connection was greeted, on the clock that isn't set. */
   private greetedAt: number | null = null;
+  /** When this connection last said anything. */
+  private heard: Clocks | null = null;
   /** Waiting out a refusal that a new bearer doesn't lift. */
   private waiting = false;
 
@@ -100,13 +104,24 @@ export class DeviceConnection {
     this.drop();
   }
 
-  /** Opened anew at once: with a renewed sign-in, or saying something else of
-   *  this device. Nothing was missed by it. */
-  renew(): void {
+  /** Opened anew at once: the network is back, the clock was set, or this
+   *  device says something else of itself. What was said meanwhile may not
+   *  have been heard, so it counts as lost. Only for a renewed sign-in that
+   *  finds the stream open and alive nothing was missed: the app would read
+   *  its catalog again every few minutes. */
+  renew(signedInAnew = false): void {
     if (!this.running || this.waiting) return;
+    if (!(signedInAnew && this.alive())) this.d.on.lost();
     this.drop();
     this.attempt = 0;
     void this.open();
+  }
+
+  /** Greeted, and heard from as lately as the server speaks. */
+  private alive(): boolean {
+    if (this.greetedAt === null || this.heard === null) return false;
+    const now = this.d.clocks();
+    return now.steady - this.heard.steady <= QUIET_MS && now.wall - this.heard.wall <= QUIET_MS;
   }
 
   private drop(): void {
@@ -149,6 +164,7 @@ export class DeviceConnection {
   private async open(renewed?: string): Promise<void> {
     const turn = ++this.turn;
     this.greetedAt = null;
+    this.heard = null;
     this.waiting = false;
     const bearer = renewed ?? this.d.bearer();
     if (!bearer) {
@@ -257,6 +273,7 @@ export class DeviceConnection {
     for (;;) {
       const { done, value } = await reader.read();
       if (done || turn !== this.turn) break;
+      this.heard = this.d.clocks();
       this.listen(turn);
       say(decoder.decode(value, { stream: true }));
     }

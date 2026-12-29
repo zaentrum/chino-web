@@ -3,9 +3,7 @@ import { useAuth } from 'react-oidc-context';
 import { tabMayWrite } from '../auth/tabAccount';
 import { deviceKind, deviceName, installationId } from '../lib/device';
 import { PlaySession, type PlayKind, type PlaySessionState, type PlayTitle } from '../lib/playSession';
-
-/** This tab, among this browser's: a new one for every page load. */
-const TAB = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+import { TAB } from '../lib/tabId';
 
 /** What this app calls itself to the server. */
 const CLIENT = 'chino-web';

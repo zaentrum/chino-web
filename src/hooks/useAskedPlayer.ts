@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { obeyAsk, type AskedControls } from '../lib/deviceAsks';
 import { playingChanged, takeAsks } from '../lib/devicePlayers';
+import type { ScreenPlayer } from '../lib/deviceTabs';
 import { senderName } from '../lib/deviceWords';
 import { toApp } from '../lib/basepath';
 import { ASKED_FROM_KEY } from '../lib/accountData';
@@ -59,6 +60,31 @@ export function dropAskedFrom(itemId: string): void {
   }
 }
 
+/** A page as the asks reach it: once one of them leaves it (next, previous,
+ *  stop), every further one is `not_now` until it is gone - a pause right
+ *  behind a next must not be answered as done while the next one plays. A page
+ *  the browser kept and shows again takes them anew. */
+function takeUntilLeft(player: ScreenPlayer): () => void {
+  let leaving = false;
+  const back = (e: PageTransitionEvent) => {
+    if (e.persisted) leaving = false;
+  };
+  window.addEventListener('pageshow', back);
+  const leave = takeAsks({
+    ...player,
+    obey: async (ask, holds) => {
+      if (leaving) return { answer: { done: false, reason: 'not_now' } };
+      const obeyed = await player.obey(ask, holds);
+      if (obeyed?.after) leaving = true;
+      return obeyed;
+    },
+  });
+  return () => {
+    window.removeEventListener('pageshow', back);
+    leave();
+  };
+}
+
 /** The player takes the asks: `controls` are its own, `asked` shows its
  *  controls with who asked ("" for a sender without a name). */
 export function useAskedPlayer({
@@ -76,7 +102,7 @@ export function useAskedPlayer({
 
   useEffect(
     () =>
-      takeAsks({
+      takeUntilLeft({
         real: true,
         playing: () => latest.current.playing,
         since: () => since.current,
@@ -102,7 +128,7 @@ export function useNoPlayerAsks(reason: string | null): void {
   useEffect(() => {
     if (reason === null) return;
     const since = Date.now();
-    return takeAsks({
+    return takeUntilLeft({
       real: false,
       playing: () => false,
       since: () => since,

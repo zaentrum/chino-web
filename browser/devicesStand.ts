@@ -1,7 +1,8 @@
 // What the browser tests of a person's own devices stand in for: the built app
 // served with an invented sign-in and chino-api, its devices routes (the
 // connection, which gives the place to the one that came last, and the
-// answers to asks), and a video element that plays without a stream.
+// answers to asks), its play sessions (one a device: opening one ends the one
+// before), and a video element that plays without a stream.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
@@ -69,8 +70,11 @@ export function devicesStand() {
   let dist = '';
   let server: Server;
   let opened = 0;
+  /** The play sessions, by id: whose device, and whether one ended it. */
+  const sessions = new Map<string, { device: string; over: boolean }>();
 
   function reset() {
+    sessions.clear();
     stand.connections.length = 0;
     stand.answers.length = 0;
     stand.beats.length = 0;
@@ -135,9 +139,18 @@ export function devicesStand() {
             stand.answers.push({ id: asked[1], sub: subOf(bearer), body: JSON.parse(body) });
             return json(204);
           }
-          if (path === '/api/v1/play/sessions') return json(201, { id: `s${++opened}`, stream: 'pass', beatSeconds: 30 });
+          if (path === '/api/v1/play/sessions') {
+            // One a device: the one the same person had on it ends.
+            const device = `${subOf(bearer)}/${(JSON.parse(body) as { device: { id: string } }).device.id}`;
+            for (const before of sessions.values()) if (before.device === device) before.over = true;
+            const id = `s${++opened}`;
+            sessions.set(id, { device, over: false });
+            return json(201, { id, stream: 'pass', beatSeconds: 30 });
+          }
           if (path.startsWith('/api/v1/play/sessions/')) {
-            if (path.endsWith('/beat')) stand.beats.push(JSON.parse(body) as Record<string, unknown>);
+            if (!path.endsWith('/beat')) return json(204);
+            if (sessions.get(path.split('/')[5])?.over) return json(410, { error: 'session_ended', by: 'self' });
+            stand.beats.push(JSON.parse(body) as Record<string, unknown>);
             return json(204);
           }
           const out = stand.answer?.(path) ?? usual(path, origin);

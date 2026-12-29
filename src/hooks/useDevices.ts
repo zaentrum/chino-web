@@ -8,16 +8,15 @@ import { answerUrl, canAsk } from '../lib/devices';
 import { DeviceConnection } from '../lib/deviceConnection';
 import { DeviceTabs, NO_DEVICES, type Answer, type Channel, type DeviceState } from '../lib/deviceTabs';
 import { onScreenChange, screenPlayer } from '../lib/devicePlayers';
+import { PLAYING_TAB_KEY } from '../lib/playSession';
 import { devicesOffered } from '../lib/runtimeConfig';
 import { subjectOf } from '../lib/streamTokenCache';
+import { TAB } from '../lib/tabId';
 
 // What this tab does for the person's other devices (lib/deviceTabs.ts),
 // where the server says features.devices: one tab of the browser keeps the
 // connection while it is in front or plays, every tab hears what it hears,
 // and a player takes what is asked of it.
-
-/** This tab, among this browser's: a new one for every page load. */
-const TAB = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /** What this app calls itself to the server. */
 const CLIENT = 'chino-web';
@@ -30,6 +29,15 @@ const SHOWN_CHANGED = 'chino:devices-shown';
 function local(): Storage | null {
   try {
     return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** The tab of this browser that opened a play session last. */
+function playingTab(): string | null {
+  try {
+    return local()?.getItem(PLAYING_TAB_KEY) ?? null;
   } catch {
     return null;
   }
@@ -214,6 +222,7 @@ export function useDevices(): void {
           on,
         }),
       player: screenPlayer,
+      marked: playingTab,
       answer: (askId, answer: Answer) => {
         const token = may();
         if (!token) return;
@@ -276,6 +285,6 @@ export function useDevices(): void {
   useEffect(() => {
     if (!bearer || bearer === given.current) return;
     given.current = bearer;
-    tabsRef.current?.renew();
+    tabsRef.current?.renew(true);
   }, [bearer]);
 }

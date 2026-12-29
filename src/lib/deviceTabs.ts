@@ -2,7 +2,9 @@
 // own devices): the server gives the place to the connection that came last,
 // and says `: replaced` to the one before. So one tab keeps the connection,
 // the holder, and tells the others on a channel between them what it hears;
-// an ask is done by the tab that plays, which answers it itself.
+// an ask is done by one tab's player, which answers it itself: the tab that
+// opened a play session last, whose title the other devices show, else one
+// that plays.
 //
 // - A tab that wants to know (in front, or playing) asks who holds it; where
 //   nobody answers, it connects.
@@ -34,6 +36,9 @@ export const PING_MS = 2_000;
 const UNANSWERED = 2;
 /** How long the holder waits for the tabs that could do an ask. */
 export const OFFER_MS = 150;
+/** How long it waits for the tab that opened a session last, a tab that may be
+ *  slow, before anybody else gets the ask. */
+export const MARKED_MS = 1_000;
 /** Without a connection this long, the list is no longer true. */
 export const LOST_MS = 10_000;
 /** A tab behind others with nothing playing lets go after this long. */
@@ -77,7 +82,8 @@ export interface Channel {
 export interface Connection {
   start(): void;
   stop(): void;
-  renew(): void;
+  /** `signedInAnew`: only the sign-in was renewed. */
+  renew(signedInAnew?: boolean): void;
 }
 
 export interface TabsDeps {
@@ -89,6 +95,8 @@ export interface TabsDeps {
   tab: string;
   connection(on: ConnectionEvents): Connection;
   player(): ScreenPlayer | null;
+  /** The tab that opened a play session last, null where none is known. */
+  marked(): string | null;
   answer(askId: string, answer: Answer): void;
   clocks(): Clocks;
   random(): number;
@@ -103,14 +111,16 @@ type Message =
   | { t: 'bye'; missed: boolean }
   | { t: 'state'; state: DeviceState }
   | { t: 'offer?'; id: string }
-  | { t: 'offer'; id: string; tab: string; playing: boolean; real: boolean; since: number }
+  | ({ t: 'offer'; id: string } & Offer)
   | { t: 'do'; to: string; ask: Ask; until: number };
 
 /** `asking`: waiting for a holder to speak up. `outbid`: the place is taken
  *  by one this tab does not hear. */
 export type Role = 'out' | 'asking' | 'follower' | 'holder' | 'outbid';
 
-type Offer = { tab: string; playing: boolean; real: boolean; since: number };
+/** A tab's player, as it offers to do an ask; `marked`: it opened a play
+ *  session last. */
+type Offer = { tab: string; playing: boolean; real: boolean; since: number; marked: boolean };
 
 export class DeviceTabs {
   role: Role = 'out';
@@ -136,6 +146,8 @@ export class DeviceTabs {
   private routing: Promise<unknown> = Promise.resolve();
   private doing: Promise<unknown> = Promise.resolve();
   private readonly offers = new Map<string, Offer[]>();
+  /** Told of each offer while the marked tab's is waited for. */
+  private offered: (() => void) | null = null;
 
   constructor(deps: TabsDeps) {
     this.d = deps;
@@ -190,9 +202,10 @@ export class DeviceTabs {
     this.weigh();
   }
 
-  /** The sign-in was renewed, or this device says something else of itself. */
-  renew(): void {
-    if (this.role === 'holder') this.conn.renew();
+  /** The connection is opened anew: the network is back, this device says
+   *  something else of itself, or the sign-in was renewed. */
+  renew(signedInAnew = false): void {
+    if (this.role === 'holder') this.conn.renew(signedInAnew);
   }
 
   /** The page goes: the others are told, and one of them connects. */
@@ -388,11 +401,12 @@ export class DeviceTabs {
         return;
       case 'offer?': {
         const p = this.d.player();
-        if (p) this.post({ t: 'offer', id: m.id, tab: this.d.tab, playing: p.playing(), real: p.real, since: p.since() });
+        if (p) this.post({ t: 'offer', id: m.id, ...this.offerOf(p) });
         return;
       }
       case 'offer':
         this.offers.get(m.id)?.push(m);
+        this.offered?.();
         return;
       case 'do':
         if (m.to === this.d.tab) this.obey(m.ask, m.until);
@@ -402,19 +416,41 @@ export class DeviceTabs {
 
   // ---- asks -------------------------------------------------------------
 
-  /** The holder's: to the tab that plays, else to one that has a player. */
+  private offerOf(p: ScreenPlayer): Offer {
+    return { tab: this.d.tab, playing: p.playing(), real: p.real, since: p.since(), marked: this.d.marked() === this.d.tab };
+  }
+
+  /** The holder's. A browser has one play session, that of the tab that opened
+   *  one last, and its title is the one the other devices show: the ask goes to
+   *  that tab while it has a player with a title. Without one, to the tab that
+   *  plays, else to one that has a player. */
   private async route(ask: Ask, until: number): Promise<void> {
     const own = this.d.player();
-    if (own?.playing() || !this.d.channel) {
+    const mark = this.d.marked();
+    const elsewhere = mark !== null && mark !== this.d.tab;
+    if (!this.d.channel || (own?.real && mark === this.d.tab) || (own?.playing() && !elsewhere)) {
       this.obey(ask, until);
       return;
     }
-    const offers: Offer[] = own ? [{ tab: this.d.tab, playing: false, real: own.real, since: own.since() }] : [];
+    const offers: Offer[] = own ? [this.offerOf(own)] : [];
+    const theirs = () => offers.find((o) => o.marked || o.tab === mark);
     this.offers.set(ask.id, offers);
     this.post({ t: 'offer?', id: ask.id });
     await new Promise((done) => setTimeout(done, OFFER_MS));
+    if (elsewhere && !theirs()) {
+      await new Promise<void>((done) => {
+        const enough = setTimeout(done, MARKED_MS - OFFER_MS);
+        this.offered = () => {
+          if (!theirs()) return;
+          clearTimeout(enough);
+          done();
+        };
+      });
+      this.offered = null;
+    }
     this.offers.delete(ask.id);
-    const best = [...offers].sort(
+    // A page that says why it has no player does not come before a player.
+    const best = offers.find((o) => o.real && (o.marked || o.tab === mark)) ?? [...offers].sort(
       (a, b) => Number(b.playing) - Number(a.playing) || Number(b.real) - Number(a.real) || b.since - a.since,
     )[0];
     // No player anywhere: this tab says so.
