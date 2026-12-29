@@ -140,9 +140,9 @@ function SeasonAccordion({
           {fileEntries(season.episodes).map((entry) => {
             const ids = entryIds(entry);
             const resumeId = ids.find((id) => progressById?.[id]);
-            // All accounts' number of the file (6.C29): of the first episode
-            // it holds that has one.
-            const totalId = ids.find((id) => allAccountsById?.[id] !== undefined);
+            // All accounts' number of the file (6.C29): the highest of the
+            // episodes it holds, so never under this account's own.
+            const totals = ids.flatMap((id) => allAccountsById?.[id] ?? []);
             return (
               <EpisodeRow
                 key={entry.episode.id}
@@ -153,7 +153,7 @@ function SeasonAccordion({
                 // The file's, as its mark is: of the first episode it holds
                 // that has viewings.
                 viewings={viewingsById?.[ids.find((id) => (viewingsById[id]?.count ?? 0) > 0) ?? entry.episode.id]}
-                allAccounts={totalId ? allAccountsById?.[totalId] : undefined}
+                allAccounts={totals.length ? Math.max(...totals) : undefined}
               />
             );
           })}
