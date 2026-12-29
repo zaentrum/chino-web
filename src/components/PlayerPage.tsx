@@ -4267,8 +4267,10 @@ function Player({
     const muted = mute ?? (level !== undefined && level > 0 ? false : v.muted);
     if (muted !== v.muted) v.muted = muted;
     if (playingMuted && !v.muted && v.paused) {
-      v.volume = before;
+      // Muted first: a level changed with the sound on would read as
+      // the viewer having brought it back.
       v.muted = true;
+      v.volume = before;
       v.play().catch(() => undefined);
       return 'refused';
     }

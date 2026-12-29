@@ -58,10 +58,12 @@ for (const address of ADDRESSES) {
 
     /** A title that plays in a tab. */
     async function player(): Promise<Page> {
+      // Its own beats only: another player's say nothing of this one.
+      const before = stand.beats.length;
       const page = await tab('/player/title-1');
       await expect(page.locator('video')).toHaveCount(1);
       await page.locator('video').evaluate((v: HTMLVideoElement) => v.play());
-      await expect.poll(() => stand.beats.at(-1)?.state).toBe('playing');
+      await expect.poll(() => stand.beats.slice(before).at(-1)?.state).toBe('playing');
       return page;
     }
 
@@ -137,8 +139,10 @@ for (const address of ADDRESSES) {
       await expect.poll(() => stand.beats.at(-1)?.state).toBe('playing');
       await expect.poll(() => live().length).toBe(1);
       const second = await player();
-      await second.locator('video').evaluate((v: HTMLVideoElement) => v.pause());
-      await expect.poll(() => stand.beats.at(-1)?.state).toBe('paused');
+      const before = stand.beats.length;
+      // By the player's own key: a pause of the bare element reads as a stall.
+      await second.keyboard.press('Space');
+      await expect.poll(() => stand.beats.slice(before).at(-1)?.state).toBe('paused');
       await first.bringToFront();
       await first.waitForTimeout(500);
       const pause = ask('pause');

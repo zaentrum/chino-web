@@ -506,8 +506,11 @@ test('after the holder leaves, the tab that plays connects before the one in fro
   playing.player(true);
   await w.pass(500);
   holder.tabs.leave();
-  await w.pass(500);
+  // At once, not after the pause a tab in front waits.
+  await settle();
+  await w.pass(10);
   assert.equal(playing.tabs.role, 'holder');
+  await w.pass(500);
   assert.equal(front.tabs.role, 'follower');
 });
 
