@@ -211,6 +211,16 @@ describe('a title page and its viewings', () => {
     expect(said(row(view, 'S01E03 Part 3'))).toEqual(['all accounts: 1 time']);
   });
 
+  it('6.C29: says the highest number of a file’s episodes, not the first', async () => {
+    episodes = [{ ...episode('e1', 1), covers: ['e2'], episodeEnd: 2 }, { ...episode('e2', 2), coveredBy: 'e1' }];
+    viewings = {
+      body: { count: 0, days: [], episodes: { e2: { count: 3, days: ['2026-11-05'] } }, episodes_all_accounts: { e1: 1, e2: 4 } },
+    };
+    open(show);
+    await pass(100);
+    expect(said(document.body)).toEqual(['watched 3 times', 'all accounts: 4 times', '5 nov 2026']);
+  });
+
   it('6.C29: says a file’s number where only an episode it covers has one', async () => {
     episodes = [{ ...episode('e1', 1), covers: ['e2'], episodeEnd: 2 }, { ...episode('e2', 2), coveredBy: 'e1' }];
     viewings = { body: { count: 0, days: [], episodes_all_accounts: { e2: 3 } } };
