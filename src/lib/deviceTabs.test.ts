@@ -497,6 +497,67 @@ test('asks are done one after the other, and a late one is not done', async (t) 
   assert.ok(!order.includes('4'));
 });
 
+test('after the holder leaves, the tab that plays connects before the one in front', async (t) => {
+  const w = world(t);
+  const holder = await w.tab();
+  await w.hello();
+  const front = await w.tab();
+  const playing = await w.tab({ visible: false });
+  playing.player(true);
+  await w.pass(500);
+  holder.tabs.leave();
+  await w.pass(500);
+  assert.equal(playing.tabs.role, 'holder');
+  assert.equal(front.tabs.role, 'follower');
+});
+
+test('of two paused players the one that played later takes an ask', async (t) => {
+  const w = world(t);
+  await w.tab();
+  await w.hello();
+  const earlier = await w.tab();
+  earlier.player(false, 1_000);
+  const later = await w.tab();
+  later.player(false, 2_000);
+  await w.ask('1', 'play');
+  assert.deepEqual([earlier.obeyed(), later.obeyed()], [[], ['play']]);
+});
+
+test('the catalog the holder missed is read by the tab that takes over', async (t) => {
+  const w = world(t);
+  const a = await w.tab();
+  await w.hello();
+  const b = await w.tab();
+  // The holder's connection is cut, and its page goes before it is back.
+  w.server.last().close();
+  await w.pass(100);
+  a.tabs.leave();
+  await w.pass(500);
+  await w.hello();
+  await w.pass(50);
+  assert.equal(b.catalogs(), 1);
+});
+
+test('a tab that has ended answers nothing, also an ask it was doing', async (t) => {
+  const w = world(t);
+  const a = await w.tab();
+  await w.hello();
+  let done!: () => void;
+  a.player(true);
+  const slow: ScreenPlayer = {
+    real: true,
+    playing: () => true,
+    since: () => 0,
+    obey: () => new Promise((obeyed) => (done = () => obeyed({ answer: { done: true } }))),
+  };
+  (a.tabs as unknown as { d: { player: () => ScreenPlayer } }).d.player = () => slow;
+  await w.ask('1', 'pause');
+  a.tabs.end();
+  done();
+  await w.pass(100);
+  assert.deepEqual(a.answered(), []);
+});
+
 test('14.C14: an ask goes to the tab that opened a session last, also while another plays', async (t) => {
   const w = world(t);
   // The first plays and holds the connection; the second, opened later, was

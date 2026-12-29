@@ -956,6 +956,23 @@ test('a change while a beat is out goes after it; none while beats go unanswered
   assert.equal(srv.beats().length, 3);
 });
 
+test('a beat sent meanwhile says the change that was waiting for one', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  await pass(2_000);
+  p.changed();
+  await pass(0);
+  assert.equal(srv.beats().length, 1);
+  // One waits for its half second; another beat goes first.
+  p.changed();
+  await p.check();
+  await pass(CHANGE_GAP_MS);
+  assert.equal(srv.beats().length, 2);
+  p.close();
+});
+
 test('loading counts as playing where the session ran out', async (t) => {
   const pass = clock(t);
   const srv = server();

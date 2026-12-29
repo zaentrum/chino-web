@@ -226,6 +226,22 @@ test('a play the browser refuses without a click: needs_click, and the player st
   expect(s.view.queryAllByText("from Alex's phone")).toHaveLength(0);
 });
 
+test('a refused play of a title the browser never started leaves it muted, as it was', async () => {
+  const s = await open();
+  s.video.play = vi.fn(async () => {
+    throw Object.assign(new Error('no'), { name: 'NotAllowedError' });
+  });
+  // The browser starts nothing by itself: muted, and the start button.
+  s.at.paused = true;
+  await act(async () => {
+    s.video.dispatchEvent(new Event('loadedmetadata'));
+  });
+  await settle();
+  expect(s.video.muted).toBe(true);
+  expect(await s.ask('play')).toEqual({ done: false, reason: 'needs_click' });
+  expect(s.video.muted).toBe(true);
+});
+
 test('seek, back, forward, skip and volume, each as the player does it', async () => {
   const s = await open({ currentTime: 40 });
   expect(await s.ask('skip', { part: 'recap' })).toEqual({ done: false, reason: 'not_now' });
