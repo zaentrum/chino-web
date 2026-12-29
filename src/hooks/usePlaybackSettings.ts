@@ -44,6 +44,12 @@ async function ask(token: string, body?: unknown): Promise<{ status: number; bod
   }
 }
 
+/** A value of chino-api's as the device holds it: the audio's "original" has
+ *  its own word there. */
+function onDevice<V>(value: V): V | typeof AUDIO_ORIGINAL {
+  return value === 'original' ? AUDIO_ORIGINAL : value;
+}
+
 const store = accountSettings({
   offered: playbackSettingsOffered,
   bearer: () => bearer,
@@ -52,6 +58,7 @@ const store = accountSettings({
   patch: ask,
   local: typeof window === 'undefined' ? null : localStore(),
   deviceKept: () => localStore()?.getItem(SETTINGS_KEY) ?? null,
+  keepOnDevice: (field, value) => saveSetting(field, onDevice(value)),
   askFlag: refreshPlaybackSettingsFlag,
 });
 
@@ -75,7 +82,7 @@ function settingsOf(device: ChinoSettings, view: AccountView | null, serverLangu
       autoPlayNext: c.auto_play_next ?? DEFAULT_SETTINGS.binge.autoPlayNext,
       countdownSec: c.countdown_seconds ?? DEFAULT_SETTINGS.binge.countdownSec,
     },
-    audio: { preferredLang: audio === 'original' ? AUDIO_ORIGINAL : audio },
+    audio: { preferredLang: onDevice(audio) },
     subtitles: { preferredLang: c.subtitle_language ?? firstSubtitleLanguage(browser, serverLanguages) },
   };
 }
