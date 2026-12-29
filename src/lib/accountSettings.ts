@@ -12,7 +12,9 @@
 // before the server's answer, is sent before the next read, and goes only
 // once the server took it (200) or refused it (400 `<field>_invalid`). Any
 // other answer says the server does not keep the settings now, as after a
-// rollback: what waits stays, and the server's flag is asked again. The copy
+// rollback: what waits stays, and the server's flag is asked again; where the
+// flag is gone, what waits is kept on the device too, which the tab shows from
+// then on. The copy
 // goes when the account leaves the browser (`forget`).
 //
 // A choice made on this device before (lib/settings.ts) is not a change the
@@ -162,6 +164,9 @@ export interface AccountSettingsParts {
   local: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
   /** What the device kept before (`chino:settings:v1`), as stored. */
   deviceKept(): string | null;
+  /** Keeps a waiting change on the device too: the server keeps the settings
+   *  no more, and the tab shows the device's. */
+  keepOnDevice(field: Field, value: NonNullable<Values[Field]>): void;
   /** Asks the server again whether it keeps the settings, for `offered`. */
   askFlag?(): Promise<void>;
 }
@@ -308,9 +313,21 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
     return shown.view;
   }
 
-  /** Asks the flag again: the server answered as one that keeps nothing. */
-  async function askAgain(): Promise<void> {
+  /** Asks the flag again: the server answered `subject` as one that keeps
+   *  nothing. As the flag goes, the tab turns to the device's settings, so
+   *  what waits is kept there too: a change just made stays as set. It still
+   *  waits, to be sent. */
+  async function askAgain(subject: string): Promise<void> {
+    const offered = parts.offered();
     await parts.askFlag?.();
+    // Not where the account left meanwhile: its copy is gone.
+    if (offered && !parts.offered() && bearerOf(subject)) {
+      const waiting = load(subject)?.waiting ?? {};
+      for (const field of FIELDS) {
+        const value = waiting[field];
+        if (value !== undefined) parts.keepOnDevice(field, value);
+      }
+    }
     changed();
   }
 
@@ -334,11 +351,11 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
       try {
         kept = settingsAnswer(answer.body);
       } catch {
-        await askAgain();
+        await askAgain(subject);
         return false;
       }
     } else if (answer.status !== 400 || (answer.body as { error?: unknown } | null)?.error !== `${field}_invalid`) {
-      await askAgain();
+      await askAgain(subject);
       return false;
     }
     const now = load(subject);
@@ -394,7 +411,7 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
       if (answer.status !== 200) throw new HttpError(answer.status);
       values = settingsAnswer(answer.body);
     } catch {
-      await askAgain();
+      await askAgain(subject);
       return;
     }
     const now = load(subject);

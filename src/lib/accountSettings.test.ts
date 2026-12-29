@@ -104,7 +104,10 @@ function tab(
       patch: (b, body) => s.patch(b, body),
       local,
       deviceKept: () => t.device,
+      keepOnDevice: (field, value) => t.kept.push([field, value]),
     }),
+    /** What the store gave the device to keep. */
+    kept: [] as [string, unknown][],
     chosen: () => t.store.view()?.chosen,
   };
   return t;
@@ -489,6 +492,27 @@ test('any answer but a refusal of the field is a server that keeps nothing now: 
     await t.store.read();
     assert.equal(JSON.parse(local.getItem(COPY_PREFIX + 'anna')!).known.audio_language, 'de', why);
     assert.ok(t.asks > 1, why);
+  }
+});
+
+test('#98: what waits goes to the device only as the flag goes, and not for an account that left meanwhile', async () => {
+  for (const leaves of [false, true]) {
+    const s = server();
+    const t = tab(s, storage(), 'anna');
+    await t.store.read();
+    // Not kept now, but the server still says it keeps them.
+    s.other = { status: 503, body: null };
+    await t.store.change('countdown_seconds', 4);
+    assert.deepEqual(t.kept, []);
+    s.other = { status: 404, body: null };
+    t.flag = false;
+    s.hold = 'patch';
+    const out = t.store.change('auto_play_next', false);
+    await tick();
+    if (leaves) t.store.forget('anna');
+    s.release();
+    await out;
+    assert.deepEqual(t.kept, leaves ? [] : [['auto_play_next', false], ['countdown_seconds', 4]], `left ${leaves}`);
   }
 });
 

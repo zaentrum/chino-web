@@ -23,6 +23,8 @@ let kept: Record<string, unknown>;
 let asked: string[];
 let bodies: string[];
 let status: number;
+/** What a GET of the settings is answered with instead of 200. */
+let readStatus: number;
 /** What /api/config says now. */
 let flag: boolean;
 /** The body of a PATCH not answered 200. */
@@ -38,6 +40,7 @@ async function settingsPage({ offered = true, device = '' } = {}) {
     if (path === '/api/v1/subtitles/languages') return { body: { languages: ['en', 'de'] } };
     if (path === '/api/v1/me/settings') {
       if (method === 'PATCH' && status !== 200) return { status, body: problem() };
+      if (method === 'GET' && readStatus !== 200) return { status: readStatus, body: null };
       return { body: kept };
     }
     return undefined;
@@ -83,6 +86,7 @@ beforeEach(() => {
   kept = { ...NOTHING };
   bodies = [];
   status = 200;
+  readStatus = 200;
   problem = () => ({ error: `${Object.keys(JSON.parse(bodies.at(-1)!))[0]}_invalid` });
   store = new Map([['oidc.user:https://sign-in.example:chino', JSON.stringify({ access_token: TOKEN })]]);
   vi.stubGlobal('localStorage', {
@@ -243,4 +247,75 @@ test("a server rolled back while the app runs: no error, the device's settings, 
   bodies.length = 0;
   await pass(30_000);
   expect(bodies).toEqual(['{"auto_play_next":false}']);
+});
+
+/** The server is set back while the page is open: no flag, and the settings
+ *  are answered as `answer`. */
+function setBack(answer: 404 | 'setting_unknown') {
+  flag = false;
+  status = answer === 404 ? 404 : 400;
+  readStatus = 404;
+  problem = () => (answer === 404 ? null : { error: answer });
+}
+function updated() {
+  flag = true;
+  status = 200;
+  readStatus = 200;
+  bodies.length = 0;
+}
+const device = () => JSON.parse(store.get('chino:settings:v1') ?? '{}');
+
+const FIRST_PRESSES: [string, () => Promise<void>, () => unknown, unknown, string][] = [
+  ['Audio', () => pick('Audio', 'fr'), () => select('Audio').value, 'fr', '{"audio_language":"fr"}'],
+  ['Subtitles', () => pick('Subtitles', 'off'), () => select('Subtitles').value, 'off', '{"subtitle_language":"off"}'],
+  ['Auto-skip intros', () => press(box(/Auto-skip intros/)), () => box(/Auto-skip intros/).checked, false, '{"auto_skip_intro":false}'],
+  ['Auto-play next episode', () => press(box(/Auto-play next/)), () => box(/Auto-play next/).checked, false, '{"auto_play_next":false}'],
+  ['Countdown', () => pick(COUNTDOWN, '9'), () => select(COUNTDOWN).value, '9', '{"countdown_seconds":9}'],
+];
+
+for (const answer of [404, 'setting_unknown'] as const) {
+  test.each(FIRST_PRESSES)(`#98: set back (${answer}), the first press on %s stays as set, and is sent once kept again`, async (_name, change, shown, value, body) => {
+    await settingsPage();
+    setBack(answer);
+    await change();
+    expect(shown()).toBe(value);
+    expect(screen.queryByRole('alert')).toBeNull();
+    updated();
+    await pass(30_000);
+    expect(bodies).toEqual([body]);
+    expect(shown()).toBe(value);
+  });
+}
+
+test('#98: every value that waits goes to the device as a read finds the server set back, and is still sent', async () => {
+  kept.audio_language = 'de';
+  await settingsPage();
+  // The server is not reached: all five wait.
+  status = 503;
+  await pick('Audio', 'orig');
+  await pick('Subtitles', 'off');
+  await press(box(/Auto-skip intros/));
+  await press(box(/Auto-play next/));
+  await pick(COUNTDOWN, '9');
+  expect(store.get('chino:settings:v1'), 'nothing of it on the device yet').toBeUndefined();
+  setBack(404);
+  await setVisibility('hidden');
+  await setVisibility('visible');
+  await pass(10);
+  expect([select('Audio').value, select('Subtitles').value, select(COUNTDOWN).value]).toEqual(['orig', 'off', '9']);
+  expect([box(/Auto-skip intros/).checked, box(/Auto-play next/).checked]).toEqual([false, false]);
+  expect(device()).toMatchObject({
+    audio: { preferredLang: 'orig' },
+    subtitles: { preferredLang: 'off' },
+    binge: { autoSkipIntro: false, autoPlayNext: false, countdownSec: 9 },
+  });
+  updated();
+  await pass(30_000);
+  expect(bodies).toEqual([
+    '{"audio_language":"original"}',
+    '{"subtitle_language":"off"}',
+    '{"auto_skip_intro":false}',
+    '{"auto_play_next":false}',
+    '{"countdown_seconds":9}',
+  ]);
 });
