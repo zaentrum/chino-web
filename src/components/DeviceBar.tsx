@@ -23,7 +23,10 @@ import { FadeImage } from './FadeImage';
 const DeviceList = lazy(() => import('./DeviceList'));
 const DeviceNotice = lazy(() => import('./DeviceNotice'));
 
-const BUTTON = 'flex h-12 w-12 shrink-0 items-center justify-center disabled:opacity-40';
+// The buttons, their marks and the gaps are sized in pixels: they don't grow
+// with the text, which keeps its room on a phone at 200 %.
+const BUTTON = 'flex h-[48px] w-[48px] shrink-0 items-center justify-center disabled:opacity-40';
+const MARK = 'h-[24px] w-[24px]';
 
 export function DeviceBar() {
   const hidden = useDeviceBarHidden();
@@ -156,9 +159,9 @@ function Bar({
           alt=""
           fallbackTitle={bar.playing.title ?? ''}
           fallbackSmall
-          className="aspect-[2/3] h-full shrink-0 object-cover"
+          className="chino-device-poster aspect-[2/3] h-full shrink-0 object-cover"
         />
-        <div className="min-w-0 flex-1 pe-2 ps-4">
+        <div className="min-w-0 flex-1 pe-[8px] ps-[16px]">
           {title && <p className="m-0 truncate text-sm font-medium text-chino-fg">{title}</p>}
           <p className="m-0 truncate text-xs text-chino-muted">{barLine(stateWord(bar), bar.name)}</p>
         </div>
@@ -172,7 +175,7 @@ function Bar({
           onClick={() => setOpen(true)}
           className={`${BUTTON} text-chino-accent`}
         >
-          <MonitorSmartphone aria-hidden className="h-6 w-6" />
+          <MonitorSmartphone aria-hidden className={MARK} />
         </button>
         <button
           type="button"
@@ -189,14 +192,14 @@ function Bar({
             begun.current = null;
             if (on === null || on === bar.ref) void send();
           }}
-          className={`${BUTTON} me-2 text-chino-fg md:me-4`}
+          className={`${BUTTON} me-[8px] text-chino-fg md:me-[16px]`}
         >
           {pressing ? (
-            <Loader2 aria-hidden className="h-6 w-6 animate-spin" />
+            <Loader2 aria-hidden className={`${MARK} animate-spin`} />
           ) : press.do === 'play' ? (
-            <Play aria-hidden className="h-6 w-6 fill-current" />
+            <Play aria-hidden className={`${MARK} fill-current`} />
           ) : (
-            <Pause aria-hidden className="h-6 w-6 fill-current" />
+            <Pause aria-hidden className={`${MARK} fill-current`} />
           )}
         </button>
       </section>

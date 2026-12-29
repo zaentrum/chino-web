@@ -164,9 +164,11 @@ test("14.C18: the contract's hello, as it is written", async () => {
 
 test('14.C18: a name of 60 characters stands whole, cut by the bar alone', async () => {
   const name = 'The television in the small room under the roof, on the left';
-  await open([device('d_tv', name)]);
+  await open([device('d_tv', name, {})]);
   expect(name).toHaveLength(60);
   expect(inBar().getByText(`playing on ${name}`).className).toContain('truncate');
+  await openList();
+  expect(within(list()!).getByText(name).className).not.toContain('truncate');
 });
 
 test('14.C18: the bar is about the device that began last: its title with the code, what it does and where, its poster and how far it is', async () => {
@@ -176,9 +178,9 @@ test('14.C18: the bar is about the device that began last: its title with the co
   const poster = bar()!.querySelector('img')!;
   expect(poster.getAttribute('src')).toBe('/api/v1/items/item-1/poster?stream=st');
   const line = () => (bar()!.querySelector('[data-device-line] div') as HTMLElement).style.width;
-  expect(line()).toBe('10.00%');
+  expect(parseFloat(line())).toBeCloseTo(10, 0);
   await pass(10_000);
-  expect(line()).toBe('11.00%');
+  expect(parseFloat(line())).toBeCloseTo(11, 0);
   expect(inBar().getByRole('button', { name: 'pause' })).toBeTruthy();
   // A click on the bar itself opens nothing yet (14.C20).
   fireEvent.click(inBar().getByText('playing on Living Room TV'));

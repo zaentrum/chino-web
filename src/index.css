@@ -30,6 +30,17 @@
   :root:has(.chino-device-bar) {
     --chino-device-bar: 4.5rem;
   }
+  /* Too narrow for its words beside the poster, as at 200 % text on a phone:
+     the poster goes. */
+  .chino-device-bar {
+    container-type: inline-size;
+  }
+  @container (max-width: 20rem) {
+    /* Two classes: the letters that stand for a missing poster are `flex`. */
+    .chino-device-bar .chino-device-poster {
+      display: none;
+    }
+  }
   @media (min-width: 768px) {
     :root:has([data-rail]) :where(.chino-device-bar, .chino-device-notice) {
       inset-inline-start: 5rem;

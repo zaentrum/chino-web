@@ -11,7 +11,10 @@ import { DeviceIcon } from './DeviceIcon';
 // name. A row that plays another title turns the bar to it; a row that would
 // move a title or choose a device (14.C24) is no button yet.
 
-const ROW = 'flex w-full items-center gap-4 border-s-2 px-4 py-3 text-start';
+// Marks and gaps in pixels, so the names keep their room at 200 % text; a name
+// that doesn't fit its line goes on in the next: the bar alone cuts one.
+const ROW = 'flex w-full items-center gap-[16px] border-s-2 px-[16px] py-3 text-start';
+const MARK = 'h-[24px] w-[24px] shrink-0';
 
 export default function DeviceList({
   devices,
@@ -67,8 +70,8 @@ export default function DeviceList({
         <ul className="m-0 min-h-0 list-none overflow-y-auto px-0 py-2">
           <li>
             <div className={`${ROW} border-transparent`}>
-              <DeviceIcon kind={deviceKind(navigator.userAgent, navigator.maxTouchPoints)} className="h-6 w-6 shrink-0 text-chino-text" />
-              <span className="min-w-0 truncate text-sm font-medium text-chino-fg">{DEVICE_WORDS.thisBrowser}</span>
+              <DeviceIcon kind={deviceKind(navigator.userAgent, navigator.maxTouchPoints)} className={`${MARK} text-chino-text`} />
+              <span className="min-w-0 break-words text-sm font-medium text-chino-fg">{DEVICE_WORDS.thisBrowser}</span>
             </div>
           </li>
           {listOrder(devices, bar).map((d) => {
@@ -76,12 +79,12 @@ export default function DeviceList({
             const title = plays(d) ? titleLine(d.playing) : null;
             const content = (
               <>
-                <DeviceIcon kind={d.kind} className={`h-6 w-6 shrink-0 ${current ? 'text-chino-accent' : 'text-chino-text'}`} />
+                <DeviceIcon kind={d.kind} className={`${MARK} ${current ? 'text-chino-accent' : 'text-chino-text'}`} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className={`truncate text-sm font-medium ${current ? 'text-chino-accent' : 'text-chino-fg'}`}>
+                  <span className={`break-words text-sm font-medium ${current ? 'text-chino-accent' : 'text-chino-fg'}`}>
                     {nameOf(d.name)}
                   </span>
-                  {title && <span className="truncate text-xs text-chino-muted">{title}</span>}
+                  {title && <span className="break-words text-xs text-chino-muted">{title}</span>}
                 </span>
                 {plays(d) && (
                   <span className={`shrink-0 font-mono text-xs ${current ? 'text-chino-accent' : 'text-chino-muted'}`}>{stateWord(d)}</span>

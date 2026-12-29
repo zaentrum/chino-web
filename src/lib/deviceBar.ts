@@ -22,8 +22,8 @@ export function barDevice(devices: readonly Device[], chosen: string | null): Pl
   );
 }
 
-const byName = (a: Device, b: Device) =>
-  a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.name.localeCompare(b.name) || a.ref.localeCompare(b.ref);
+// As a list of names is read: capitals don't come first.
+const byName = (a: Device, b: Device) => a.name.localeCompare(b.name) || a.ref.localeCompare(b.ref);
 
 /** The other devices as the list has them under this browser's row: the one
  *  the bar is about, then the others by name. */

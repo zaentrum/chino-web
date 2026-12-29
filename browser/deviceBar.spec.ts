@@ -113,7 +113,11 @@ for (const size of [
 ]) {
   test(`${size.width} wide: the page's last row ends above the bar`, async ({ page }) => {
     await page.setViewportSize(size);
+    // A first sign-in ends on home; signed in, the address opens its page.
     await page.goto(`http://127.0.0.1:${stand.port}/settings`);
+    await expect(bar(page)).toBeVisible();
+    await page.goto(`http://127.0.0.1:${stand.port}/settings`);
+    await expect(page.getByRole('heading', { name: 'about' })).toBeVisible();
     await expect(bar(page)).toBeVisible();
     const last = await page.evaluate(() => {
       const main = document.querySelector('main')!;
@@ -144,6 +148,18 @@ test('a press held while the bar turns to another device asks neither; the next 
   expect(asked).toEqual([]);
   await button.click();
   await expect.poll(() => asked).toEqual(['/api/v1/me/devices/d_bed/ask']);
+});
+
+test('at 200 % text on a narrow window the bar keeps room for its words, and the list cuts no name', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto(`http://127.0.0.1:${stand.port}/settings`);
+  await expect(bar(page)).toContainText('playing on Living Room TV');
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+  const line = (await bar(page).getByText('playing on Living Room TV').boundingBox())!;
+  expect(line.width).toBeGreaterThan(200);
+  await bar(page).getByRole('button', { name: 'devices' }).click();
+  const name = page.getByRole('dialog', { name: 'devices' }).getByText('Living Room TV', { exact: true });
+  expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
 });
 
 test('the list opens over the bar and closes by Escape and by a click beside it, the focus back on its button', async ({ page }) => {

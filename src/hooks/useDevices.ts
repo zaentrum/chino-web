@@ -105,7 +105,10 @@ function subscribe(listener: () => void): () => void {
 
 function publish(state: DeviceState): void {
   if (state === known) return;
-  known = state;
+  // "Nothing" is a new object each time it is said. React 18 can lose its note
+  // of what a reader drew last (where one sets state while it renders, as the
+  // bar does), and would take the same object for no news: the bar would stay.
+  known = state === NO_DEVICES ? { ...NO_DEVICES } : state;
   listeners.forEach((l) => l());
 }
 
