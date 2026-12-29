@@ -451,6 +451,8 @@ export function DetailPage({ itemId }: DetailPageProps) {
                 viewings, or a show's full run-throughs, and all accounts'
                 number (6.C29). */}
             <WatchedDays
+              key={itemId}
+              opens
               watched={viewings}
               words={isSeries ? watchedThrough : watchedTimes}
               allAccounts={allAccounts}

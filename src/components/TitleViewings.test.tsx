@@ -228,4 +228,60 @@ describe('a title page and its viewings', () => {
     await pass(100);
     expect(said(document.body)).toEqual(['all accounts: 3 times']);
   });
+
+  const MANY = ['2026-11-05', '2026-10-01', '2026-08-14', '2026-03-01', '2025-12-31'];
+  const WORDS = ['5 nov 2026', '1 oct 2026', '14 aug 2026', '1 mar 2026', '31 dec 2025'];
+  const listed = (within: Element) => Array.from(within.querySelectorAll('ul li')).map((li) => li.textContent);
+
+  it('6.C30: a movie’s page shows the 3 newest days, then all of them in a box, then 3 again', async () => {
+    viewings = { body: { count: 5, days: MANY } };
+    const { view } = open(movie);
+    await pass(100);
+    expect(listed(document.body)).toEqual(WORDS.slice(0, 3));
+    const more = view.getByRole('button', { name: 'and 2 more' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(more);
+    expect(listed(document.body)).toEqual(WORDS);
+    const box = view.getByRole('list', { name: 'watched 5 times' });
+    expect(box.getAttribute('tabindex')).toBe('0');
+    const less = view.getByRole('button', { name: 'show less' });
+    expect(less).toBe(more);
+    expect(less.getAttribute('aria-expanded')).toBe('true');
+    expect(less.getAttribute('aria-controls')).toBe(box.id);
+
+    fireEvent.click(less);
+    expect(listed(document.body)).toEqual(WORDS.slice(0, 3));
+    expect(view.getByRole('button', { name: 'and 2 more' })).toBeTruthy();
+    expect(box.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('6.C30: a show’s page does the same with the days of its run-throughs, "and 1 more"', async () => {
+    viewings = { body: { count: 4, days: MANY.slice(0, 4), episodes: {} } };
+    const { view } = open(show);
+    await pass(100);
+    expect(listed(document.body)).toEqual(WORDS.slice(0, 3));
+    fireEvent.click(view.getByRole('button', { name: 'and 1 more' }));
+    expect(listed(view.getByRole('list', { name: 'watched through 4 times' }).parentElement!)).toEqual(WORDS.slice(0, 4));
+  });
+
+  it('6.C30: an episode row shows the 3 newest days and "and 2 more" as text alone', async () => {
+    viewings = { body: { count: 0, days: [], episodes: { e1: { count: 5, days: MANY } } } };
+    const { view } = open(show);
+    await pass(100);
+    const first = row(view, 'S01E01 Part 1');
+    expect(listed(first)).toEqual(WORDS.slice(0, 3));
+    const more = within(first as HTMLElement).getByText('and 2 more');
+    expect(more.closest('button, a, [tabindex], [role="button"]')).toBeNull();
+    expect(view.queryByRole('button', { name: /more$/ })).toBeNull();
+  });
+
+  it('6.C30: with 3 days nothing changes, on a page and in a row', async () => {
+    viewings = { body: { count: 3, days: MANY.slice(0, 3), episodes: { e1: { count: 3, days: MANY.slice(0, 3) } } } };
+    open(show);
+    await pass(100);
+    expect(listed(document.body)).toEqual([...WORDS.slice(0, 3), ...WORDS.slice(0, 3)]);
+    expect(text()).not.toMatch(/and \d+ more|show less/);
+    expect(document.querySelector('ul[tabindex]')).toBeNull();
+  });
 });
