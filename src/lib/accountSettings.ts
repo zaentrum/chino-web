@@ -21,7 +21,9 @@
 // person makes: it is never among what waits. It is sent once, for one
 // account - the first seen here while the server keeps the settings
 // (`claim`) - only where it differs from the web's first value before this
-// change, and only right after a read that answers null for the field.
+// change, and only right after a read that answers null for the field. Where
+// the device's value is an account's waiting change, kept there after a
+// rollback, it is that account's and no other's: the claim says whose.
 //
 // A tab stays with the account it was loaded for (lib/tabAccount.ts): a
 // request goes only with a bearer the tab may write with, whose subject is
@@ -138,6 +140,9 @@ interface Claim {
   done: boolean;
   /** The fields of that choice there is nothing more to send for. */
   settled?: Field[];
+  /** The fields whose value on the device is an account's waiting change, and
+   *  whose: '' once it has left. No other account is sent it. */
+  of?: Partial<Record<Field, string>>;
 }
 
 /** What the tab shows for its account. */
@@ -276,16 +281,35 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
    *  only as it is read, which is where the server keeps the settings - while
    *  it keeps none they are the device's, and no account takes them. */
   function claim(subject: string): void {
-    if (!json<Claim>(CLAIM_KEY)) keepClaim({ to: subject, done: false });
+    const c = json<Claim>(CLAIM_KEY);
+    if (!c || (!c.to && !c.done)) keepClaim({ ...c, to: subject, done: false });
+  }
+
+  /** What of the device's earlier choice is left to send for `subject`. */
+  function left(c: Claim, subject: string): Choices {
+    const choices = choicesBefore(parts.deviceKept());
+    for (const field of FIELDS) {
+      const of = c.of?.[field];
+      if (c.settled?.includes(field) || (of !== undefined && of !== subject)) delete choices[field];
+    }
+    return choices;
+  }
+
+  /** The device's value of `field` is from now `subject`'s waiting change, or
+   *  with null the device's own again. */
+  function onDevice(field: Field, subject: string | null): void {
+    const c = json<Claim>(CLAIM_KEY) ?? { to: '', done: false };
+    if (c.done || (subject === null && c.of?.[field] === undefined)) return;
+    const of = { ...c.of };
+    if (subject === null) delete of[field];
+    else of[field] = subject;
+    keepClaim({ ...c, of });
   }
 
   /** The device's earlier choice still to be sent for `subject`. */
   function before(subject: string): Choices {
     const c = json<Claim>(CLAIM_KEY);
-    if (!c || c.to !== subject || c.done) return {};
-    const choices = choicesBefore(parts.deviceKept());
-    for (const field of c.settled ?? []) delete choices[field];
-    return choices;
+    return c && c.to === subject && !c.done ? left(c, subject) : {};
   }
 
   /** Nothing more to send of the earlier choice for `subject`'s `field`; the
@@ -294,8 +318,8 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
     const c = json<Claim>(CLAIM_KEY);
     if (!c || c.to !== subject || c.done) return;
     const settled = field ? [...(c.settled ?? []), field] : c.settled ?? [];
-    const left = Object.keys(choicesBefore(parts.deviceKept())).some((f) => !settled.includes(f as Field));
-    keepClaim({ to: subject, done: !left, settled });
+    const done = Object.keys(left({ ...c, settled }, subject)).length === 0;
+    keepClaim({ to: subject, done, settled, ...(done ? {} : { of: c.of }) });
   }
 
   function view(): AccountView | null {
@@ -325,7 +349,9 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
       const waiting = load(subject)?.waiting ?? {};
       for (const field of FIELDS) {
         const value = waiting[field];
-        if (value !== undefined) parts.keepOnDevice(field, value);
+        if (value === undefined) continue;
+        parts.keepOnDevice(field, value);
+        onDevice(field, subject);
       }
     }
     changed();
@@ -493,6 +519,9 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
           (waits.waiting as Record<string, unknown>)[field] = value;
           bump(waits, field);
           save(who.subject, waits);
+          onDevice(field, who.subject);
+        } else {
+          onDevice(field, null);
         }
         return null;
       }
@@ -536,9 +565,18 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
       // account gets nothing - but a sign-out while the server keeps no
       // settings uses nothing up: the choice is still to be sent.
       const c = json<Claim>(CLAIM_KEY);
-      if (c?.to === subject) {
-        if (deleted || parts.offered()) keepClaim({ to: '', done: true });
-        else if (!c.done) removeItem(CLAIM_KEY);
+      // What of the device's values was its waiting change stays no one's.
+      if (c) {
+        const of = { ...c.of };
+        for (const field of FIELDS) if (of[field] === subject) of[field] = '';
+        const marked = Object.keys(of).length > 0;
+        if (c.to !== subject) {
+          if (marked) keepClaim({ ...c, of });
+        } else if (deleted || parts.offered()) keepClaim({ to: '', done: true });
+        else if (!c.done) {
+          if (marked) keepClaim({ to: '', done: false, of });
+          else removeItem(CLAIM_KEY);
+        }
       }
       changed();
     },

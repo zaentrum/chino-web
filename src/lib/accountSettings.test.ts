@@ -569,6 +569,87 @@ test('a sign-out while the server keeps nothing uses up nothing of the earlier c
   }
 });
 
+/** Anna's countdown of 4 seconds waits, her earlier choice not finished, and
+ *  the server is set back: the device keeps her change beside its older
+ *  choice of German audio. */
+async function annaSetBack(s: ReturnType<typeof server>, local: ReturnType<typeof storage>, failing: 'read' | 'send') {
+  const anna = tab(s, local, 'anna', { device: kept('deu', 'eng') });
+  // Not reached at all, or the read answers and no PATCH is taken.
+  if (failing === 'read') s.down = true;
+  else s.refuse = 503;
+  await anna.store.read();
+  await anna.store.change('countdown_seconds', 4);
+  s.down = false;
+  s.refuse = 0;
+  s.other = { status: 404, body: null };
+  anna.flag = false;
+  await anna.store.read();
+  assert.deepEqual(anna.kept, [['countdown_seconds', 4]]);
+  s.other = null;
+  s.asked.length = 0;
+  return anna;
+}
+const afterAnna = kept('deu', 'eng', { countdownSec: 4 });
+
+test("#110: a waiting change kept on the device is not the next account's earlier choice after a sign-out", async () => {
+  for (const failing of ['read', 'send'] as const) {
+    const s = server();
+    const local = storage();
+    const anna = await annaSetBack(s, local, failing);
+    anna.store.forget('anna');
+    assert.ok(!(local.getItem(CLAIM_KEY) ?? '').includes('anna'), failing);
+    const ben = tab(s, local, 'ben', { device: afterAnna });
+    await ben.store.read();
+    assert.deepEqual(s.asked, ['GET ben', 'PATCH ben {"audio_language":"de"}'], failing);
+    assert.equal(s.of('ben').countdown_seconds, null, failing);
+    assert.equal(ben.chosen()!.countdown_seconds, null, failing);
+  }
+});
+
+test("#110: another account's waiting change is not sent as the claiming account's earlier choice", async () => {
+  for (const leaves of [false, true]) {
+    const s = server();
+    const local = storage();
+    const device = kept('deu', 'eng');
+    const anna = tab(s, local, 'anna', { device });
+    s.down = true;
+    await anna.store.read();
+    const ben = tab(s, local, 'ben', { device });
+    await ben.store.change('countdown_seconds', 4);
+    s.down = false;
+    s.other = { status: 404, body: null };
+    ben.flag = false;
+    await ben.store.read();
+    if (leaves) ben.store.forget('ben');
+    s.other = null;
+    s.asked.length = 0;
+    await tab(s, local, 'anna', { device: afterAnna }).store.read();
+    assert.deepEqual(s.asked, ['GET anna', 'PATCH anna {"audio_language":"de"}'], `left ${leaves}`);
+  }
+});
+
+test('#110: a change that took the waiting one\'s place while set back goes with its account too', async () => {
+  const s = server();
+  const local = storage();
+  const anna = await annaSetBack(s, local, 'read');
+  assert.equal(anna.store.change('countdown_seconds', 9), null);
+  anna.store.forget('anna');
+  await tab(s, local, 'ben', { device: kept('deu', 'eng', { countdownSec: 9 }) }).store.read();
+  assert.deepEqual(s.asked, ['GET ben', 'PATCH ben {"audio_language":"de"}']);
+});
+
+test('#110: a setting made anew on the server that keeps none is a choice of the device again', async () => {
+  const s = server();
+  const local = storage();
+  (await annaSetBack(s, local, 'read')).store.forget('anna');
+  const device = kept('deu', 'eng', { countdownSec: 7 });
+  const ben = tab(s, local, 'ben', { offered: false, device });
+  assert.equal(ben.store.change('countdown_seconds', 7), null);
+  ben.offered = true;
+  await ben.store.read();
+  assert.deepEqual(s.asked, ['GET ben', 'PATCH ben {"audio_language":"de"}', 'PATCH ben {"countdown_seconds":7}']);
+});
+
 test("a deleted account's claim ends, whatever the server; another account's stays", async () => {
   const device = kept('deu', 'eng');
   const s = server();
