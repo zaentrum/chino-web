@@ -48,6 +48,10 @@ export interface RuntimeConfig {
     /** The server keeps the five playback settings with the account
      *  (docs/chino, settings 16.4.9; 16.C33). */
     playbackSettings: boolean;
+    /** The server tells a person's devices of each other: what plays on one
+     *  shows on the others and is controlled from there (spec/portal/
+     *  people.md, A person's own devices). */
+    devices: boolean;
   };
 }
 
@@ -57,7 +61,7 @@ export interface RuntimeConfig {
  * gets the feature hidden rather than offered and then failing.
  */
 export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
-  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown; most_watched?: unknown; history_most_watched?: unknown; playback_settings?: unknown } } | null)
+  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown; most_watched?: unknown; history_most_watched?: unknown; playback_settings?: unknown; devices?: unknown } } | null)
     ?.features;
   return {
     feedback: features?.feedback === true,
@@ -67,6 +71,7 @@ export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
     mostWatched: features?.most_watched === true,
     historyMostWatched: features?.history_most_watched === true,
     playbackSettings: features?.playback_settings === true,
+    devices: features?.devices === true,
   };
 }
 
@@ -118,6 +123,12 @@ export function historyMostWatchedOffered(): boolean {
  *  (lib/accountSettings.ts); else they are this device's. */
 export function playbackSettingsOffered(): boolean {
   return RUNTIME?.features.playbackSettings === true;
+}
+
+/** Whether this server tells a person's devices of each other: without it the
+ *  app keeps no connection and its beat says what it always said. */
+export function devicesOffered(): boolean {
+  return RUNTIME?.features.devices === true;
 }
 
 /** Reads `playback_settings` anew: the server may be another by now, updated

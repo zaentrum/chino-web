@@ -6,7 +6,8 @@ import { changeSetting, usePlaybackSettings, useReadPlaybackSettings } from '../
 import { BugReportDialog } from '../BugReportDialog';
 import { CouldntLoad } from '../CouldntLoad';
 import { LoadingState } from '../LoadingState';
-import { feedbackAvailable } from '../../lib/runtimeConfig';
+import { devicesOffered, feedbackAvailable } from '../../lib/runtimeConfig';
+import { setDevicesShown, useDevicesShown } from '../../hooks/useDevices';
 import { settingsSubtitleLanguages } from '../../lib/subtitles';
 import { caseOf, couldntLoad, failureReason } from '../../lib/loadFailure';
 import { useWatchlistByKind } from '../../hooks/useWatchlistByKind';
@@ -61,8 +62,9 @@ function useSubtitleLanguages() {
  * change applies at once, a field at a time.
  *
  * Its groups, in their order (docs/chino, settings 16.3, 16.4; 16.C1):
- * language, binge watching, watchlist, home rows, feedback, then the server's
- * addons (19.10), about last (16.4.6); each the design system's card with its
+ * language, binge watching, watchlist, home rows, devices (14.C14), feedback,
+ * then the server's addons (19.10), about last (16.4.6); each the design
+ * system's card with its
  * name as the title, in two columns from a computer's width on - language
  * alone in the first. A setting is its name and its value or state, with
  * nothing to explain it (16.C36).
@@ -193,6 +195,8 @@ export function SettingsPage() {
           </Group>
           )}
 
+          <DevicesGroup />
+
           {/* Offered only when this server files reports; otherwise the form would fail. */}
           {feedbackAvailable() && (
             <Group title={SETTINGS_WORDS.feedback}>
@@ -212,6 +216,18 @@ export function SettingsPage() {
 
       {bugDialogOpen && <BugReportDialog onClose={() => setBugDialogOpen(false)} />}
     </div>
+  );
+}
+
+/** Whether this browser shows on the person's other devices (16.3, 14.7.1):
+ *  its own, on at first; there where the server tells devices of each other. */
+function DevicesGroup() {
+  const shown = useDevicesShown();
+  if (!devicesOffered()) return null;
+  return (
+    <Group title={SETTINGS_WORDS.devices}>
+      <Toggle label={SETTINGS_LABELS.devicesShown} value={shown} onChange={setDevicesShown} />
+    </Group>
   );
 }
 

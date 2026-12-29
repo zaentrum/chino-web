@@ -1,0 +1,220 @@
+// What the browser tests of a person's own devices stand in for: the built app
+// served with an invented sign-in and chino-api, its devices routes (the
+// connection, which gives the place to the one that came last, and the
+// answers to asks), and a video element that plays without a stream.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
+
+export interface Connection {
+  id: string;
+  sub: string;
+  res: ServerResponse;
+  over: boolean;
+}
+
+export const TV = {
+  ref: 'd_tv',
+  name: 'Living Room TV',
+  kind: 'tv',
+  connected: true,
+  can: ['play', 'pause'],
+  playing: null,
+};
+
+const b64 = (v: object) => Buffer.from(JSON.stringify(v)).toString('base64url');
+const subOf = (bearer: string | undefined) => {
+  try {
+    return (JSON.parse(Buffer.from(String(bearer).split('.')[1], 'base64url').toString()) as { sub: string }).sub;
+  } catch {
+    return '';
+  }
+};
+
+export function tokenFor(origin: string, sub: string, name = sub): string {
+  const now = Math.floor(Date.now() / 1000);
+  return `${b64({ alg: 'RS256' })}.${b64({ iss: `${origin}/idp`, sub, aud: 'chino', iat: now, exp: now + 7200, name })}.x`;
+}
+
+const TYPES: Record<string, string> = {
+  '.css': 'text/css',
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
+
+export function devicesStand() {
+  const stand = {
+    connections: [] as Connection[],
+    answers: [] as { id: string; sub: string; body: unknown }[],
+    beats: [] as Record<string, unknown>[],
+    /** Whose sign-in the identity service gives next. */
+    who: 'robin',
+    /** Who the hello lists. */
+    devices: [TV] as unknown[],
+    port: 0,
+    live: () => stand.connections.filter((c) => !c.over),
+    say: (c: Connection, event: string, data: unknown) => c.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+    /** A test's own answer under /api/; undefined for the usual one. */
+    answer: null as null | ((path: string) => unknown),
+    start,
+    stop,
+    reset,
+  };
+
+  let dist = '';
+  let server: Server;
+  let opened = 0;
+
+  function reset() {
+    stand.connections.length = 0;
+    stand.answers.length = 0;
+    stand.beats.length = 0;
+    stand.who = 'robin';
+    stand.devices = [TV];
+  }
+
+  function usual(path: string, origin: string): unknown {
+    if (path === '/api/config') {
+      return { apiBase: '', oidcEnabled: true, oidcIssuer: `${origin}/idp`, oidcClientId: { web: 'chino' }, features: { devices: true } };
+    }
+    if (path === '/idp/.well-known/openid-configuration') {
+      return { issuer: `${origin}/idp`, authorization_endpoint: `${origin}/idp/authorize`, token_endpoint: `${origin}/idp/token` };
+    }
+    if (path === '/idp/token') {
+      const token = tokenFor(origin, stand.who);
+      return { access_token: token, id_token: token, token_type: 'Bearer', expires_in: 7200, scope: 'openid' };
+    }
+    if (path === '/api/v1/me/stream-token') return { stream_token: 't', expires_at: new Date(Date.now() + 3_600_000).toISOString() };
+    if (/^\/api\/v1\/items\/[^/]+$/.test(path)) return { id: 'title-1', type: 'movie', title: 'Pioneer One', duration_ms: 600_000 };
+    if (path.endsWith('/play/info')) return { mode: 'packaged', duration_ms: 600_000 };
+    return undefined;
+  }
+
+  async function start(): Promise<void> {
+    dist = mkdtempSync(join(tmpdir(), 'devices-'));
+    execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error']);
+    server = createServer((req, res) => {
+      const origin = `http://${req.headers.host}`;
+      const url = new URL(req.url ?? '/', origin);
+      const path = url.pathname;
+      if (path === '/idp/authorize') {
+        const back = new URLSearchParams({ code: 'c', state: url.searchParams.get('state') ?? '' });
+        return void res.writeHead(302, { location: `${url.searchParams.get('redirect_uri')}?${back}` }).end();
+      }
+      if (path.startsWith('/api/') || path.startsWith('/idp/')) {
+        let body = '';
+        req.on('data', (chunk) => (body += chunk));
+        req.on('end', () => {
+          const bearer = req.headers.authorization?.replace('Bearer ', '');
+          const json = (status: number, out?: unknown) => {
+            res.writeHead(status, { 'content-type': 'application/json' });
+            res.end(out === undefined ? undefined : JSON.stringify(out));
+          };
+          if (path === '/api/v1/me/devices/connect') {
+            const id = (JSON.parse(body) as { device: { id: string } }).device.id;
+            const connection = { id, sub: subOf(bearer), res, over: false };
+            for (const before of stand.live()) {
+              if (before.id === id && before.sub === connection.sub) {
+                before.over = true;
+                before.res.end(': replaced\n\n');
+              }
+            }
+            stand.connections.push(connection);
+            res.on('close', () => (connection.over = true));
+            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+            stand.say(connection, 'hello', { arrived: Date.now(), ref: 'd_me', devices: stand.devices });
+            return;
+          }
+          const asked = path.match(/^\/api\/v1\/me\/devices\/asks\/(.+)$/);
+          if (asked) {
+            stand.answers.push({ id: asked[1], sub: subOf(bearer), body: JSON.parse(body) });
+            return json(204);
+          }
+          if (path === '/api/v1/play/sessions') return json(201, { id: `s${++opened}`, stream: 'pass', beatSeconds: 30 });
+          if (path.startsWith('/api/v1/play/sessions/')) {
+            if (path.endsWith('/beat')) stand.beats.push(JSON.parse(body) as Record<string, unknown>);
+            return json(204);
+          }
+          const out = stand.answer?.(path) ?? usual(path, origin);
+          return json(out === undefined ? 404 : 200, out ?? {});
+        });
+        return;
+      }
+      let file = join(dist, path);
+      if (!existsSync(file) || statSync(file).isDirectory()) file = join(dist, 'index.html');
+      const ext = extname(file);
+      res.writeHead(200, { 'content-type': TYPES[ext] ?? 'application/octet-stream' });
+      if (['.css', '.html', '.js'].includes(ext)) return void res.end(readFileSync(file, 'utf8').replaceAll('/__BASE__/', '/').replaceAll('/__BASE__', ''));
+      res.end(readFileSync(file));
+    });
+    await new Promise<void>((resolve) => server.listen(Number(process.env.BROWSER_PORT ?? 0), '127.0.0.1', resolve));
+    stand.port = (server.address() as AddressInfo).port;
+  }
+
+  function stop(): void {
+    server?.closeAllConnections();
+    server?.close();
+    if (dist) rmSync(dist, { recursive: true, force: true });
+  }
+
+  return stand;
+}
+
+/** A video that plays without a stream: play and pause as the element says
+ *  them, with a length and a place. Runs in the page. */
+export function standInVideo() {
+  Object.defineProperty(window, 'MediaSource', { configurable: true, value: undefined });
+  Object.defineProperty(window, 'ManagedMediaSource', { configurable: true, value: undefined });
+  const of = new WeakMap<HTMLMediaElement, { paused: boolean; at: number }>();
+  const state = (v: HTMLMediaElement) => of.get(v) ?? of.set(v, { paused: true, at: 0 }).get(v)!;
+  const fire = (v: HTMLMediaElement, ...names: string[]) => queueMicrotask(() => names.forEach((n) => v.dispatchEvent(new Event(n))));
+  const proto = HTMLMediaElement.prototype;
+  proto.canPlayType = () => 'probably';
+  proto.load = () => {};
+  proto.play = function play(this: HTMLMediaElement) {
+    if (state(this).paused) {
+      state(this).paused = false;
+      fire(this, 'play', 'playing');
+    }
+    return Promise.resolve();
+  };
+  proto.pause = function pause(this: HTMLMediaElement) {
+    if (!state(this).paused) {
+      state(this).paused = true;
+      fire(this, 'pause');
+    }
+  };
+  Object.defineProperties(proto, {
+    src: {
+      configurable: true,
+      get: () => '',
+      set(this: HTMLMediaElement) {
+        fire(this, 'loadedmetadata', 'loadeddata', 'canplay');
+      },
+    },
+    paused: {
+      configurable: true,
+      get(this: HTMLMediaElement) {
+        return state(this).paused;
+      },
+    },
+    currentTime: {
+      configurable: true,
+      get(this: HTMLMediaElement) {
+        return state(this).at;
+      },
+      set(this: HTMLMediaElement, v: number) {
+        state(this).at = v;
+      },
+    },
+    duration: { configurable: true, get: () => 600 },
+    readyState: { configurable: true, get: () => 4 },
+  });
+  (window as unknown as { catalogs: number }).catalogs = 0;
+  window.addEventListener('chino:catalog-updated', () => (window as unknown as { catalogs: number }).catalogs++);
+}

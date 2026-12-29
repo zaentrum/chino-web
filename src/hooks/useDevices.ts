@@ -1,0 +1,281 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useAuth } from 'react-oidc-context';
+import { oidcUserManager } from '../auth/oidc';
+import { accessTokenOf, storedAccessToken, storedSignInKey } from '../auth/storedSignIn';
+import { tabMayWrite } from '../auth/tabAccount';
+import { deviceKind, deviceName, installationId } from '../lib/device';
+import { answerUrl, canAsk } from '../lib/devices';
+import { DeviceConnection } from '../lib/deviceConnection';
+import { DeviceTabs, NO_DEVICES, type Answer, type Channel, type DeviceState } from '../lib/deviceTabs';
+import { onScreenChange, screenPlayer } from '../lib/devicePlayers';
+import { devicesOffered } from '../lib/runtimeConfig';
+import { subjectOf } from '../lib/streamTokenCache';
+
+// What this tab does for the person's other devices (lib/deviceTabs.ts),
+// where the server says features.devices: one tab of the browser keeps the
+// connection while it is in front or plays, every tab hears what it hears,
+// and a player takes what is asked of it.
+
+/** This tab, among this browser's: a new one for every page load. */
+const TAB = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+/** What this app calls itself to the server. */
+const CLIENT = 'chino-web';
+const CHANNEL = 'chino:devices';
+/** localStorage: "0" where this browser doesn't show on the person's other
+ *  devices. The browser's own, kept for no account. */
+export const SHOWN_KEY = 'chino:devicesShown';
+const SHOWN_CHANGED = 'chino:devices-shown';
+
+function local(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Where storage keeps nothing: the switch as it was last set on this page. */
+let unkeptShown: boolean | null = null;
+
+export function devicesShown(): boolean {
+  try {
+    const kept = local()?.getItem(SHOWN_KEY);
+    if (kept !== null && kept !== undefined) return kept !== '0';
+  } catch {
+    /* storage off */
+  }
+  return unkeptShown ?? true;
+}
+
+export function setDevicesShown(shown: boolean): void {
+  unkeptShown = shown;
+  try {
+    local()?.setItem(SHOWN_KEY, shown ? '1' : '0');
+  } catch {
+    /* storage off, or full */
+  }
+  window.dispatchEvent(new Event(SHOWN_CHANGED));
+}
+
+function subscribeShown(listener: () => void): () => void {
+  window.addEventListener(SHOWN_CHANGED, listener);
+  window.addEventListener('storage', listener);
+  return () => {
+    window.removeEventListener(SHOWN_CHANGED, listener);
+    window.removeEventListener('storage', listener);
+  };
+}
+
+export function useDevicesShown(): boolean {
+  return useSyncExternalStore(subscribeShown, devicesShown);
+}
+
+// ---- what is known, for whoever draws it --------------------------------
+
+let known: DeviceState = NO_DEVICES;
+let refused = false;
+const listeners = new Set<() => void>();
+const catalogListeners = new Set<() => void>();
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function publish(state: DeviceState): void {
+  if (state === known) return;
+  known = state;
+  listeners.forEach((l) => l());
+}
+
+export function devicesState(): DeviceState {
+  return known;
+}
+
+export function useDeviceState(): DeviceState {
+  return useSyncExternalStore(subscribe, devicesState);
+}
+
+function publishRefused(is: boolean): void {
+  if (is === refused) return;
+  refused = is;
+  listeners.forEach((l) => l());
+}
+
+/** The server refuses this browser's connection for now. */
+export function useDevicesRefused(): boolean {
+  return useSyncExternalStore(subscribe, () => refused);
+}
+
+/** The catalog changed, as the devices connection says it (useCatalogEvents). */
+export function onDeviceCatalog(listener: () => void): () => void {
+  catalogListeners.add(listener);
+  return () => {
+    catalogListeners.delete(listener);
+  };
+}
+
+// ---- the tab's part ------------------------------------------------------
+
+function channel(): (Channel & { close(): void }) | null {
+  if (typeof BroadcastChannel === 'undefined') return null;
+  const bc = new BroadcastChannel(CHANNEL);
+  return {
+    post: (message) => bc.postMessage(message),
+    listen: (hear) => {
+      const on = (e: MessageEvent) => hear(e.data);
+      bc.addEventListener('message', on);
+      return () => bc.removeEventListener('message', on);
+    },
+    close: () => bc.close(),
+  };
+}
+
+/** A page cannot set the volume on an iPhone or iPad. */
+function volumeSettable(): boolean {
+  try {
+    const video = document.createElement('video');
+    video.volume = 0.5;
+    return video.volume === 0.5;
+  } catch {
+    return false;
+  }
+}
+
+function thisDevice() {
+  return {
+    device: {
+      id: installationId(local()),
+      name: deviceName(navigator.userAgent, navigator.maxTouchPoints),
+      kind: deviceKind(navigator.userAgent, navigator.maxTouchPoints),
+    },
+    client: CLIENT,
+    shown: devicesShown(),
+    can: canAsk(volumeSettable()),
+  };
+}
+
+/** Mount once (AuthGate). */
+export function useDevices(): void {
+  const auth = useAuth();
+  const bearer = auth.isAuthenticated ? auth.user?.access_token : undefined;
+  const bearerRef = useRef(bearer);
+  bearerRef.current = bearer;
+  // Of the sign-in held, run out or not: a renewal changes nothing here.
+  const account = subjectOf(auth.user?.access_token);
+  // Signed out, or in as another account, in another tab of this browser.
+  const [elsewhere, setElsewhere] = useState(false);
+  const tabsRef = useRef<DeviceTabs | null>(null);
+  const given = useRef(bearer);
+
+  useEffect(() => {
+    setElsewhere(false);
+    if (!account) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== storedSignInKey()) return;
+      const token = e.key === null ? storedAccessToken() : accessTokenOf(e.newValue);
+      setElsewhere(subjectOf(token) !== account);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [account]);
+
+  useEffect(() => {
+    if (!devicesOffered() || !account || elsewhere) return;
+    /** The bearer a request may go with: this tab's account's, and the
+     *  browser's still. */
+    const may = () => {
+      const token = bearerRef.current;
+      if (!token || !tabMayWrite(token)) return undefined;
+      const browser = subjectOf(storedAccessToken());
+      return browser === null || browser === account ? token : undefined;
+    };
+    const between = channel();
+    const tabs = new DeviceTabs({
+      channel: between,
+      account,
+      tab: TAB,
+      connection: (on) =>
+        new DeviceConnection({
+          fetch: (url, init) => fetch(url, init),
+          bearer: may,
+          renewBearer: async () => {
+            const held = may();
+            const next = (await oidcUserManager()?.signinSilent())?.access_token;
+            // Only this account's, and only where the tab may still write.
+            return held && next && next !== held && subjectOf(next) === account ? next : undefined;
+          },
+          body: thisDevice,
+          clocks: () => ({ wall: Date.now(), steady: performance.now() }),
+          random: Math.random,
+          on,
+        }),
+      player: screenPlayer,
+      answer: (askId, answer: Answer) => {
+        const token = may();
+        if (!token) return;
+        // keepalive: an ask that leaves the page is answered all the same.
+        void fetch(answerUrl(askId), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(answer),
+          keepalive: true,
+        }).catch(() => undefined);
+      },
+      clocks: () => ({ wall: Date.now(), steady: performance.now() }),
+      random: Math.random,
+      state: publish,
+      catalog: () => catalogListeners.forEach((l) => l()),
+      refused: publishRefused,
+    });
+    tabsRef.current = tabs;
+    given.current = bearerRef.current;
+    const plays = () => tabs.playing(screenPlayer()?.playing() ?? false);
+    const seen = () => tabs.seen(document.visibilityState === 'visible');
+    const leave = () => tabs.leave();
+    // A page the browser kept and shows again.
+    const back = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      plays();
+      seen();
+    };
+    const again = () => tabs.renew();
+    const switched = (e: StorageEvent) => {
+      if (e.key === SHOWN_KEY) tabs.renew();
+    };
+    document.addEventListener('visibilitychange', seen);
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', back);
+    window.addEventListener('online', again);
+    window.addEventListener(SHOWN_CHANGED, again);
+    window.addEventListener('storage', switched);
+    const unwatch = onScreenChange(plays);
+    plays();
+    seen();
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', back);
+      window.removeEventListener('online', again);
+      window.removeEventListener(SHOWN_CHANGED, again);
+      window.removeEventListener('storage', switched);
+      unwatch();
+      tabs.end();
+      between?.close();
+      tabsRef.current = null;
+      publishRefused(false);
+      publish(NO_DEVICES);
+    };
+  }, [account, elsewhere]);
+
+  // A renewed sign-in: the next connection goes with it, before the server
+  // ends this one with the old.
+  useEffect(() => {
+    if (!bearer || bearer === given.current) return;
+    given.current = bearer;
+    tabsRef.current?.renew();
+  }, [bearer]);
+}

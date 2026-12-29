@@ -35,6 +35,7 @@ test("Settings' chrome in the mono face, lowercase: the heading, the groups' nam
     heading: 'settings',
     language: 'language',
     binge: 'binge watching',
+    devices: 'devices',
     feedback: 'feedback',
     reportBug: 'report a bug',
     addons: 'addons',

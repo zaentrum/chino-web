@@ -9,7 +9,9 @@
 //    (lib/streamTokenCache.ts): the account's stream pass;
 //  - the hero pool, sessionStorage `chino:hero-pool:v5` (lib/heroPool.ts):
 //    the titles the hero rotates, as the account may see them, kept up to an
-//    hour, with the stream pass inside their artwork's addresses.
+//    hour, with the stream pass inside their artwork's addresses;
+//  - who asked for the episode this tab went to, sessionStorage
+//    `chino:askedFrom` (hooks/useAskedPlayer.ts): another device's name.
 //
 // The browser's, for all its tabs and kept for no account by name
 // (forgetBrowserData): forgotten only where the stored sign-in was the
@@ -39,6 +41,9 @@
 
 import { STREAM_TOKEN_KEY } from './streamTokenCache.ts';
 import { HERO_POOL_KEY } from './heroPool.ts';
+
+/** sessionStorage: who asked for the episode this tab is going to. */
+export const ASKED_FROM_KEY = 'chino:askedFrom';
 
 /** A binge session's key is this and its series' id. */
 export const BINGE_SESSION_PREFIX = 'chino:bingeSession:';
@@ -75,6 +80,7 @@ export function forgetTabData(session: KeyStore | null): void {
   if (!session) return;
   remove(session, STREAM_TOKEN_KEY);
   remove(session, HERO_POOL_KEY);
+  remove(session, ASKED_FROM_KEY);
 }
 
 /**

@@ -22,6 +22,8 @@ export const SETTINGS_WORDS = {
   heading: 'settings',
   language: 'language',
   binge: 'binge watching',
+  /** The person's other devices, where the server tells of them (14.10). */
+  devices: 'devices',
   feedback: 'feedback',
   reportBug: 'report a bug',
   /** What the server's addons add (docs/chino, addons in the apps, 19.10). */
@@ -37,6 +39,7 @@ export const SETTINGS_LABELS = {
   autoSkipIntro: 'Auto-skip intros',
   autoPlayNext: 'Auto-play next episode',
   countdown: 'Countdown before skip or next episode',
+  devicesShown: 'Show on my other devices',
   version: 'Version',
   privacy: 'Privacy policy',
 } as const;

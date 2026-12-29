@@ -5,6 +5,8 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BEAT_RETRY_MS,
+  CHANGE_GAP_MS,
   HANDOVER_KEY,
   HANDOVER_MS,
   KEEPS_SESSIONS_KEY,
@@ -891,6 +893,82 @@ test('the code of a refusal is read off an XHR of either response type', () => {
   assert.equal(refusalCode({ response: 'not found' }), '');
   assert.equal(refusalCode({ response: null }), '');
   assert.equal(refusalCode(undefined), '');
+});
+
+test('a change goes in a beat of its own at once, and no two closer than half a second', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  await pass(2_000);
+  at.report = { state: 'paused', positionSec: 14 };
+  p.changed();
+  await pass(0);
+  assert.deepEqual(srv.beats().map((b) => b.body), [{ state: 'paused', positionSec: 14 }]);
+  // A volume dragged: one more, CHANGE_GAP_MS after, with the last value.
+  for (let volume = 80; volume > 40; volume -= 10) {
+    at.report = { state: 'paused', volume };
+    p.changed();
+    await pass(100);
+  }
+  assert.equal(srv.beats().length, 1);
+  await pass(CHANGE_GAP_MS - 400);
+  assert.equal(srv.beats().length, 2);
+  assert.deepEqual(srv.beats()[1].body, { state: 'paused', volume: 50 });
+  // The every-30-seconds beat goes on from the last one.
+  await pass(29_999);
+  assert.equal(srv.beats().length, 2);
+  await pass(1);
+  assert.equal(srv.beats().length, 3);
+  p.close();
+});
+
+test('a change while a beat is out goes after it; none while beats go unanswered', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const { p, at } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  let release!: (a: Answer) => void;
+  srv.answer = (a) => (a.path.endsWith('/beat') ? new Promise<Answer>((done) => (release = done)) : undefined);
+  await pass(1_000);
+  p.changed();
+  await pass(0);
+  at.report = { state: 'paused' };
+  p.changed();
+  await pass(CHANGE_GAP_MS);
+  assert.equal(srv.beats().length, 1);
+  srv.answer = null;
+  release({ status: 204 });
+  await pass(CHANGE_GAP_MS);
+  assert.equal(srv.beats().length, 2);
+  assert.deepEqual(srv.beats()[1].body, { state: 'paused' });
+  srv.answer = (a) => (a.path.endsWith('/beat') ? { status: 500 } : undefined);
+  await pass(1_000);
+  p.changed();
+  await pass(0);
+  assert.equal(srv.beats().length, 3);
+  p.changed();
+  await pass(BEAT_RETRY_MS - 1);
+  assert.equal(srv.beats().length, 3);
+  p.close();
+  p.changed();
+  await pass(60_000);
+  assert.equal(srv.beats().length, 3);
+});
+
+test('loading counts as playing where the session ran out', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const local = memory();
+  const { p, at } = player(srv, { local });
+  await p.start({ itemId: 'title-1' });
+  local.setItem(PLAYING_TAB_KEY, 'tab-2');
+  at.report = { state: 'loading' };
+  srv.answer = (a) => (a.path.endsWith('/beat') ? { status: 410, body: { error: 'session_ended', by: 'timeout' } } : undefined);
+  await pass(30_000);
+  assert.equal(p.isParked(), false);
+  assert.deepEqual(p.state, { kind: 'open', pass: 'pass2' });
+  p.close();
 });
 
 test('the beat\'s word on a video: playing or paused, the second, the height it is named by', () => {

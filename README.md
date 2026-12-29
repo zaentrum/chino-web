@@ -162,6 +162,47 @@ account's subject (`chino:homeRowsHidden:<subject>`), forgotten at a sign-out
 and once the account is deleted. Without the feature the group is left out and
 every row shows.
 
+## A person's own devices
+
+Where `/api/config` says `features.devices`, this browser is one of the
+person's devices
+([contract](https://github.com/zaentrum/zaentrum/blob/main/spec/portal/people.md),
+section A person's own devices; chino's specification, section 14.7):
+
+- **The connection.** `POST /api/v1/me/devices/connect` stays open while the
+  app is signed in and a tab of it is in front or plays
+  (`src/lib/deviceConnection.ts`). It carries the catalog's events, so
+  `GET /api/v1/events` isn't asked then. One that was cut is opened again after
+  1, 2, 4 and then every 8 seconds, and only one that stood for a minute starts
+  at 1 again; after a refusal the app waits what `Retry-After` says, five
+  minutes at most, or a minute, and the catalog's events come from their own
+  route meanwhile. A 401 gets a new bearer and one more try at once.
+- **One for all tabs.** The browser is one device, whatever its tabs
+  (`src/lib/deviceTabs.ts`). One tab holds the connection and passes what it
+  hears on over a `BroadcastChannel`, so no lock is needed and plain http works
+  as https does. A tab that wants the connection asks who holds it and takes it
+  where none answers; the holder says so as its page goes. A holder that
+  answers no more is replaced after about six seconds, and a tab behind others
+  with nothing playing lets go after a minute. Where the server gave the place
+  to another browser with the same installation, this one connects again once
+  it is looked at anew.
+- **Asks.** What another device asks of this one (play, pause, seek, back,
+  forward, skip, next, previous, audio, subtitles, volume, stop) is done by the
+  tab whose player plays, with the same controls as its own buttons
+  (`src/lib/deviceAsks.ts`), and answered by that tab. The player shows its
+  controls with who asked, or "from another device" for a sender without a
+  name; a key, a tap or a click in the player takes that line away. A browser
+  that refuses to start sound without a click answers `needs_click` and stays
+  as it was. An ask older than the server allows is never carried out.
+- **The beat** also says the length, the speed, the tracks, the volume and the
+  part on screen, and goes at every change.
+- **Show on my other devices**, in settings' group **devices**, is this
+  browser's own (`chino:devicesShown`), on at first.
+
+Zap reports nothing of this and takes no asks. A title that the browser plays
+itself, without hls.js, names its audio only where `/play/info` does. Without
+the feature nothing is connected and the beat says what it said before.
+
 ## What the server's addons add
 
 Where `/api/config` says `features.extensions`, the app asks portal-api which

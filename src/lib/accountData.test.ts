@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
-import { BINGE_SESSION_PREFIX, FORGET_ARTWORK, forgetBrowserData, forgetTabData } from './accountData.ts';
+import { ASKED_FROM_KEY, BINGE_SESSION_PREFIX,FORGET_ARTWORK, forgetBrowserData, forgetTabData } from './accountData.ts';
 import { STREAM_TOKEN_KEY } from './streamTokenCache.ts';
 import { HERO_POOL_KEY } from './heroPool.ts';
 
@@ -41,7 +41,7 @@ const SESSION_STAYS = {
   'chino:accountDeleted': '1',
 };
 
-test("16.5.6 what is the account's goes: the tab's stream token and hero pool; the browser's binge sessions, and the worker is asked to drop its artwork", () => {
+test("16.5.6 what is the account's goes: the tab's stream token, hero pool and who asked for its episode;the browser's binge sessions, and the worker is asked to drop its artwork", () => {
   const local = storage({
     ...LOCAL_STAYS,
     [OIDC_USER]: '{"profile":{"sub":"first"}}',
@@ -52,6 +52,7 @@ test("16.5.6 what is the account's goes: the tab's stream token and hero pool; t
     ...SESSION_STAYS,
     [STREAM_TOKEN_KEY]: '{"token":"s","expiresAt":1,"sub":"first"}',
     [HERO_POOL_KEY]: '{"at":1,"entries":[{"backdrop_url":"/api/v1/items/m/backdrop?stream=s"}]}',
+    [ASKED_FROM_KEY]: '{"from":"Alex\'s phone","at":1}',
   });
   const asked: unknown[] = [];
   forgetTabData(session);

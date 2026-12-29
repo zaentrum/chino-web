@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { useCatalogEvents } from '../hooks/useCatalogEvents';
+import { useDevices } from '../hooks/useDevices';
 import { useContributionsReading } from '../hooks/useContributions';
 import { LoadingState } from '../components/LoadingState';
 import { FailureDetails } from '../components/CouldntLoad';
@@ -25,6 +26,9 @@ interface AuthGateProps {
 }
 
 export function AuthGate({ children }: AuthGateProps) {
+  // The person's other devices, where the server tells of them: one
+  // connection for the browser's tabs, which carries the catalog's events too.
+  useDevices();
   // Live catalog refresh: one SSE bridge for the whole app.
   useCatalogEvents();
   // What the server's addons add to the app: asked once signed in, and kept

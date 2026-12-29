@@ -14,9 +14,23 @@ import { getRuntimeConfig } from '../lib/runtimeConfig';
  */
 export function storedAccessToken(): string | null {
   try {
-    const cfg = getRuntimeConfig();
-    if (!cfg) return null;
-    const raw = window.localStorage.getItem(`oidc.user:${cfg.oidcIssuer}:${cfg.oidcClientId.web}`);
+    const key = storedSignInKey();
+    return key === null ? null : accessTokenOf(window.localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+
+/** The key the sign-in is kept under, null before the config names it. */
+export function storedSignInKey(): string | null {
+  const cfg = getRuntimeConfig();
+  return cfg ? `oidc.user:${cfg.oidcIssuer}:${cfg.oidcClientId.web}` : null;
+}
+
+/** The access token in a kept sign-in, as storage says it changed to; null
+ *  for none. */
+export function accessTokenOf(raw: string | null): string | null {
+  try {
     if (!raw) return null;
     const token = JSON.parse(raw)?.access_token;
     return typeof token === 'string' && token ? token : null;

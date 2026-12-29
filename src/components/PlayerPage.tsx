@@ -133,9 +133,15 @@ import {
 } from '../lib/qoe';
 import { extraMasterUrl, findExtra, pickTrailer, trailerFailure, trailerPlayBatch } from '../lib/trailers';
 import { useDeviceCaps } from '../hooks/useDeviceCaps';
+import { askedFromOf, dropAskedFrom, holdAskedFrom, useAskedPlayer, useNoPlayerAsks } from '../hooks/useAskedPlayer';
+import { subjectOf } from '../lib/streamTokenCache';
+import { devicesState } from '../hooks/useDevices';
+import { fullReport, renditionFolder, subtitleId, type AskedControls, type Part, type PlayerStateName } from '../lib/deviceAsks';
+import { fromDevice } from '../lib/deviceWords';
+import { DeviceIcon } from './DeviceIcon';
 import { useItem, type ExtraRef, type TrailerRef } from '../hooks/useItem';
 import { BugReportDialog } from './BugReportDialog';
-import { feedbackAvailable } from '../lib/runtimeConfig';
+import { devicesOffered, feedbackAvailable } from '../lib/runtimeConfig';
 import { CouldntLoadPage, StatusPage } from './StatusPage';
 import { LOADING_NAME, PLAYER_STATUS, switchingTo } from '../lib/playerStatus';
 import { SCREEN_BAR } from '../lib/phoneFrame';
@@ -230,6 +236,9 @@ interface TrackInfo {
   group?: string;
   /** An audio track in the title's original language (12.C10). */
   original?: boolean;
+  /** The folder of the track's playlist beside the master, where a title has
+   *  two audio groups. */
+  rendition?: string;
 }
 
 interface PlayInfo {
@@ -341,6 +350,9 @@ function newQoeState(): QoeState {
 
 // How close to the page going into the background a pause is the browser's.
 const BROWSER_PAUSE_MS = 1_000;
+// How long another device's play waits to see whether the browser refuses it,
+// within the 3 seconds the asker waits.
+const ASKED_PLAY_MS = 2_000;
 const inPictureInPicture = (v: HTMLVideoElement) =>
   document.pictureInPictureElement === v
   || (v as { webkitPresentationMode?: string }).webkitPresentationMode === 'picture-in-picture';
@@ -422,6 +434,17 @@ type NativeAudioVideo = HTMLVideoElement & {
   };
 };
 
+/** Why there is no player for another device's ask, by the session's state;
+ *  null where there is one (hooks/useAskedPlayer.ts). */
+const NO_PLAYER_REASON = {
+  open: null,
+  none: null,
+  opening: 'not_now',
+  busy: 'too_many_streams',
+  stopped: 'session_ended',
+  missing: 'title_not_found',
+} as const;
+
 /**
  * Standalone HTML5 player page. Opens in its own tab from MediaCard via
  * /player/<itemId>. Mounts under AuthGate, so the bearer is always present.
@@ -446,6 +469,7 @@ type NativeAudioVideo = HTMLVideoElement & {
  */
 export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   const { state, session } = usePlaySession('play', { itemId, extraId: extra?.ref.id });
+  useNoPlayerAsks(NO_PLAYER_REASON[state.kind]);
   switch (state.kind) {
     case 'open':
     case 'none':
@@ -1143,9 +1167,9 @@ function Player({
     setReloadKey((k) => k + 1);
   };
 
-  // What the beat says of this player, and what another pass needs of it.
+  // What another pass needs of this player. What the beat says of it is set
+  // further down, with the person's other devices.
   useEffect(() => {
-    session.report = () => reportOf(videoRef.current);
     session.onRenew = () => {
       // hls.js takes a new pass with its next request (xhrSetup). A source
       // not built to do that - no session yet, or a browser playing HLS
@@ -2446,6 +2470,12 @@ function Player({
   // loop pattern as chromeVisibleRef.
   const openMenuRef = useRef(openMenu);
   useEffect(() => { openMenuRef.current = openMenu; }, [openMenu]);
+  // The controls shown as a key or a click shows them, for another device's
+  // ask.
+  const showChromeRef = useRef<() => void>(() => {});
+  // The press that took "from …" away (below): a tap of it leaves the
+  // controls where they are.
+  const tookOverRef = useRef<Event | null>(null);
   useEffect(() => {
     const showChrome = () => {
       setChromeVisible(true);
@@ -2463,6 +2493,7 @@ function Player({
         setOpenMenu(null);
       }, hideAfter);
     };
+    showChromeRef.current = showChrome;
     const el = wrapRef.current;
     if (!el) return;
     // A single tap off a control: where the controls showed it hides them,
@@ -2531,7 +2562,9 @@ function Player({
       }
       // The tap before waited for a second one, and this is not it: it was
       // a single tap, done first.
-      let shown = chromeVisibleRef.current;
+      // A tap that takes "from …" away hides nothing: it counts as if the
+      // controls didn't show yet, which shows them.
+      let shown = chromeVisibleRef.current && tookOverRef.current !== e;
       if (tapped.single) shown = singleTap(tapShownRef.current);
       if (!tapped.taps) {
         // A tap that doesn't count is what it was.
@@ -4124,6 +4157,201 @@ function Player({
     window.location.replace(toApp(leave.to));
   };
 
+  // ---- The person's other devices (lib/deviceAsks.ts) -------------------
+  // What another device asks is done by the same controls as the player's
+  // own, and the controls show with who asked ("" for a sender without a
+  // name), as long as they show.
+  const account = subjectOf(token);
+  const [askedFrom, setAskedFrom] = useState<string | null>(() => askedFromOf(itemId, account));
+  useEffect(() => dropAskedFrom(itemId), [itemId]);
+  useEffect(() => {
+    if (!chromeVisible) setAskedFrom(null);
+  }, [chromeVisible]);
+  // The person in front of the player steers from here on: a key, a tap or a
+  // click takes the line away, and the controls stay.
+  useEffect(() => {
+    if (askedFrom === null) return;
+    const own = (e: Event) => {
+      tookOverRef.current = e;
+      setAskedFrom(null);
+    };
+    window.addEventListener('keydown', own, true);
+    window.addEventListener('pointerdown', own, true);
+    return () => {
+      window.removeEventListener('keydown', own, true);
+      window.removeEventListener('pointerdown', own, true);
+    };
+  }, [askedFrom]);
+  // The part a press could skip now, as the controls offer it: the intro,
+  // the recap, the credits of the last one.
+  const partOnScreen: Part | null = inIntro ? 'intro' : inRecap ? 'recap' : inCredits && !nextEp ? 'credits' : null;
+  const playerState = (): PlayerStateName => {
+    const v = videoRef.current;
+    if (!v || v.ended) return 'paused';
+    if (v.paused) return userWantsPlayingRef.current && buffering && !startPendingRef.current ? 'loading' : 'paused';
+    return v.readyState < HTMLMediaElement.HAVE_FUTURE_DATA ? 'loading' : 'playing';
+  };
+  const folderOf = (url: string | undefined) => renditionFolder(url, playUrl ?? '', window.location.href);
+  // The audio that plays, as the master names its folder; else as /play/info
+  // does.
+  const playingAudioName = () => {
+    const hls = hlsRef.current;
+    return (
+      folderOf(hls?.audioTracks?.[hls.audioTrack]?.url) ??
+      infoRef.current?.audio_tracks?.find((t) => t.index === streamAudioIdxRef.current)?.rendition
+    );
+  };
+  // The menu's track a name stands for: its own rendition first, then the
+  // same one in the other audio group.
+  const audioByName = (name: string): boolean => {
+    const tracks = infoRef.current?.audio_tracks ?? [];
+    const all = hlsRef.current?.allAudioTracks ?? [];
+    const picks = tracks.map((t, place) => all[audioRenditionFor(t, place, all)]);
+    let at = tracks.findIndex((t, i) => t.rendition === name || folderOf(picks[i]?.url) === name);
+    if (at < 0) {
+      at = picks.findIndex((p) => p !== undefined && all.some((a) => a.name === p.name && a.lang === p.lang && folderOf(a.url) === name));
+    }
+    if (at < 0) return false;
+    switchAudio(tracks[at].index);
+    return true;
+  };
+  // As the play button starts it, but a browser that refuses without a click
+  // leaves the player as it was.
+  const askedPlay = async (): Promise<'started' | 'refused'> => {
+    const v = videoRef.current;
+    if (!v) return 'refused';
+    session.act();
+    const wanted = userWantsPlayingRef.current;
+    userWantsPlayingRef.current = true;
+    if (!v.paused) return 'started';
+    const wasMuted = v.muted;
+    // A title the browser never started gets its sound, as from the button.
+    const fromStart = startPendingRef.current;
+    if (fromStart) v.muted = false;
+    notePlayPressed(v);
+    let asked: Promise<void>;
+    try {
+      asked = Promise.resolve(v.play());
+    } catch (e) {
+      asked = Promise.reject(e);
+    }
+    // A source still loading: it starts when it can.
+    const result = await Promise.race([
+      asked.then(
+        () => 'started' as const,
+        (e: unknown) => ((e as { name?: string } | null)?.name === 'NotAllowedError' ? ('refused' as const) : ('started' as const)),
+      ),
+      new Promise<'started'>((done) => window.setTimeout(() => done('started'), ASKED_PLAY_MS)),
+    ]);
+    if (result === 'refused') {
+      v.muted = wasMuted;
+      userWantsPlayingRef.current = wanted;
+      return 'refused';
+    }
+    if (fromStart) {
+      setStartPending(false);
+      setPlayerMuted(false);
+    }
+    return 'started';
+  };
+  // A browser stops a video it played muted where the sound comes on without
+  // a click on the page: it plays on muted then.
+  const askedSound = (change: (v: HTMLVideoElement) => void): 'done' | 'refused' => {
+    const v = videoRef.current;
+    if (!v) return 'done';
+    const playingMuted = !v.paused && v.muted && playerMutedRef.current;
+    change(v);
+    if (playingMuted && !v.muted && v.paused) {
+      v.muted = true;
+      v.play().catch(() => undefined);
+      return 'refused';
+    }
+    return 'done';
+  };
+  const askedControls = (): AskedControls => ({
+    covered: () => bugDialogOpen,
+    stuck: () => (notFound ? 'title_not_found' : !videoRef.current || !playUrl || fatalError ? 'not_now' : null),
+    state: playerState,
+    ended: () => videoRef.current?.ended === true,
+    position: () => videoRef.current?.currentTime ?? 0,
+    duration: () => effectiveDurationRef.current || 0,
+    play: askedPlay,
+    pause: () => {
+      userWantsPlayingRef.current = false;
+      videoRef.current?.pause();
+    },
+    seek: seekTo,
+    part: () => partOnScreen,
+    skip: skipSegment,
+    neighbour: (to, sender) => {
+      const id = extra ? null : to === 'next' ? nextEpisodeId : (episodeNav.prev?.id ?? null);
+      return id
+        ? () => {
+            holdAskedFrom(sender, id, account);
+            goToEpisode(id, to === 'next');
+          }
+        : null;
+    },
+    // The audio once the source is up, the subtitles once both lists of them
+    // have answered; an extra has none.
+    tracksKnown: (kind) =>
+      kind === 'audio' ? (infoSettled || infoRef.current !== null) && sourceUpRef.current : !!extra || (subsSettled && infoSettled),
+    audio: audioByName,
+    subtitles: (name) => {
+      if (name === null) {
+        chooseSub(null);
+        return true;
+      }
+      const sub = mergedSubs.find((s) => s.id === subtitleId(name));
+      if (!sub) return false;
+      chooseSub(sub);
+      return true;
+    },
+    volume: (level) =>
+      askedSound((v) => {
+        v.volume = level / 100;
+        if (level > 0 && v.muted) v.muted = false;
+      }),
+    mute: (m) =>
+      askedSound((v) => {
+        v.muted = m;
+      }),
+    leave: goBack,
+  });
+  useAskedPlayer({
+    controls: askedControls,
+    playing,
+    asked: (from) => {
+      setAskedFrom(from);
+      showChromeRef.current();
+    },
+  });
+  // What the beat says of this player for the others: all of it only where
+  // the server tells devices of each other.
+  session.report = () => {
+    const v = videoRef.current;
+    const base = reportOf(v);
+    if (!v || !devicesOffered()) return base;
+    return fullReport(base, {
+      loading: playerState() === 'loading',
+      known: v.readyState >= HTMLMediaElement.HAVE_METADATA,
+      positionSec: v.currentTime,
+      durationSec: effectiveDurationRef.current || 0,
+      rate: v.playbackRate,
+      audio: playingAudioName(),
+      subtitle: activeSubId,
+      volume: v.volume,
+      muted: v.muted,
+      part: partOnScreen,
+    });
+  };
+  // A beat at every change of it (CHANGE_GAP_MS apart at least); a seek says
+  // its own (onSeeked).
+  useEffect(() => {
+    if (devicesOffered()) session.changed();
+  }, [session, playing, buffering, playbackRate, volume, muted, streamAudioIdx, activeSubId, partOnScreen, effectiveDuration]);
+  const senderKind = askedFrom ? devicesState().devices.find((d) => d.name === askedFrom)?.kind : undefined;
+
   const bugDialog = bugDialogOpen ? (
     <BugReportDialog
       details={fatalError?.tech || undefined}
@@ -4355,7 +4583,13 @@ function Player({
         }}
         onWaiting={() => { setBuffering(true); onStall(); reportEvent('waiting', { t: videoRef.current?.currentTime, q: streamQuality }); qoeWaiting(); }}
         onLoadedData={() => { startedRef.current = true; sourceUpRef.current = true; releaseFrame(); }}
-        onSeeked={() => releaseFrame()}
+        onSeeked={() => {
+          releaseFrame();
+          if (devicesOffered()) session.changed();
+        }}
+        onRateChange={() => {
+          if (devicesOffered()) session.changed();
+        }}
         onPlaying={() => {
           startedRef.current = true; setBuffering(false); setActionLabel(null); reportTrailerPlay();
           releaseFrame();
@@ -4571,9 +4805,18 @@ function Player({
           >
             <House className="w-5 h-5" />
           </button>
-          <h1 className="text-lg font-medium truncate">{displayTitle}</h1>
+          <h1 className="min-w-0 text-lg font-medium truncate">{displayTitle}</h1>
+          {/* Who asked from another device, while the controls show (figure
+              14.20); said to a screen reader once, below. */}
+          {askedFrom !== null && (
+            <div aria-hidden className="ml-auto flex min-w-0 max-w-[60%] shrink-0 items-center gap-2 text-sm text-chino-text">
+              <DeviceIcon kind={senderKind} className="w-4 h-4 shrink-0" />
+              <span className="truncate">{fromDevice(askedFrom)}</span>
+            </div>
+          )}
         </div>
       </div>
+      <p role="status" className="sr-only">{askedFrom !== null ? fromDevice(askedFrom) : ''}</p>
 
       {/* Skip-Intro / Skip-Recap pill: floats above the bottom chrome,
           shown whenever the playhead is inside an intro/recap segment.

@@ -1,0 +1,447 @@
+// The tabs of one browser are one device (spec/portal/people.md, A person's
+// own devices): the server gives the place to the connection that came last,
+// and says `: replaced` to the one before. So one tab keeps the connection,
+// the holder, and tells the others on a channel between them what it hears;
+// an ask is done by the tab that plays, which answers it itself.
+//
+// - A tab that wants to know (in front, or playing) asks who holds it; where
+//   nobody answers, it connects.
+// - The holder says so as it leaves (the page goes, or nothing is left to
+//   keep it for), and another tab connects at once. One that went without a
+//   word answers no more: after two asks unanswered another connects. Asked
+//   rather than told on a timer, as a browser slows a hidden tab's timers,
+//   but not what it hears.
+// - A tab given `: replaced` that hears no holder of its own leaves the place
+//   to whoever took it - another browser with this installation's id - until
+//   it is looked at anew, or a page is loaded anew. One behind others does not
+//   connect.
+// - Where two connect at once the server keeps one; the other hears it and
+//   follows.
+// - While the server refuses the holder, every tab knows it: the catalog then
+//   comes from its own route.
+// - Every message names its account; another account's is not heard.
+//
+// No React and no DOM: deviceTabs.test.ts runs it under node --test.
+
+import { clockSet, withDevice, withoutDevice, type Ask, type Clocks, type Device } from './devices.ts';
+import type { ConnectionEvents } from './deviceConnection.ts';
+
+/** How long a tab waits for a holder to speak up before it connects. */
+export const WHO_MS = 300;
+/** How often a following tab asks whether the holder is there. */
+export const PING_MS = 2_000;
+/** Asks unanswered after which the holder is taken to be gone. */
+const UNANSWERED = 2;
+/** How long the holder waits for the tabs that could do an ask. */
+export const OFFER_MS = 150;
+/** Without a connection this long, the list is no longer true. */
+export const LOST_MS = 10_000;
+/** A tab behind others with nothing playing lets go after this long. */
+export const DORMANT_MS = 60_000;
+
+/** What this browser knows of the person's other devices. */
+export interface DeviceState {
+  /** This browser among them, as the server names it; null until it said. */
+  ref: string | null;
+  devices: Device[];
+}
+
+export const NO_DEVICES: DeviceState = { ref: null, devices: [] };
+
+/** The answer to an ask: the state after it, or why it could not be. */
+export type Answer = { done: true; state?: string; positionSec?: number } | { done: false; reason: string };
+
+export interface Obeyed {
+  answer: Answer;
+  /** What leaves the page, once the answer is on its way. */
+  after?: () => void;
+}
+
+/** A player's page on this tab, as it takes asks (lib/devicePlayers.ts). */
+export interface ScreenPlayer {
+  /** A player with a title, not a page that says why there is none. */
+  real: boolean;
+  playing(): boolean;
+  /** When it last began to play, or came up. */
+  since(): number;
+  /** Does what is asked, unless it no longer holds (null: no answer). */
+  obey(ask: Ask, holds: () => boolean): Promise<Obeyed | null>;
+}
+
+export interface Channel {
+  post(message: unknown): void;
+  /** Calls `hear` with every message of another tab; the call that stops it. */
+  listen(hear: (message: unknown) => void): () => void;
+}
+
+export interface Connection {
+  start(): void;
+  stop(): void;
+  renew(): void;
+}
+
+export interface TabsDeps {
+  /** null where the browser has no channel: every tab for itself. */
+  channel: Channel | null;
+  /** Whose devices: the sign-in's subject. */
+  account: string;
+  /** This tab, of the browser's. */
+  tab: string;
+  connection(on: ConnectionEvents): Connection;
+  player(): ScreenPlayer | null;
+  answer(askId: string, answer: Answer): void;
+  clocks(): Clocks;
+  random(): number;
+  state(state: DeviceState): void;
+  catalog(): void;
+  /** The server refuses the connection, or has taken it again. */
+  refused(is: boolean): void;
+}
+
+type Message =
+  | { t: 'who' | 'ping' | 'here' | 'claim' | 'catalog' | 'refused' | 'taken' }
+  | { t: 'bye'; missed: boolean }
+  | { t: 'state'; state: DeviceState }
+  | { t: 'offer?'; id: string }
+  | { t: 'offer'; id: string; tab: string; playing: boolean; real: boolean; since: number }
+  | { t: 'do'; to: string; ask: Ask; until: number };
+
+/** `asking`: waiting for a holder to speak up. `outbid`: the place is taken
+ *  by one this tab does not hear. */
+export type Role = 'out' | 'asking' | 'follower' | 'holder' | 'outbid';
+
+type Offer = { tab: string; playing: boolean; real: boolean; since: number };
+
+export class DeviceTabs {
+  role: Role = 'out';
+  private readonly d: TabsDeps;
+  private readonly conn: Connection;
+  private readonly unlisten: () => void;
+  private known: DeviceState = NO_DEVICES;
+  private visible = false;
+  private plays = false;
+  private idle: ReturnType<typeof setTimeout> | null = null;
+  private claiming: ReturnType<typeof setTimeout> | null = null;
+  private pinging: ReturnType<typeof setInterval> | null = null;
+  private lostTimer: ReturnType<typeof setTimeout> | null = null;
+  private unanswered = 0;
+  /** `: replaced` came, and no holder was heard since. */
+  private outbidIfSilent = false;
+  /** Something may have been said that this browser did not hear. */
+  private missed = false;
+  private connected = false;
+  /** The server refuses this browser's connection. */
+  private isRefused = false;
+  private ended = false;
+  private routing: Promise<unknown> = Promise.resolve();
+  private doing: Promise<unknown> = Promise.resolve();
+  private readonly offers = new Map<string, Offer[]>();
+
+  constructor(deps: TabsDeps) {
+    this.d = deps;
+    this.conn = deps.connection({
+      hello: (ref, devices) => this.hello(ref, devices),
+      device: (device) => this.tell({ ...this.known, devices: withDevice(this.known.devices, device) }),
+      gone: (ref) => this.tell({ ...this.known, devices: withoutDevice(this.known.devices, ref) }),
+      ask: (ask, until) => {
+        this.routing = this.routing.then(() => this.route(ask, until)).catch(() => undefined);
+      },
+      catalog: () => {
+        this.post({ t: 'catalog' });
+        this.d.catalog();
+      },
+      lost: () => {
+        this.missed = true;
+        this.forgetLater();
+      },
+      replaced: () => {
+        this.role = 'follower';
+        this.outbidIfSilent = true;
+        this.follow();
+      },
+      refused: () => {
+        this.post({ t: 'refused' });
+        this.refusal(true);
+      },
+    });
+    this.unlisten = deps.channel?.listen((m) => this.hear(m)) ?? (() => {});
+  }
+
+  state(): DeviceState {
+    return this.known;
+  }
+
+  /** The tab is in front, or behind others. */
+  seen(visible: boolean): void {
+    const came = visible && !this.visible;
+    this.visible = visible;
+    // Looked at anew, a tab that left the place to another takes it up.
+    if (came && (this.role === 'outbid' || (this.role === 'follower' && this.outbidIfSilent))) {
+      this.stopTimers();
+      this.outbidIfSilent = false;
+      this.role = 'out';
+    }
+    this.weigh();
+  }
+
+  /** A title plays on this tab, or no longer. */
+  playing(plays: boolean): void {
+    this.plays = plays;
+    this.weigh();
+  }
+
+  /** The sign-in was renewed, or this device says something else of itself. */
+  renew(): void {
+    if (this.role === 'holder') this.conn.renew();
+  }
+
+  /** The page goes: the others are told, and one of them connects. */
+  leave(): void {
+    if (this.idle !== null) clearTimeout(this.idle);
+    this.idle = null;
+    this.visible = false;
+    this.plays = false;
+    this.rest();
+  }
+
+  /** For good: the account left, or the app. */
+  end(): void {
+    if (this.ended) return;
+    this.leave();
+    this.ended = true;
+    this.unlisten();
+  }
+
+  // ---- whether to hold, follow or rest ---------------------------------
+
+  private weigh(): void {
+    if (this.ended) return;
+    if (this.visible || this.plays) {
+      if (this.idle !== null) clearTimeout(this.idle);
+      this.idle = null;
+      this.want();
+    } else if (this.role !== 'out' && this.idle === null) {
+      this.idle = setTimeout(() => {
+        this.idle = null;
+        this.rest();
+      }, DORMANT_MS);
+    }
+  }
+
+  private want(): void {
+    if (this.role !== 'out') return;
+    if (!this.d.channel) {
+      this.claim();
+      return;
+    }
+    this.role = 'asking';
+    this.post({ t: 'who' });
+    this.claimIn(WHO_MS + this.d.random() * 100);
+  }
+
+  private rest(): void {
+    if (this.role === 'holder') {
+      this.post({ t: 'bye', missed: this.missed });
+      this.conn.stop();
+    }
+    this.stopTimers();
+    this.role = 'out';
+    this.refusal(false);
+    // Not kept up from here on: a tab in front again asks anew.
+    this.tell(NO_DEVICES, false);
+  }
+
+  private claimIn(ms: number): void {
+    if (this.claiming !== null) clearTimeout(this.claiming);
+    this.claiming = setTimeout(() => this.claim(), ms);
+  }
+
+  private claim(): void {
+    this.stopTimers();
+    this.role = 'holder';
+    this.outbidIfSilent = false;
+    // Back after letting go, with no holder to have heard anything meanwhile.
+    if (this.connected) this.missed = true;
+    this.connected = false;
+    this.post({ t: 'claim' });
+    this.conn.start();
+    // What was known holds only so long without a hello.
+    this.forgetLater();
+  }
+
+  private follow(): void {
+    if (this.claiming !== null) clearTimeout(this.claiming);
+    this.claiming = null;
+    if (this.lostTimer !== null) clearTimeout(this.lostTimer);
+    this.lostTimer = null;
+    this.unanswered = 0;
+    if (this.pinging !== null) return;
+    this.pinging = setInterval(() => {
+      if (this.unanswered < UNANSWERED) {
+        this.unanswered++;
+        this.post({ t: 'ping' });
+        return;
+      }
+      if (this.outbidIfSilent) {
+        this.stopTimers();
+        this.role = 'outbid';
+        this.tell(NO_DEVICES, false);
+        return;
+      }
+      // It went without a word.
+      this.missed = true;
+      this.claim();
+    }, PING_MS);
+  }
+
+  private stopTimers(): void {
+    if (this.claiming !== null) clearTimeout(this.claiming);
+    if (this.pinging !== null) clearInterval(this.pinging);
+    if (this.lostTimer !== null) clearTimeout(this.lostTimer);
+    this.claiming = null;
+    this.pinging = null;
+    this.lostTimer = null;
+  }
+
+  private refusal(is: boolean): void {
+    if (is === this.isRefused) return;
+    this.isRefused = is;
+    this.d.refused(is);
+  }
+
+  // ---- what is known ----------------------------------------------------
+
+  private hello(ref: string, devices: Device[]): void {
+    if (this.lostTimer !== null) clearTimeout(this.lostTimer);
+    this.lostTimer = null;
+    this.connected = true;
+    if (this.isRefused) this.post({ t: 'taken' });
+    this.refusal(false);
+    this.tell({ ref, devices });
+    if (this.missed) {
+      this.missed = false;
+      this.post({ t: 'catalog' });
+      this.d.catalog();
+    }
+  }
+
+  private forgetLater(): void {
+    if (this.lostTimer !== null) return;
+    this.lostTimer = setTimeout(() => {
+      this.lostTimer = null;
+      this.tell(NO_DEVICES);
+    }, LOST_MS);
+  }
+
+  private tell(state: DeviceState, share = true): void {
+    if (state === this.known) return;
+    this.known = state;
+    if (share && this.role === 'holder') this.post({ t: 'state', state });
+    this.d.state(state);
+  }
+
+  // ---- the other tabs ---------------------------------------------------
+
+  private post(message: Message): void {
+    this.d.channel?.post({ ...message, account: this.d.account });
+  }
+
+  private hear(raw: unknown): void {
+    if (this.ended) return;
+    const m = raw as (Message & { account?: string }) | null;
+    if (!m || m.account !== this.d.account) return;
+    switch (m.t) {
+      case 'who':
+        if (this.role !== 'holder') return;
+        if (this.known.ref) this.post({ t: 'state', state: this.known });
+        else this.post({ t: 'here' });
+        if (this.isRefused) this.post({ t: 'refused' });
+        return;
+      case 'ping':
+        if (this.role === 'holder') this.post({ t: 'here' });
+        return;
+      case 'here':
+      case 'claim':
+      case 'state':
+        if (this.role !== 'asking' && this.role !== 'follower') return;
+        if (m.t === 'state') this.tell(m.state, false);
+        this.unanswered = 0;
+        this.outbidIfSilent = false;
+        if (this.role === 'asking' || this.claiming !== null) {
+          this.role = 'follower';
+          this.follow();
+        }
+        return;
+      case 'bye':
+        if (this.role !== 'asking' && this.role !== 'follower') return;
+        this.missed ||= m.missed;
+        this.outbidIfSilent = false;
+        // The tab that plays first, then the one in front.
+        this.claimIn(this.plays ? 0 : this.visible ? 30 + this.d.random() * 50 : 100 + this.d.random() * 200);
+        return;
+      case 'catalog':
+        if (this.role !== 'holder') this.d.catalog();
+        return;
+      case 'refused':
+      case 'taken':
+        if (this.role !== 'holder') this.refusal(m.t === 'refused');
+        return;
+      case 'offer?': {
+        const p = this.d.player();
+        if (p) this.post({ t: 'offer', id: m.id, tab: this.d.tab, playing: p.playing(), real: p.real, since: p.since() });
+        return;
+      }
+      case 'offer':
+        this.offers.get(m.id)?.push(m);
+        return;
+      case 'do':
+        if (m.to === this.d.tab) this.obey(m.ask, m.until);
+        return;
+    }
+  }
+
+  // ---- asks -------------------------------------------------------------
+
+  /** The holder's: to the tab that plays, else to one that has a player. */
+  private async route(ask: Ask, until: number): Promise<void> {
+    const own = this.d.player();
+    if (own?.playing() || !this.d.channel) {
+      this.obey(ask, until);
+      return;
+    }
+    const offers: Offer[] = own ? [{ tab: this.d.tab, playing: false, real: own.real, since: own.since() }] : [];
+    this.offers.set(ask.id, offers);
+    this.post({ t: 'offer?', id: ask.id });
+    await new Promise((done) => setTimeout(done, OFFER_MS));
+    this.offers.delete(ask.id);
+    const best = [...offers].sort(
+      (a, b) => Number(b.playing) - Number(a.playing) || Number(b.real) - Number(a.real) || b.since - a.since,
+    )[0];
+    // No player anywhere: this tab says so.
+    if (!best || best.tab === this.d.tab) this.obey(ask, until);
+    else this.post({ t: 'do', to: best.tab, ask, until });
+  }
+
+  /** One after the other; an answer does not hold up the next. */
+  private obey(ask: Ask, until: number): void {
+    const read = this.d.clocks();
+    const holds = () => {
+      const now = this.d.clocks();
+      return now.wall <= until && !clockSet(read, now);
+    };
+    this.doing = this.doing.then(async () => {
+      // Measured again right before it is done.
+      if (this.ended || !holds()) return;
+      const player = this.d.player();
+      let obeyed: Obeyed | null;
+      try {
+        obeyed = player ? await player.obey(ask, holds) : { answer: { done: false, reason: 'not_now' } };
+      } catch {
+        obeyed = { answer: { done: false, reason: 'cannot_play' } };
+      }
+      if (!obeyed || this.ended) return;
+      this.d.answer(ask.id, obeyed.answer);
+      obeyed.after?.();
+    });
+  }
+}

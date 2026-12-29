@@ -1,7 +1,8 @@
-// Settings' group about in a DOM (docs/chino, settings 16.4.6; 16.C8): the
-// version this build of the app was given, under the groups.
+// Settings' groups in a DOM: about (docs/chino, settings 16.4.6; 16.C8), the
+// version this build of the app was given, under the groups; and devices
+// (spec/chino/casting.md 14.C14), one switch of this browser's own.
 
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import list from '../../../harness/recorded/list.json';
 import { TOKEN } from '../../test/auth';
@@ -10,9 +11,9 @@ import { pass, serve } from '../../test/server';
 vi.mock('react-oidc-context', () => import('../../test/auth'));
 
 /** The page as the app draws it; each test gets the app's modules anew. */
-async function settingsPage({ addons = false } = {}) {
+async function settingsPage({ addons = false, devices = false } = {}) {
   serve((_method, path) => {
-    if (path === '/api/config') return { body: { oidcEnabled: true, oidcIssuer: 'https://sign-in.example', features: { extensions: addons } } };
+    if (path === '/api/config') return { body: { oidcEnabled: true, oidcIssuer: 'https://sign-in.example', features: { extensions: addons, devices } } };
     if (path.startsWith('/api/portal/contributions/chino?')) return { body: list.body };
     if (path === '/api/v1/subtitles/languages') return { body: { languages: ['en'] } };
     return undefined;
@@ -72,6 +73,25 @@ test('16.4.6: a build that was given no version says dev', async () => {
 test('16.3.1: about is the last group, after the addons', async () => {
   await settingsPage({ addons: true });
   expect(groups().slice(-2)).toEqual(['addons', 'about']);
+});
+
+test('14.C14: a server without features.devices: no group devices', async () => {
+  await settingsPage();
+  expect(groups()).not.toContain('devices');
+  expect(screen.queryByRole('switch', { name: 'Show on my other devices' })).toBeNull();
+});
+
+test('14.C14: devices has one switch, on at first; off is kept in this browser', async () => {
+  await settingsPage({ devices: true });
+  const group = within(screen.getByRole('heading', { level: 2, name: 'devices' }).closest('section')!);
+  expect(group.getAllByRole('switch')).toHaveLength(1);
+  const shown = group.getByRole('switch', { name: 'Show on my other devices' }) as HTMLInputElement;
+  expect(shown.checked).toBe(true);
+  fireEvent.click(shown);
+  expect(shown.checked).toBe(false);
+  expect(window.localStorage.getItem('chino:devicesShown')).toBe('0');
+  fireEvent.click(shown);
+  expect(window.localStorage.getItem('chino:devicesShown')).toBe('1');
 });
 
 test("16.4.5: a report's details name the same version", async () => {

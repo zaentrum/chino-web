@@ -77,6 +77,13 @@ export class FakeHls {
   destroyed = false;
   levels: unknown[] = [];
   allAudioTracks: unknown[] = [];
+  audioTracks: unknown[] = [];
+  audioTrack = 0;
+  /** What the player asked for last as its audio. */
+  audioOption: unknown = null;
+  setAudioOption(option: unknown): void {
+    this.audioOption = option;
+  }
   loadLevel = 0;
   startLevel = -1;
   loadingEnabled = true;

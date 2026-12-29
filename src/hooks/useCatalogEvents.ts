@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from 'react-oidc-context';
+import { devicesOffered } from '../lib/runtimeConfig';
+import { onDeviceCatalog, useDevicesRefused } from './useDevices';
 
 // Live catalog refresh. chino-api tails the pipeline's Kafka topics and pushes
 // thin catalog.updated notifications over SSE (/api/v1/events); this hook
@@ -13,6 +15,11 @@ import { useAuth } from 'react-oidc-context';
 // sign-in that reconnects. A renewal that finds the stream open dispatches
 // nothing: the grids would start at their first page again every few minutes.
 // A token that has run out is not tried again once the server refuses it.
+//
+// Where the server says features.devices, the connection of hooks/useDevices.ts
+// carries these events, and one connection serves the two: this hook then asks
+// for none of its own, and only debounces what that one says. While the server
+// refuses that connection, this hook's own route serves as before.
 
 export const CATALOG_UPDATED = 'chino:catalog-updated';
 const DEBOUNCE_MS = 1500;
@@ -25,6 +32,9 @@ export function useCatalogEvents() {
   const auth = useAuth();
   // Not with one that has run out, while the start renews it (AuthGate).
   const token = auth.isAuthenticated ? auth.user?.access_token : undefined;
+  const refused = useDevicesRefused();
+  const overDevices = devicesOffered() && !refused;
+  const wasOver = useRef(overDevices);
 
   useEffect(() => {
     if (!token) return;
@@ -40,6 +50,16 @@ export function useCatalogEvents() {
         window.dispatchEvent(new Event(CATALOG_UPDATED));
       }, DEBOUNCE_MS);
     };
+
+    // The devices connection says when the catalog changed, and when it may
+    // have missed that. Refused, it may have since it was last heard.
+    if (wasOver.current && !overDevices) missed.current = true;
+    wasOver.current = overDevices;
+    const heard = overDevices ? onDeviceCatalog(dispatch) : null;
+    if (heard && missed.current) {
+      missed.current = false;
+      dispatch();
+    }
 
     async function connect() {
       while (!stopped) {
@@ -81,16 +101,17 @@ export function useCatalogEvents() {
         }
       }
     }
-    void connect();
+    if (!heard) void connect();
     return () => {
       stopped = true;
       abort.abort();
+      heard?.();
       if (debounce) {
         window.clearTimeout(debounce);
         missed.current = true;
       }
     };
-  }, [token]);
+  }, [token, overDevices]);
 }
 
 /**

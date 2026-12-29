@@ -60,10 +60,24 @@ export interface PlayTitle {
 
 /** What a beat says of the player. */
 export interface PlayReport {
-  state: 'playing' | 'paused';
+  /** 'loading', and everything below `height`, only for a server that says
+   *  features.devices (lib/deviceAsks.ts fullReport): an older one refuses
+   *  'loading'. */
+  state: 'playing' | 'paused' | 'loading';
   positionSec?: number;
   height?: number;
+  durationSec?: number;
+  rate?: number;
+  audio?: string;
+  subtitle?: string | null;
+  volume?: number;
+  muted?: boolean;
+  part?: 'intro' | 'recap' | 'credits' | null;
 }
+
+/** No two beats for a change closer than this: a volume being dragged sends
+ *  at most two a second. */
+export const CHANGE_GAP_MS = 500;
 
 /** The beat's word on the video on show: a player with none rests. */
 export function reportOf(
@@ -246,6 +260,9 @@ export class PlaySession {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private sentAt = 0;
   private beating: Promise<CheckResult> | null = null;
+  /** A change waiting for its beat, and one that came while a beat was out. */
+  private changeTimer: ReturnType<typeof setTimeout> | null = null;
+  private changedSince = false;
   private opening: Promise<CheckResult> | null = null;
   private closed = false;
   private handed = false;
@@ -340,7 +357,12 @@ export class PlaySession {
     this.stopTimer();
     this.opening = this.openWithin().then((opened) => {
       this.opening = null;
-      return this.take(opened);
+      const result = this.take(opened);
+      if (this.changedSince) {
+        this.changedSince = false;
+        this.changed();
+      }
+      return result;
     });
     return this.opening;
   }
@@ -399,7 +421,7 @@ export class PlaySession {
   private retry(): void {
     if (this.closed || this.parked || this.state.kind !== 'none') return;
     // Not while this player rests and another tab plays (ended).
-    if (this.report().state !== 'playing' && this.anotherTab()) {
+    if (this.report().state === 'paused' && this.anotherTab()) {
       this.parked = true;
       return;
     }
@@ -477,6 +499,30 @@ export class PlaySession {
     this.timer = null;
   }
 
+  private stopChange(): void {
+    if (this.changeTimer !== null) clearTimeout(this.changeTimer);
+    this.changeTimer = null;
+  }
+
+  /** The player changed something a beat says - a start, a pause, a seek, a
+   *  track, the speed, the volume: one goes soon, for the person's other
+   *  devices. While beats go unanswered it waits for the next one due. */
+  changed(): void {
+    if (this.closed || this.parked || !this.session || this.failures > 0) return;
+    if (this.beating || this.opening) {
+      this.changedSince = true;
+      return;
+    }
+    if (this.changeTimer !== null) return;
+    this.changeTimer = setTimeout(
+      () => {
+        this.changeTimer = null;
+        void this.beat();
+      },
+      Math.max(0, this.sentAt + CHANGE_GAP_MS - Date.now()),
+    );
+  }
+
   /** A beat, or another opening, where one is due: called on what a throttled
    *  tab still hears - the video's time, the tab seen again, the network
    *  back. */
@@ -497,7 +543,7 @@ export class PlaySession {
    *  parked player opens one only once it plays again. */
   check(): Promise<CheckResult> {
     if (this.parked && !this.closed) {
-      return this.report().state === 'playing' ? this.reopen() : Promise.resolve('unknown');
+      return this.report().state !== 'paused' ? this.reopen() : Promise.resolve('unknown');
     }
     return this.beat();
   }
@@ -511,12 +557,19 @@ export class PlaySession {
     }
     this.beating = this.sendBeat(s).finally(() => {
       this.beating = null;
+      if (this.changedSince) {
+        this.changedSince = false;
+        this.changed();
+      }
     });
     return this.beating;
   }
 
   private async sendBeat(s: Session): Promise<CheckResult> {
     this.stopTimer();
+    // This beat says what a change waiting for one would have.
+    this.stopChange();
+    this.changedSince = false;
     this.sentAt = Date.now();
     const bearer = this.d.bearer();
     if (!bearer || !this.d.mayWrite(bearer)) {
@@ -555,7 +608,7 @@ export class PlaySession {
       this.schedule(s.beatMs - (Date.now() - this.sentAt));
       return 'alive';
     }
-    if (r.status === 410) return this.ended(s, j, report.state === 'playing');
+    if (r.status === 410) return this.ended(s, j, report.state !== 'paused');
     // The server keeps no sessions any more.
     if (r.status === 404) {
       this.without();
@@ -632,6 +685,7 @@ export class PlaySession {
     if (this.closed) return;
     this.closed = true;
     this.stopTimer();
+    this.stopChange();
     if (this.session && !this.handed) this.end(this.session.id);
   }
 
