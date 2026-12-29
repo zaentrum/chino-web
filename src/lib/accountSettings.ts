@@ -510,7 +510,11 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
     },
     change(field, value) {
       const who = mine();
-      if (!who) return null;
+      if (!who) {
+        // The press is the device's to keep, also where the account left.
+        onDevice(field, null);
+        return null;
+      }
       if (!parts.offered()) {
         // A change that still waits from before a rollback gives way to
         // this later one, which the device keeps too.

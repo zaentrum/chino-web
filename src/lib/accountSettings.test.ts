@@ -638,6 +638,36 @@ test('#110: a change that took the waiting one\'s place while set back goes with
   assert.deepEqual(s.asked, ['GET ben', 'PATCH ben {"audio_language":"de"}']);
 });
 
+test('#110: a press that takes the waiting one\'s place after a reload on the set-back server goes with its account', async () => {
+  const s = server();
+  const local = storage();
+  const device = kept('deu', 'eng');
+  const offline = tab(s, local, 'anna', { device });
+  s.down = true;
+  await offline.store.read();
+  await offline.store.change('countdown_seconds', 4);
+  s.down = false;
+  // Loaded anew, set back already: nothing of the change is on the device yet.
+  const anna = tab(s, local, 'anna', { offered: false, device });
+  assert.equal(anna.store.change('countdown_seconds', 9), null);
+  anna.store.forget('anna');
+  s.asked.length = 0;
+  await tab(s, local, 'ben', { device: kept('deu', 'eng', { countdownSec: 9 }) }).store.read();
+  assert.deepEqual(s.asked, ['GET ben', 'PATCH ben {"audio_language":"de"}']);
+});
+
+test('#110: a press after the account left in another tab is a choice of the device again', async () => {
+  const s = server();
+  const local = storage();
+  const anna = await annaSetBack(s, local, 'read');
+  const other = tab(s, local, 'anna', { offered: false, device: afterAnna });
+  anna.store.forget('anna');
+  other.store.heard(COPY_PREFIX + 'anna', null);
+  assert.equal(other.store.change('countdown_seconds', 7), null);
+  await tab(s, local, 'ben', { device: kept('deu', 'eng', { countdownSec: 7 }) }).store.read();
+  assert.deepEqual(s.asked, ['GET ben', 'PATCH ben {"audio_language":"de"}', 'PATCH ben {"countdown_seconds":7}']);
+});
+
 test('#110: a setting made anew on the server that keeps none is a choice of the device again', async () => {
   const s = server();
   const local = storage();
