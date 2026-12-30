@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState, type RefObject } from 'react';
+import { useEffect, useReducer, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { Loader2, MonitorSmartphone, Pause, Play } from 'lucide-react';
 import { useStreamToken } from '../hooks/useStreamToken';
 import { sessionStore, useBarDevices } from '../hooks/useBarDevices';
@@ -29,6 +29,11 @@ const controls = loadLater(() => import('./DeviceControls'));
 // over the part of the bar that opens the controls.
 const BUTTON = 'relative flex h-[48px] w-[48px] shrink-0 items-center justify-center disabled:opacity-40';
 const MARK = 'h-[24px] w-[24px]';
+
+// A key held down presses once: Enter clicks a button at every repeat.
+const once = (e: KeyboardEvent) => {
+  if (e.key === 'Enter' && e.repeat) e.preventDefault();
+};
 
 export function DeviceBar() {
   const hidden = useDeviceBarHidden();
@@ -217,6 +222,7 @@ function Bar({
           aria-haspopup="dialog"
           onPointerDown={() => (onBar.current = bar.ref)}
           onKeyDown={(e) => {
+            once(e);
             if (!e.repeat) onBar.current = bar.ref;
           }}
           onClick={() => {
@@ -247,6 +253,7 @@ function Bar({
           title={DEVICE_WORDS.devices}
           aria-haspopup="dialog"
           aria-expanded={open}
+          onKeyDown={once}
           onClick={() => {
             setOpen(true);
             void list.load().then((here) => (here ? redraw() : setOpen(false)));
@@ -263,6 +270,7 @@ function Bar({
           disabled={!press.can}
           onPointerDown={() => (begun.current = { ref: bar.ref, do: press.do })}
           onKeyDown={(e) => {
+            once(e);
             if (!e.repeat) begun.current = { ref: bar.ref, do: press.do };
           }}
           onClick={() => {

@@ -283,6 +283,40 @@ test("the player's keys", async ({ page }) => {
   expect(asked().slice(before)).toEqual(['stop']);
 });
 
+/** Enter held down on what has the focus. */
+async function holdEnter(page: Page, repeats = 8) {
+  await page.keyboard.down('Enter');
+  for (let i = 0; i < repeats; i++) {
+    await page.waitForTimeout(100);
+    await page.keyboard.down('Enter');
+  }
+  await page.keyboard.up('Enter');
+  await page.waitForTimeout(300);
+}
+
+test('14.C20: Enter held on pause, next episode or stop asks once; on forward it goes on', async ({ page }) => {
+  await open(page);
+  stand.asked = () => ({ ms: 40, body: { state: 'paused', positionSec: 1043 } });
+  for (const name of ['play', 'next episode', 'stop']) {
+    stand.asks.length = 0;
+    await button(page, name).focus();
+    await holdEnter(page);
+    expect(stand.asks, name).toHaveLength(1);
+  }
+  stand.asks.length = 0;
+  await button(page, 'forward 10 seconds').focus();
+  await holdEnter(page);
+  expect(stand.asks.length).toBeGreaterThan(2);
+});
+
+test('14.C20: Enter held on close does not open them again', async ({ page }) => {
+  await open(page);
+  await button(page, 'close').focus();
+  await holdEnter(page, 6);
+  await expect(controls(page)).toHaveCount(0);
+  await expect(opener(page)).toBeFocused();
+});
+
 test('two tabs: each has its controls, and each asks', async ({ page, context }) => {
   await open(page);
   const other = await context.newPage();

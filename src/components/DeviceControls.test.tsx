@@ -536,6 +536,56 @@ test('14.C20: a held key asks for the next step only when the one before is answ
   expect(s.asks).toHaveLength(2);
 });
 
+test('14.C20: a held Enter presses every button once; back and forward alone go on with it', async () => {
+  const s = await open([tv({ part: 'intro' }), TABLET]);
+  await press('audio and subtitles');
+  // Whether the browser would click the button for this key down.
+  const clicks = (on: Element, repeat: boolean, k = 'Enter') => fireEvent.keyDown(on, { key: k, repeat });
+  const once = [
+    ...['close', 'devices', 'previous episode', 'pause', 'next episode', 'skip intro', 'audio and subtitles', 'volume, 80%', 'stop'].map(
+      (name) => button(name),
+    ),
+    inControls().getByRole('menuitemradio', { name: /German/ }),
+    inControls().getByRole('menuitem', { name: 'more languages' }),
+  ];
+  for (const el of once) {
+    expect(clicks(el, false)).toBe(true);
+    expect(clicks(el, true)).toBe(false);
+  }
+  // Only Enter clicks: another key held down is left as it is.
+  expect(clicks(button('pause'), true, 'a')).toBe(true);
+  for (const name of ['back 10 seconds', 'forward 10 seconds']) {
+    expect(clicks(button(name), false)).toBe(true);
+    expect(clicks(button(name), true)).toBe(true);
+  }
+  s.to.answer = () => 'never';
+  await press('forward 10 seconds');
+  expect(clicks(button('forward 10 seconds'), true)).toBe(false);
+  await key('Escape');
+  await press('devices');
+  const row = within(screen.getByRole('dialog', { name: 'devices' })).getByRole('button', { name: /Sprite Fright/ });
+  expect(clicks(row, true)).toBe(false);
+  // The bar's own three: held on close, Enter opens nothing again.
+  await key('Escape', {}, screen.getByRole('dialog', { name: 'devices' }));
+  await press('close');
+  await pass(100);
+  await settle();
+  expect(controls()).toBeNull();
+  for (const name of [/on Living Room TV/, 'devices', 'pause']) {
+    const el = within(bar()!).getByRole('button', { name });
+    expect(clicks(el, false)).toBe(true);
+    expect(clicks(el, true)).toBe(false);
+  }
+});
+
+test('14.C20: a held space asks once, also after its answer is there', async () => {
+  const s = await open();
+  await key(' ');
+  expect(asked(s)).toEqual([{ do: 'pause' }]);
+  for (let i = 0; i < 3; i++) await key(' ', { repeat: true });
+  expect(s.asks).toHaveLength(1);
+});
+
 test("14.C20: the person's own pause at the TV while an ask is out; then the button asks what it says", async () => {
   const s = await open();
   let answer = (_: Response) => {};

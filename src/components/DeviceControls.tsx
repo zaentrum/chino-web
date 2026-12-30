@@ -310,6 +310,12 @@ export default function DeviceControls({
     return () => window.removeEventListener('keydown', down);
   }, []);
 
+  // A key held down presses once: Enter clicks a button at every repeat, and
+  // only the steps go on with one (`pressing`).
+  const once = (e: ReactKeyboardEvent) => {
+    if (e.key === 'Enter' && e.repeat && !(e.target as Element).closest('[data-steps]')) e.preventDefault();
+  };
+
   // Tab stays in the dialog. The list keeps its own.
   const trap = (e: ReactKeyboardEvent) => {
     if (e.key !== 'Tab' || list) return;
@@ -331,7 +337,7 @@ export default function DeviceControls({
 
   const stepButton = (to: 'back' | 'forward', word: string, icon: ReactNode) =>
     can.includes(to) ? (
-      <button type="button" className="cc-button" aria-label={word} title={word} disabled={off} {...pressing(to, `${to} ${title}`, () => step(to))}>
+      <button type="button" data-steps className="cc-button" aria-label={word} title={word} disabled={off} {...pressing(to, `${to} ${title}`, () => step(to))}>
         {remote.busy(to) ? (
           spinner
         ) : (
@@ -364,6 +370,7 @@ export default function DeviceControls({
       aria-label={titleLine(playing) ?? nameOf(device.name)}
       tabIndex={-1}
       data-nc-screen={ncScreen()}
+      onKeyDownCapture={once}
       onKeyDown={trap}
     >
       <div className="cc-tool">
