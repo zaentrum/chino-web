@@ -26,6 +26,7 @@ import {
 import { TRY_AGAIN, removedTitle, streamFailureReason } from '../lib/loadFailure';
 import { START_PLAYBACK, START_PLAYBACK_BUTTON, UNMUTE, UNMUTE_LOOK } from '../lib/chromeWords';
 import { playFromPress } from '../lib/startPlayback';
+import { isPersonsPause } from '../lib/outsidePause';
 import { newId } from '../lib/plainHttp';
 import { HELD_FRAME, frameToHold, releasesHeldFrame } from '../lib/heldFrame';
 import {
@@ -706,12 +707,13 @@ function Player({
   // pause and the src change was internal (token silent-renew, quality
   // switch, audio switch). Defaults to true (page opens with the intent
   // to watch); explicit user pause flips it false, explicit user play
-  // flips it back. NOT touched by the native onPause/onPlay listeners
-  // because those fire on browser-initiated transitions too (buffering,
-  // stall, src reload), which would defeat the gate.
+  // flips it back. The element's own pause and play count too where they are
+  // the person's - a media key, a headset, the picture-in-picture window -
+  // and not the browser's (buffering, stall, src reload), which would defeat
+  // the gate (takePause, onPlay).
   const userWantsPlayingRef = useRef(true);
-  // The source on the element has loaded and not been taken down; and a pause
-  // that only the element told of (keepPause).
+  // The source on the element has loaded and not been taken down; and the wish
+  // went on the element's word alone (takePause).
   const sourceUpRef = useRef(false);
   const pausedByElementRef = useRef(false);
   // A pause that comes as the page goes into the background is the browser's
@@ -722,17 +724,29 @@ function Player({
   // This source has been paused: its next play is the viewer's act, not the
   // source starting by itself (onPlay).
   const pausedSourceRef = useRef(false);
-  // A source about to be taken down for another: paused where the element
-  // says so - a media key, the picture-in-picture window - the next one stays
-  // paused too.
+  // A pause nobody pressed in the player: the person's takes their wish to
+  // play with it (lib/outsidePause.ts).
+  const takePause = (v: HTMLVideoElement) => {
+    const persons = isPersonsPause({
+      wanted: userWantsPlayingRef.current,
+      paused: v.paused,
+      sourceUp: sourceUpRef.current,
+      browsers: browserPausedRef.current,
+      ended: v.ended,
+      failed: !!v.error,
+      startPending: startPendingRef.current,
+      aheadSec: bufferedAheadOf(v),
+    });
+    if (!persons) return;
+    userWantsPlayingRef.current = false;
+    pausedByElementRef.current = true;
+  };
+  // A source about to be taken down for another: a pause the element has not
+  // told of yet is read first, so that the next one stays paused too.
   const keepPause = () => {
     const v = videoRef.current;
-    if (!v || !sourceUpRef.current) return;
+    if (v) takePause(v);
     sourceUpRef.current = false;
-    if (v.paused && !browserPausedRef.current && !v.ended && !startPendingRef.current && userWantsPlayingRef.current) {
-      userWantsPlayingRef.current = false;
-      pausedByElementRef.current = true;
-    }
   };
 
   // The video muted by the player, not the viewer: the browser refused to
@@ -3381,7 +3395,16 @@ function Player({
         // A pause just before it is the browser's too.
         hiddenAtRef.current = hiddenAt;
         const el = videoRef.current;
-        if (el && hiddenAt - pausedAtRef.current <= BROWSER_PAUSE_MS && !inPictureInPicture(el)) browserPausedRef.current = true;
+        if (el && hiddenAt - pausedAtRef.current <= BROWSER_PAUSE_MS && !inPictureInPicture(el)) {
+          browserPausedRef.current = true;
+          // Taken for the person's by then: the wish comes back, and the wait.
+          if (pausedByElementRef.current) {
+            pausedByElementRef.current = false;
+            userWantsPlayingRef.current = true;
+            setBuffering(true);
+            setActionLabel(PLAYER_STATUS.reconnecting);
+          }
+        }
         return;
       }
       if (hiddenAt === 0) return;
@@ -4392,11 +4415,10 @@ function Player({
         // onLoadedMetadata, which IS gated.
         playsInline
         onPlay={() => {
-          // Played again by the element itself (a media key): wanted again.
-          if (pausedByElementRef.current) {
-            pausedByElementRef.current = false;
-            userWantsPlayingRef.current = true;
-          }
+          // The player plays only what is wanted: any other play is the
+          // person's (a media key), and wanted from here on.
+          pausedByElementRef.current = false;
+          userWantsPlayingRef.current = true;
           if (pausedSourceRef.current) {
             pausedSourceRef.current = false;
             session.act();
@@ -4408,6 +4430,7 @@ function Player({
           pausedAtRef.current = Date.now();
           browserPausedRef.current = document.visibilityState === 'hidden'
             && pausedAtRef.current - hiddenAtRef.current <= BROWSER_PAUSE_MS && !inPictureInPicture(e.currentTarget);
+          takePause(e.currentTarget);
           setPlaying(false);
           reportEvent('pause', { t: e.currentTarget.currentTime });
           // Browser-initiated pauses (network underrun, decode hiccup)

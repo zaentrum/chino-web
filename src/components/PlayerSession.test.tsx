@@ -595,9 +595,14 @@ for (const [name, failsFirst] of [
   });
 }
 
-/** A media key or the picture-in-picture window: only the element says so. */
-async function pausedByElement(video: HTMLVideoElement) {
+/** A media key or the picture-in-picture window: only the element says so,
+ *  with `ahead` seconds of the stream still buffered. A stall has none. */
+async function pausedByElement(video: HTMLVideoElement, ahead = 30) {
   Object.defineProperty(video, 'paused', { configurable: true, value: true });
+  Object.defineProperty(video, 'buffered', {
+    configurable: true,
+    get: () => ({ length: 1, start: () => 0, end: () => video.currentTime + ahead }),
+  });
   await act(async () => void fireEvent.pause(video));
 }
 const plays = () => vi.mocked(window.HTMLMediaElement.prototype.play).mock.calls.length;
@@ -651,6 +656,20 @@ test('a film paused by a media key stays paused when its source is refused and b
   await act(async () => FakeHls.last.refuse(410, gone));
   await settle();
   expect(FakeHls.instances.length).toBe(2);
+  await loads(video);
+  expect(plays()).toBe(before);
+});
+
+test('a film paused by a media key stays paused when its source goes before the element has told of it', async () => {
+  const server = playServer();
+  ranOutOnce(server);
+  const view = await open();
+  const video = playingAt(view, 300);
+  Object.defineProperty(video, 'paused', { configurable: true, value: true });
+  Object.defineProperty(video, 'buffered', { configurable: true, value: { length: 1, start: () => 0, end: () => 330 } });
+  const before = plays();
+  await act(async () => FakeHls.last.refuse(410, gone));
+  await settle();
   await loads(video);
   expect(plays()).toBe(before);
 });
@@ -832,7 +851,7 @@ test('overtaken by another tab: the player playing on after a stall is no act', 
   const server = overtakenByAnotherTab();
   const view = await open();
   const video = playingAt(view, 300);
-  await pausedByElement(video);
+  await pausedByElement(video, 0);
   await act(async () => void fireEvent.canPlay(video));
   await starts(video);
   expect(openingsOf(server)).toBe(1);
