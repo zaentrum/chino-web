@@ -48,6 +48,7 @@ import { fullscreenWay, pressFullscreen, type FullscreenVideo } from '../lib/ful
 import { usePictureLayers } from '../hooks/usePictureLayers';
 import { renewStreamToken, useStreamToken } from '../hooks/useStreamToken';
 import { usePlaySession } from '../hooks/usePlaySession';
+import { countdownStands, isPausedNotWaiting, useCountdown } from '../hooks/useCountdown';
 import { DroppedSource, RESUME_WAIT_MS, askAgain, refusalCode, reportOf, retryAfterMs, withPass, type PlaySession } from '../lib/playSession';
 import { PlayingElsewhere, StreamStopped } from './StreamLimits';
 import { parseTrickplayVTT, findTrickplayCue, type TrickplayCue } from '../lib/trickplay';
@@ -950,7 +951,6 @@ function Player({
   const [nextEpFetched, setNextEpFetched] = useState(false);
   // Auto-play-next countdown. Active while we're inside a credits segment
   // AND we have a next episode AND the user hasn't cancelled.
-  const [autoNextSec, setAutoNextSec] = useState<number | null>(null);
   const [autoNextDismissed, setAutoNextDismissed] = useState(false);
 
   // Post-credits preview countdown. Same shape as autoNext, but armed
@@ -959,13 +959,11 @@ function Player({
   // the credits). When auto-play-next is ON the teaser plays and a
   // countdown advances to the next episode; the user can cancel to keep
   // watching. When OFF, only a manual "Next episode" button shows.
-  const [previewNextSec, setPreviewNextSec] = useState<number | null>(null);
   const [previewNextDismissed, setPreviewNextDismissed] = useState(false);
 
   // Binge-mode auto-skip intro state. Same shape as autoNext: a
   // descending second counter that fires the skip on 0, plus a flag
   // for the user's "Watch intro" cancel.
-  const [autoSkipIntroSec, setAutoSkipIntroSec] = useState<number | null>(null);
   const [autoSkipIntroDismissed, setAutoSkipIntroDismissed] = useState(false);
 
   // Pre-skip-at-prepare. Captured once at mount from `?binge=1`; the
@@ -2862,61 +2860,37 @@ function Player({
     reportEvent('mark_watched', { at: displayedCurrent, via: inCredits ? 'credits' : 'p95' });
   }, [inCredits, displayedCurrent, effectiveDuration, token, itemId]);
 
+  // The three countdowns below stand while the title is paused
+  // (hooks/useCountdown.ts).
+  const countStands = countdownStands(videoRef.current, userWantsPlayingRef.current, buffering, startPendingRef.current);
+
   // Auto-play-next countdown: starts when we enter credits AND have a
-  // next episode AND haven't been dismissed. Each second decrement; on
-  // 0, navigate to the next episode. Resets if user seeks out of credits.
+  // next episode AND haven't been dismissed; on 0, navigate to the next
+  // episode. Resets if user seeks out of credits.
   // Gated by the binge setting — if the user turned auto-play-next off
   // (or the whole binge mode), the Next Episode card still shows but
   // without an auto-firing countdown.
-  useEffect(() => {
-    const wantAuto =
-      settings.binge.enabled && settings.binge.autoPlayNext;
-    if (!inCredits || !nextEp || autoNextDismissed || !wantAuto) {
-      setAutoNextSec(null);
-      return;
-    }
-    if (autoNextSec == null) setAutoNextSec(settings.binge.countdownSec);
-    const t = window.setInterval(() => {
-      setAutoNextSec((n) => {
-        if (n == null) return n;
-        if (n <= 1) {
-          window.clearInterval(t);
-          goToEpisode(nextEp.id, true);
-          return 0;
-        }
-        return n - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(t);
-  }, [inCredits, nextEp, autoNextDismissed, autoNextSec, settings.binge.enabled, settings.binge.autoPlayNext, settings.binge.countdownSec]);
+  const autoNextSec = useCountdown(
+    inCredits && !!nextEp && !autoNextDismissed && settings.binge.enabled && settings.binge.autoPlayNext,
+    settings.binge.countdownSec,
+    countStands,
+    () => {
+      if (nextEp) goToEpisode(nextEp.id, true);
+    },
+  );
 
   // Post-credits preview auto-advance: while inside a preview teaser AND
   // there's a next episode AND auto-play-next is on, run a countdown and
   // advance on 0. Unlike credits, the teaser keeps PLAYING under the
   // card — it's real content, not credits to skip. Cancel keeps the
   // teaser playing; auto-play-next OFF shows only a manual button (no
-  // countdown, so this effect no-ops).
-  useEffect(() => {
-    const wantAuto = settings.binge.enabled && settings.binge.autoPlayNext;
-    if (!inPreview || !nextEpisodeId || previewNextDismissed || !wantAuto) {
-      setPreviewNextSec(null);
-      return;
-    }
-    if (previewNextSec == null) setPreviewNextSec(settings.binge.countdownSec);
-    const t = window.setInterval(() => {
-      setPreviewNextSec((n) => {
-        if (n == null) return n;
-        if (n <= 1) {
-          window.clearInterval(t);
-          goToNextEpisode();
-          return 0;
-        }
-        return n - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inPreview, nextEpisodeId, previewNextDismissed, previewNextSec, settings.binge.enabled, settings.binge.autoPlayNext, settings.binge.countdownSec]);
+  // countdown).
+  const previewNextSec = useCountdown(
+    inPreview && !!nextEpisodeId && !previewNextDismissed && settings.binge.enabled && settings.binge.autoPlayNext,
+    settings.binge.countdownSec,
+    countStands,
+    goToNextEpisode,
+  );
 
   // Pre-skip-at-prepare. Mirrors chino-androidtv's `preSkippedIntro`
   // path: when the player launches with `?binge=1` (the auto-advance
@@ -2960,30 +2934,12 @@ function Player({
   // user has the setting on, run a settings.binge.countdownSec count
   // and then jump to the end of the intro. Cancellable with the
   // "Watch intro" button on the overlay.
-  useEffect(() => {
-    const wantAuto =
-      settings.binge.enabled &&
-      settings.binge.autoSkipIntro &&
-      isBingeContin;
-    if (!inIntro || !wantAuto || autoSkipIntroDismissed) {
-      setAutoSkipIntroSec(null);
-      return;
-    }
-    if (autoSkipIntroSec == null) setAutoSkipIntroSec(settings.binge.countdownSec);
-    const t = window.setInterval(() => {
-      setAutoSkipIntroSec((n) => {
-        if (n == null) return n;
-        if (n <= 1) {
-          window.clearInterval(t);
-          skipSegment('intro');
-          return 0;
-        }
-        return n - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inIntro, isBingeContin, autoSkipIntroDismissed, autoSkipIntroSec, settings.binge.enabled, settings.binge.autoSkipIntro, settings.binge.countdownSec]);
+  const autoSkipIntroSec = useCountdown(
+    inIntro && !autoSkipIntroDismissed && settings.binge.enabled && settings.binge.autoSkipIntro && isBingeContin,
+    settings.binge.countdownSec,
+    countStands,
+    () => skipSegment('intro'),
+  );
 
   // Record the binge session the first time the player actually
   // starts producing frames (not just on mount). Half-a-second
@@ -4188,7 +4144,7 @@ function Player({
   const playerState = (): PlayerStateName => {
     const v = videoRef.current;
     if (!v || v.ended) return 'paused';
-    if (v.paused) return userWantsPlayingRef.current && buffering && !startPendingRef.current ? 'loading' : 'paused';
+    if (v.paused) return isPausedNotWaiting(v, userWantsPlayingRef.current, buffering, startPendingRef.current) ? 'paused' : 'loading';
     return v.readyState < HTMLMediaElement.HAVE_FUTURE_DATA ? 'loading' : 'playing';
   };
   const folderOf = (url: string | undefined) => renditionFolder(url, playUrl ?? '', window.location.href);
