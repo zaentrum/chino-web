@@ -113,6 +113,9 @@ export function App() {
       }));
     };
     window.addEventListener('popstate', onPop);
+    // The controls' history is asked at the page's start, now that its steps
+    // are heard: a page loaded on their step takes it back at once.
+    browserControlsHistory();
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 

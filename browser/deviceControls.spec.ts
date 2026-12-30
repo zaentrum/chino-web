@@ -141,6 +141,27 @@ test('ten times opened and closed by mouse, by keys and by back: nothing is left
   await expect(page.getByRole('heading', { name: 'about' })).toBeVisible();
 });
 
+test('14.C20: after a reload with them open, one back leaves the page, and the bar opens them again', async ({ page }) => {
+  await home(page);
+  // A step of the person's own behind the page with the bar.
+  for (const path of ['/me', '/settings']) await page.goto(`http://127.0.0.1:${stand.port}${path}`);
+  await expect(bar(page)).toContainText('paused on Living Room TV');
+  const onTheirStep = () => page.evaluate(() => (window.history.state as Record<string, unknown> | null)?.['chino:controls'] === true);
+  await opener(page).click();
+  await expect(controls(page)).toBeVisible();
+  await page.reload();
+  await expect(bar(page)).toContainText('paused on Living Room TV');
+  await expect.poll(onTheirStep).toBe(false);
+  await expect(controls(page)).toHaveCount(0);
+  await opener(page).click();
+  await expect(controls(page)).toBeVisible();
+  await page.reload();
+  await expect(bar(page)).toContainText('paused on Living Room TV');
+  await expect.poll(onTheirStep).toBe(false);
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/me');
+});
+
 test('the page behind is not reached by the keyboard and does not scroll', async ({ page }) => {
   await open(page);
   for (let i = 0; i < 30; i++) {

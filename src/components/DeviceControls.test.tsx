@@ -150,6 +150,7 @@ function Harness() {
   useEffect(() => {
     const pop = () => void browserControlsHistory().popped();
     window.addEventListener('popstate', pop);
+    browserControlsHistory();
     return () => window.removeEventListener('popstate', pop);
   }, []);
   return <DeviceBar />;
