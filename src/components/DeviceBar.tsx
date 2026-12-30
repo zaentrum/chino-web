@@ -3,12 +3,14 @@ import { Loader2, MonitorSmartphone, Pause, Play } from 'lucide-react';
 import { useStreamToken } from '../hooks/useStreamToken';
 import { sessionStore, useBarDevices } from '../hooks/useBarDevices';
 import { useDeviceBarHidden } from '../hooks/useBarHidden';
+import { devicesState, onDeviceState } from '../hooks/useDevices';
 import { useSendAsk } from '../hooks/useSendAsk';
 import { withStreamToken } from '../lib/artwork';
 import { browserControlsHistory } from '../lib/controlsStep';
 import { barDevice, plays, pressOf, progress, stateWord, titleLine, type AskOutcome, type PlayingDevice } from '../lib/deviceBar';
 import { DEVICE_WORDS, barLine } from '../lib/deviceBarWords';
 import { chooseDevice, chosenDevice } from '../lib/deviceHeld';
+import { laneOf } from '../lib/deviceLane';
 import type { Device } from '../lib/devices';
 import { loadLater } from '../lib/loadLater';
 import { FadeImage } from './FadeImage';
@@ -149,8 +151,13 @@ function Bar({
   const streamToken = useStreamToken();
   const [open, setOpen] = useState(false);
   const devicesButton = useRef<HTMLButtonElement>(null);
-  // One ask at a time for a device.
+  // Pressed and not answered yet, waiting for its turn included.
   const out = useRef(new Set<string>());
+  // What a press that waits leaves, where the bar goes before its turn.
+  const waits = useRef(new Set<() => void>());
+  useEffect(() => () => waits.current.forEach((leave) => leave()), []);
+  const latest = useRef({ bar, by });
+  latest.current = { bar, by };
   // What the button showed as a press on it began, which device and what it
   // asks of it: both can change before the press ends (the bar turns, the
   // device pauses by itself), and then nothing is asked. The controls open for
@@ -177,22 +184,54 @@ function Bar({
   }, [state]);
 
   const press = pressOf(bar);
-  const send = async () => {
+  const send = () => {
     const { ref, name } = bar;
+    const act = press.do;
     if (!press.can || out.current.has(ref)) return;
-    // Word of the device newer than this takes a banner away, also where it
-    // comes before the answer does.
-    const heardAt = bar.heardAt;
     out.current.add(ref);
     setSaid(null);
     redraw();
     void banner.load().then(redraw);
-    const outcome = await sendAsk(ref, { do: press.do }, by);
-    out.current.delete(ref);
-    redraw();
-    if (outcome !== 'done' && outcome !== 'silent') {
-      setSaid({ ref, name, outcome, heardAt });
-    }
+    // One ask of a device is out at a time, over the whole page
+    // (lib/deviceLane.ts). A press that has to wait asks only where the button
+    // still says the same as its turn comes, and is given up as soon as a word
+    // of the device says it no longer does.
+    const lane = laneOf(ref);
+    const says = (d: Device | undefined) => !!d && d.ref === ref && plays(d) && pressOf(d).do === act && pressOf(d).can;
+    let unhear = () => {};
+    const leave = () => {
+      unhear();
+      lane.leave(turn);
+      waits.current.delete(leave);
+    };
+    const over = () => {
+      out.current.delete(ref);
+      redraw();
+    };
+    const giveUp = () => {
+      leave();
+      over();
+    };
+    const turn = () => {
+      const { bar: now, by: me } = latest.current;
+      if (!says(now)) return giveUp();
+      leave();
+      const release = lane.take();
+      // Word of the device newer than the ask takes a banner away, also where
+      // it comes before the answer does.
+      const heardAt = now.heardAt;
+      void sendAsk(ref, { do: act }, me).then((outcome) => {
+        release();
+        over();
+        if (outcome !== 'done' && outcome !== 'silent') setSaid({ ref, name, outcome, heardAt });
+      });
+    };
+    if (!lane.out) return turn();
+    waits.current.add(leave);
+    lane.wait(turn);
+    unhear = onDeviceState(() => {
+      if (!says(devicesState().devices.find((d) => d.ref === ref))) giveUp();
+    });
   };
 
   const title = titleLine(bar.playing);
@@ -277,7 +316,7 @@ function Bar({
             const on = begun.current;
             begun.current = null;
             // A click without a press before it (assistive tools) is as shown.
-            if (on === null || (on.ref === bar.ref && on.do === press.do)) void send();
+            if (on === null || (on.ref === bar.ref && on.do === press.do)) send();
           }}
           className={`${BUTTON} me-[8px] text-chino-fg md:me-[16px]`}
         >

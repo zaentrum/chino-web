@@ -34,6 +34,7 @@ import {
   volumeOf,
   type Told,
 } from '../lib/deviceControls';
+import { laneOf } from '../lib/deviceLane';
 import { Remote, type AskBody, type Control, type Pressed } from '../lib/deviceRemote';
 import { ASK_MS } from '../lib/deviceSend';
 import type { Device } from '../lib/devices';
@@ -117,6 +118,7 @@ export default function DeviceControls({
         };
       },
       itemId: () => titleOf(latest.current.device.playing),
+      lane: laneOf(device.ref),
       now: () => Date.now(),
       after: (ms, run) => {
         const timer = window.setTimeout(run, ms);

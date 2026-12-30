@@ -5,6 +5,7 @@
 // under node --test.
 
 import type { AskOutcome } from './deviceBar.ts';
+import type { Lane } from './deviceLane.ts';
 import type { AskAct } from './deviceSend.ts';
 
 export type { AskAct };
@@ -64,6 +65,8 @@ export interface RemoteDeps {
   send(ask: AskBody): Promise<Reply>;
   /** What the device plays now. */
   itemId(): string | null | undefined;
+  /** One ask of the device is out at a time, on the whole page. */
+  lane: Lane;
   now(): number;
   after(ms: number, run: () => void): () => void;
   /** An answer came, of what was pressed. */
@@ -77,7 +80,6 @@ const isStep = (p: Pressed) => p.control === 'back' || p.control === 'forward';
 export class Remote {
   private waiting: Pressed[] = [];
   private out: Pressed | null = null;
-  private lastLevel = -Infinity;
   private stopTimer: (() => void) | null = null;
   private readonly deps: RemoteDeps;
 
@@ -138,6 +140,7 @@ export class Remote {
     const before = this.waiting.length;
     this.waiting = this.waiting.filter(which);
     if (!this.waiting.some((p) => p.control === 'volume')) this.wake();
+    if (!this.waiting.length) this.deps.lane.leave(this.turn);
     if (this.waiting.length !== before) this.deps.changed();
   }
 
@@ -146,36 +149,48 @@ export class Remote {
     this.stopTimer = null;
   }
 
+  /** Its turn on the lane, or the level's time: it looks at what waits. */
+  private readonly turn = (): void => {
+    const before = this.waiting.length;
+    this.pump();
+    if (this.waiting.length !== before) this.deps.changed();
+  };
+
   private pump(): void {
-    if (this.out) return;
+    const { lane } = this.deps;
     const playing = this.deps.itemId();
     this.waiting = this.waiting.filter((p) => p.itemId === undefined || p.itemId === playing);
-    const wait = this.lastLevel + VOLUME_MS - this.deps.now();
+    if (!this.waiting.length) return lane.leave(this.turn);
+    // An ask of the device is out, this one's own or another's.
+    if (lane.out) return lane.wait(this.turn);
+    // A clock that was set back holds no level up.
+    const since = this.deps.now() - lane.levelAt;
+    const wait = since < 0 ? 0 : VOLUME_MS - since;
     const at = this.waiting.findIndex((p) => p.control !== 'volume' || wait <= 0);
     if (at < 0) {
       // Only a level that is too soon: it goes when its time has come.
-      if (this.waiting.length && !this.stopTimer) {
-        this.stopTimer = this.deps.after(wait, () => {
-          this.stopTimer = null;
-          this.pump();
-          this.deps.changed();
-        });
-      }
+      this.stopTimer ??= this.deps.after(wait, () => {
+        this.stopTimer = null;
+        this.turn();
+      });
       return;
     }
     const [pressed] = this.waiting.splice(at, 1);
     this.out = pressed;
     if (pressed.control === 'volume') {
-      this.lastLevel = this.deps.now();
+      lane.levelAt = this.deps.now();
       this.wake();
     }
+    const release = lane.take();
+    // What still waits keeps its place on the lane.
+    if (this.waiting.length) lane.wait(this.turn);
     void this.deps
       .send(pressed.ask)
       .catch((): Reply => ({ outcome: 'no_answer' }))
-      .then((reply) => this.answer(pressed, reply));
+      .then((reply) => this.answer(pressed, reply, release));
   }
 
-  private answer(pressed: Pressed, reply: Reply): void {
+  private answer(pressed: Pressed, reply: Reply, release: () => void): void {
     this.out = null;
     // A device that doesn't answer is asked nothing that waited, so that
     // nothing happens there later; a refusal ends the steps that waited. The
@@ -185,6 +200,7 @@ export class Remote {
     const twin = reply.outcome === 'cannot_play' ? pressed.twin : undefined;
     if (twin) this.waiting.unshift({ control: pressed.control, ask: twin, itemId: pressed.itemId });
     else this.deps.answered(pressed, reply);
+    release();
     this.pump();
     this.deps.changed();
   }

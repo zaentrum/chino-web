@@ -34,8 +34,10 @@ beforeEach(async () => {
   await setVisibility('visible');
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // What is still out gives up, and frees the device for the next test.
+  await pass(10_000);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

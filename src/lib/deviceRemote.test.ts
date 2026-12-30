@@ -2,10 +2,12 @@
 // (lib/deviceRemote.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { newLane } from './deviceLane.ts';
 import { Remote, STEPS_WAITING, VOLUME_MS, type AskBody, type Control, type Pressed, type Reply } from './deviceRemote.ts';
 
-/** A device that answers when the test says so, and a clock the test moves. */
-function device() {
+/** A device that answers when the test says so, and a clock the test moves;
+ *  `lane` for two that ask one device. */
+function device(lane = newLane()) {
   const sent: { ask: AskBody; at: number; answer(reply?: Partial<Reply>): Promise<void> }[] = [];
   const answered: { control: Control; reply: Reply }[] = [];
   const timers: { at: number; run(): void }[] = [];
@@ -40,6 +42,7 @@ function device() {
         });
       }),
     itemId: () => d.item,
+    lane,
     now: () => d.now,
     after: (ms, run) => {
       const timer = { at: d.now + ms, run };
@@ -219,11 +222,57 @@ test('14.C20: a 5.1 track refused with cannot_play is asked once more as its twi
   assert.equal(other.sent.length, 1);
 });
 
+test('14.C20: two that ask one device send one at a time, in the order they began to wait', async () => {
+  const lane = newLane();
+  const first = device(lane);
+  const second = device(lane);
+  first.remote.press(forward);
+  first.remote.press(level(30));
+  // Closed with its level waiting, and another asks the same device.
+  first.remote.close();
+  second.remote.press(level(50));
+  second.remote.press(back);
+  assert.equal(second.sent.length, 0);
+  assert.equal(second.remote.busy('back'), true);
+  await first.sent[0].answer();
+  assert.deepEqual(first.bodies().at(-1), { do: 'volume', level: 30 });
+  assert.equal(second.sent.length, 0);
+  await first.sent[1].answer();
+  // The level of the one before is half a second old: the step goes first.
+  assert.deepEqual(second.bodies(), [{ do: 'back' }]);
+  await second.sent[0].answer();
+  await second.pass(VOLUME_MS);
+  assert.deepEqual(second.bodies(), [{ do: 'back' }, { do: 'volume', level: 50 }]);
+});
+
+test('14.C20: a clock that was set back holds no level up', async () => {
+  const d = device();
+  d.remote.press(level(10));
+  await d.sent[0].answer();
+  d.now -= 60_000;
+  d.remote.press(level(20));
+  assert.deepEqual(d.bodies().at(-1), { do: 'volume', level: 20 });
+});
+
+test('14.C20: what waits for another ask is looked at again as its turn comes', async () => {
+  const lane = newLane();
+  const first = device(lane);
+  const second = device(lane);
+  first.remote.press(pause);
+  second.remote.press(forward);
+  second.item = 'item-2';
+  await first.sent[0].answer();
+  assert.equal(second.sent.length, 0);
+  assert.equal(second.remote.idle, true);
+  assert.equal(lane.out, false);
+});
+
 test('14.C20: an ask that throws counts as not answered', async () => {
   const answered: string[] = [];
   const remote = new Remote({
     send: () => Promise.reject(new Error('no')),
     itemId: () => 'item-1',
+    lane: newLane(),
     now: () => 0,
     after: () => () => {},
     answered: (_, reply) => answered.push(reply.outcome),

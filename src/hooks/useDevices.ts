@@ -116,6 +116,10 @@ export function devicesState(): DeviceState {
   return known;
 }
 
+/** `hear` at every word of the devices, as it comes; returns the call that
+ *  stops it. */
+export const onDeviceState = (hear: () => void): (() => void) => subscribe(hear);
+
 export function useDeviceState(): DeviceState {
   return useSyncExternalStore(subscribe, devicesState);
 }

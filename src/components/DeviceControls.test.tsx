@@ -35,7 +35,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   cleanup();
-  await pass(100);
+  // What is still out gives up, and frees the device for the next test.
+  await pass(10_000);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -647,6 +648,68 @@ test('14.C20: a held space asks once, also after its answer is there', async () 
   expect(asked(s)).toEqual([{ do: 'pause' }]);
   for (let i = 0; i < 3; i++) await key(' ', { repeat: true });
   expect(s.asks).toHaveLength(1);
+});
+
+/** Closes the controls and lets their step back happen. */
+async function leave() {
+  await press('close');
+  await pass(100);
+  await settle();
+}
+const inBar = (name: string) => within(bar()!).getByRole('button', { name });
+
+test('14.C20: one ask is out at a time, also over a close and a reopening, and from the bar', async () => {
+  const s = await open();
+  const answer = hold(s);
+  await press('forward 10 seconds');
+  await leave();
+  // The bar's button waits its turn.
+  fireEvent.click(inBar('pause'));
+  await settle();
+  expect(inBar('pause').getAttribute('aria-busy')).toBe('true');
+  await openControls();
+  await press('back 10 seconds');
+  expect(asked(s)).toEqual([{ do: 'forward' }]);
+  expect(busy('back 10 seconds')).toBe(true);
+  await answer();
+  expect(asked(s)).toEqual([{ do: 'forward' }, { do: 'pause' }]);
+  await answer();
+  expect(asked(s)).toEqual([{ do: 'forward' }, { do: 'pause' }, { do: 'back' }]);
+  await answer();
+  // And the controls' ask holds the bar's up.
+  await press('forward 10 seconds');
+  await leave();
+  fireEvent.click(inBar('pause'));
+  await settle();
+  expect(s.asks).toHaveLength(4);
+  await answer();
+  expect(asked(s).at(-1)).toEqual({ do: 'pause' });
+  await answer();
+  expect(inBar('pause').getAttribute('aria-busy')).toBeNull();
+});
+
+test("14.C20: a press of the bar's button that waits is given up as soon as it says something else", async () => {
+  const s = await open();
+  const answer = hold(s);
+  await press('forward 10 seconds');
+  await leave();
+  fireEvent.click(inBar('pause'));
+  await settle();
+  // Paused at the TV, and playing again before the turn comes.
+  await s.say('device', tv({ state: 'paused' }));
+  expect(inBar('play').getAttribute('aria-busy')).toBeNull();
+  await s.say('device', tv());
+  await answer();
+  expect(asked(s)).toEqual([{ do: 'forward' }]);
+  // And where the bar turns to another device before the turn.
+  await openControls();
+  await press('forward 10 seconds');
+  await leave();
+  fireEvent.click(inBar('pause'));
+  await settle();
+  await s.say('device', { ...TABLET, playing: { ...TABLET.playing!, state: 'playing', startedAt: '2026-11-15T21:00:00Z' } });
+  await answer();
+  expect(asked(s)).toEqual([{ do: 'forward' }, { do: 'forward' }]);
 });
 
 test("14.C20: the person's own pause at the TV while an ask is out; then the button asks what it says", async () => {
