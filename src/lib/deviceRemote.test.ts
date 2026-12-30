@@ -209,7 +209,7 @@ test('14.C20: the level goes out two a second at most, the newest, and the last 
   assert.deepEqual(d.bodies().at(-1), { do: 'volume', level: 40 });
 });
 
-test('14.C20: closed, what waits is left and the level set still goes out; dropped, nothing does', async () => {
+test('14.C20: closed, what waits is left and the level set still goes out; without a connection, nothing does', async () => {
   const closed = device();
   closed.remote.press(forward);
   closed.remote.press(forward);
@@ -221,7 +221,7 @@ test('14.C20: closed, what waits is left and the level set still goes out; dropp
   const dropped = device();
   dropped.remote.press(forward);
   dropped.remote.press(level(55));
-  dropped.remote.drop();
+  dropped.say({ connected: false });
   await dropped.sent[0].answer();
   await dropped.pass(VOLUME_MS);
   assert.equal(dropped.sent.length, 1);
@@ -423,10 +423,9 @@ test('14.C20: a mute behind a level is judged once the level is answered', async
   assert.equal(unmute.remote.idle, true);
 });
 
-test('14.C20: a 5.1 twin goes with its press: closed, dropped, the device gone or on another title', async () => {
+test('14.C20: a 5.1 twin goes with its press: closed, the device gone or on another title', async () => {
   const voids: [string, (d: ReturnType<typeof device>) => void][] = [
     ['closed', (d) => d.remote.close()],
-    ['dropped', (d) => d.remote.drop()],
     ['no connection', (d) => d.say({ connected: false })],
     ['no connection for a while', (d) => (d.say({ connected: false }), d.say({ connected: true }))],
     ['another title', (d) => d.say({ item: 'item-2' })],

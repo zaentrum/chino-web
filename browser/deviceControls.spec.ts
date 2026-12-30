@@ -237,6 +237,25 @@ test('14.C20: a drag that ends where it began asks nothing, and the handle goes 
   expect(stand.asks).toHaveLength(0);
 });
 
+test('14.C20: a drag begun on an extra asks nothing where it ends as the film of the same id plays', async ({ page }) => {
+  const short = (more: object) => ({ ...playingTV, playing: { ...playingTV.playing, positionSec: 60, durationSec: 120, ...more } });
+  stand.devices = [short({ extraId: 'extra-1', code: null })];
+  await home(page);
+  await opener(page).click();
+  const seek = controls(page).getByRole('slider', { name: 'position' });
+  const box = (await seek.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.7, y, { steps: 5 });
+  for (const c of stand.live()) stand.say(c, 'device', short({ durationSec: 7200, positionSec: 3600 }));
+  await page.waitForTimeout(500);
+  await page.mouse.move(box.x + box.width * 0.71, y);
+  await page.mouse.up();
+  await expect.poll(async () => Number(await seek.inputValue())).toBe(3600);
+  expect(stand.asks).toHaveLength(0);
+});
+
 test('a drag of the volume asks two levels a second at most, and the last one', async ({ page }) => {
   await open(page);
   const times: number[] = [];

@@ -101,6 +101,24 @@ test('14.C18: a new bearer that comes after the 3 seconds sends nothing', async 
   assert.equal(s.sent.length, 1);
 });
 
+test('14.C20: what the device answered, read once the 3 seconds are over, is not told', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settled = async () => {
+    for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+  };
+  let read = (_: unknown) => {};
+  const s = deps([{ ok: true, status: 200, json: () => new Promise((done) => (read = done)) } as Response]);
+  const told: unknown[] = [];
+  s.d.answered = (body) => told.push(body);
+  const done = sendAsk(s.d, 'd_tv', { do: 'forward' }, 'd_me');
+  await settled();
+  t.mock.timers.tick(ASK_MS);
+  assert.equal(await done, 'no_answer');
+  read({ state: 'playing', positionSec: 5 });
+  await settled();
+  assert.deepEqual(told, []);
+});
+
 test('14.C18: no answer after 3 seconds: the request is given up, and nothing is sent again', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const s = deps(['never']);

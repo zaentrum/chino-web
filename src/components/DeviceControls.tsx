@@ -152,12 +152,12 @@ export default function DeviceControls({
     return made;
   });
   useEffect(() => () => remote.close(), [remote]);
+  // What waits goes by the device's own word (lib/deviceRemote.ts).
   useEffect(() => {
     if (!off) return;
-    remote.drop();
     setHeld(null);
     setTaken(null);
-  }, [off, remote]);
+  }, [off]);
 
   const press = (pressed: Pressed) => {
     if (off) return;

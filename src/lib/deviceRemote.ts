@@ -173,21 +173,12 @@ export class Remote {
     return true;
   }
 
-  /** Nothing that waits is sent: the device is gone, or must not be asked. */
-  drop(): void {
-    this.keep(() => false);
-  }
-
   /** The person closed the controls: what waits is left, the sound they set
    *  still goes out. */
   close(): void {
-    this.keep(isSound);
-  }
-
-  private keep(which: (p: Pressed) => boolean): void {
     const before = this.waiting.length;
     this.twin = undefined;
-    this.waiting = this.waiting.filter(which);
+    this.waiting = this.waiting.filter(isSound);
     if (!this.waiting.some((p) => p.control === 'volume')) this.wake();
     if (!this.waiting.length) this.deps.lane.leave(this.turn);
     this.watch();

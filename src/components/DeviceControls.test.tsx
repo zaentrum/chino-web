@@ -8,7 +8,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { emptyStorage } from '../test/playServer';
 import { pass, setVisibility } from '../test/server';
 import { devicesServer, HELLO } from '../test/devicesServer';
-import { TOKEN } from '../test/auth';
+import { TOKEN, useAuth } from '../test/auth';
+import { useHideDeviceBar } from '../hooks/useBarHidden';
 import { useDevices } from '../hooks/useDevices';
 import { canAsk } from '../lib/devices';
 import { browserControlsHistory } from '../lib/controlsStep';
@@ -109,6 +110,8 @@ function servers() {
     audio: AUDIO as More[],
     movie: false,
     episodes: 3,
+    /** Reads of an address with this in it stay unanswered. */
+    hang: null as string | null,
   };
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const u = String(url);
@@ -123,6 +126,7 @@ function servers() {
       return json({ stream_token: 'st', expires_at: new Date(Date.now() + 3_600_000).toISOString() });
     }
     reads.push(u);
+    if (to.hang && u.includes(to.hang)) return new Promise<Response>(() => {});
     const item = /^\/api\/v1\/items\/(item-\d+)(.*)$/.exec(u);
     if (item) {
       const [, id, rest] = item;
@@ -151,7 +155,7 @@ function servers() {
 
 /** The app as far as these need it: the connection, the bar, and the step the
  *  app takes of the controls' history (App). */
-function Harness() {
+function Harness({ zap = false }: { zap?: boolean }) {
   useDevices();
   useEffect(() => {
     const pop = () => void browserControlsHistory().popped();
@@ -159,7 +163,18 @@ function Harness() {
     browserControlsHistory();
     return () => window.removeEventListener('popstate', pop);
   }, []);
-  return <DeviceBar />;
+  return (
+    <>
+      <DeviceBar />
+      {zap && <Zap />}
+    </>
+  );
+}
+
+/** A page without the bar, as zap is one. */
+function Zap() {
+  useHideDeviceBar(true);
+  return null;
 }
 
 const bar = () => screen.queryByRole('region', { name: 'devices' });
@@ -1150,4 +1165,143 @@ test('14.C20: they close as another account signs in in another tab', async () =
   expect(controls()).toBeNull();
   expect(s.asks).toHaveLength(0);
   expect(TOKEN).not.toBe(other);
+});
+
+test('14.C20: they close as this tab is another account, and nothing that waited is asked', async () => {
+  const signedIn = useAuth();
+  const was = signedIn.user;
+  const s = await open();
+  const answer = hold(s);
+  await press('forward 10 seconds');
+  await level(40);
+  try {
+    signedIn.user = { access_token: `header.${btoa(JSON.stringify({ sub: 'sam' }))}.signature` };
+    s.view.rerender(<Harness />);
+    await settle();
+    await pass(100);
+    expect(controls()).toBeNull();
+    await answer();
+    await pass(1_000);
+    expect(asked(s)).toEqual([{ do: 'forward' }]);
+  } finally {
+    signedIn.user = was;
+  }
+});
+
+test('14.C20: a page without the bar, zap, closes them, and what waited is not asked', async () => {
+  const s = await open();
+  const answer = hold(s);
+  await press('forward 10 seconds');
+  await press('forward 10 seconds');
+  s.view.rerender(<Harness zap />);
+  await settle();
+  await pass(100);
+  expect(controls()).toBeNull();
+  expect(bar()).toBeNull();
+  await answer();
+  expect(asked(s)).toEqual([{ do: 'forward' }]);
+});
+
+test('14.C20: closed, or with the whole page gone, what waited is not asked', async () => {
+  for (const gone of [leave, async () => cleanup()]) {
+    const s = await open();
+    const answer = hold(s);
+    await press('forward 10 seconds');
+    await press('forward 10 seconds');
+    await gone();
+    await answer();
+    await pass(1_000);
+    expect(asked(s)).toEqual([{ do: 'forward' }]);
+    cleanup();
+    await pass(100);
+    window.history.replaceState(null, '');
+  }
+});
+
+test('14.C20: what waits is not asked once the device or the server had no connection', async () => {
+  const device = await open();
+  let answer = hold(device);
+  await press('forward 10 seconds');
+  await press('forward 10 seconds');
+  await device.say('device', tv({}, { connected: false }));
+  await device.say('device', tv());
+  await answer();
+  expect(asked(device)).toEqual([{ do: 'forward' }]);
+  cleanup();
+  await pass(100);
+  window.history.replaceState(null, '');
+
+  const server = await open();
+  answer = hold(server);
+  server.devices.refuse = () => 'down';
+  server.devices.last().close();
+  await settle();
+  // Still shown as it was: the ask is out as the server counts as lost.
+  await pass(9_000);
+  await press('forward 10 seconds');
+  await press('forward 10 seconds');
+  await pass(2_000);
+  await settle();
+  await answer();
+  expect(asked(server)).toEqual([{ do: 'forward' }]);
+});
+
+test('14.C20: the answer to next, previous and stop says nothing of where the title is', async () => {
+  const s = await open();
+  s.to.answer = () => json({ state: 'playing', positionSec: 5 });
+  for (const name of ['next episode', 'previous episode', 'stop']) {
+    await press(name);
+    expect(texts('.cc-time')[0], name).toBe('16:40');
+  }
+  await press('forward 10 seconds');
+  expect(texts('.cc-time')[0]).toBe('0:05');
+});
+
+test("14.C20: the keys are the panel's and the list's while those are open", async () => {
+  const s = await open([tv(), TABLET]);
+  const player = async (on: Element) => {
+    for (const k of [' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'm']) await key(k, {}, on);
+  };
+  await press('audio and subtitles');
+  await player(inControls().getByRole('dialog', { name: 'audio and subtitles' }));
+  await key('Escape');
+  await press('devices');
+  await player(screen.getByRole('dialog', { name: 'devices' }));
+  expect(s.asks).toHaveLength(0);
+});
+
+test('14.C20: a key with a modifier asks nothing', async () => {
+  const s = await open();
+  for (const modifier of ['ctrlKey', 'metaKey', 'altKey']) {
+    for (const k of [' ', 'ArrowRight', 'ArrowUp', 'm']) await key(k, { [modifier]: true });
+    await key('Escape', { [modifier]: true });
+  }
+  expect(controls()).not.toBeNull();
+  expect(s.asks).toHaveLength(0);
+});
+
+test('14.C20: a tab seen again is not told at once that the server is lost', async () => {
+  const s = await open();
+  s.devices.refuse = () => 'down';
+  s.devices.last().close();
+  await settle();
+  await pass(9_500);
+  await setVisibility('hidden');
+  await setVisibility('visible');
+  await pass(1_000);
+  await settle();
+  // Lost by now, as the bar that is gone says.
+  expect(bar()).toBeNull();
+  expect(notice()).toBeNull();
+  await pass(1_500);
+  await settle();
+  expect(notice()!.textContent).toContain("Can't reach the server.");
+});
+
+test('14.C20: as the device goes on, the tracks of the title before are not offered while the new ones are read', async () => {
+  const s = await open();
+  expect(button('audio and subtitles')).toBeTruthy();
+  s.to.hang = '/items/item-3';
+  await s.say('device', tv({ itemId: 'item-3', code: 'S01E03' }));
+  expect(maybe('audio and subtitles')).toBeNull();
 });
