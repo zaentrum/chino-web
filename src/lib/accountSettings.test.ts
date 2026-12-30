@@ -538,6 +538,22 @@ test('#109: set back while the app is closed, what waits goes to the device once
   assert.ok(again.store.waiting(), 'still to be sent');
 });
 
+test('#109: a press on the device while set back is not written there again over a later choice', async () => {
+  const s = server();
+  const local = storage();
+  const first = tab(s, local, 'anna');
+  await first.store.read();
+  s.down = true;
+  await first.store.change('countdown_seconds', 4);
+  s.down = false;
+  const later = tab(s, local, 'anna', { offered: false });
+  assert.equal(later.store.change('countdown_seconds', 9), null);
+  // Whoever chooses on the device after that press stays at the next start.
+  const again = tab(s, local, 'anna', { offered: false });
+  await again.store.read();
+  assert.deepEqual(again.kept, []);
+});
+
 test('rolled back, the earlier choice waits and the account is not done; updated while the app runs, it is sent', async () => {
   const s = server();
   const local = storage();
