@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
+import type { useChosenStart } from '../hooks/useChosenStart';
 import type { Season } from '../hooks/useSeriesEpisodes';
 import { useShownMark, useWatchedToggle } from '../hooks/useWatchedToggle';
 import { toApp } from '../lib/basepath';
@@ -32,6 +33,8 @@ interface EpisodesListProps {
   viewingsById?: Record<string, Watched>;
   // episodeId -> how many times all accounts watched it (6.C29).
   allAccountsById?: Record<string, number>;
+  // A device is chosen: an episode starts there (14.C24).
+  elsewhere?: ReturnType<typeof useChosenStart>;
 }
 
 /**
@@ -46,7 +49,7 @@ interface EpisodesListProps {
  * one. The episodes are listed inside it by number and title, and none of
  * them plays on its own: the file says nowhere where one ends.
  */
-export function EpisodesList({ seasons, focusEpisodeId, progressById, viewingsById, allAccountsById }: EpisodesListProps) {
+export function EpisodesList({ seasons, focusEpisodeId, progressById, viewingsById, allAccountsById, elsewhere }: EpisodesListProps) {
   // Episodes that have no SxxEyy coordinates land in season 0; hide that
   // accordion unless it's the only one, since the rest are usually
   // already covered by named seasons.
@@ -93,6 +96,7 @@ export function EpisodesList({ seasons, focusEpisodeId, progressById, viewingsBy
             progressById={progressById}
             viewingsById={viewingsById}
             allAccountsById={allAccountsById}
+            elsewhere={elsewhere}
           />
         ))}
       </div>
@@ -108,6 +112,7 @@ function SeasonAccordion({
   progressById,
   viewingsById,
   allAccountsById,
+  elsewhere,
 }: {
   season: Season;
   open: boolean;
@@ -116,6 +121,7 @@ function SeasonAccordion({
   progressById?: Record<string, EpisodeProgress>;
   viewingsById?: Record<string, Watched>;
   allAccountsById?: Record<string, number>;
+  elsewhere?: EpisodesListProps['elsewhere'];
 }) {
   // No overflow-hidden here: corners are square (theme maps rounded-* to
   // 0) so it clipped nothing visible, but it DID clip a row's
@@ -154,6 +160,7 @@ function SeasonAccordion({
                 // that has viewings.
                 viewings={viewingsById?.[ids.find((id) => (viewingsById[id]?.count ?? 0) > 0) ?? entry.episode.id]}
                 allAccounts={totals.length ? Math.max(...totals) : undefined}
+                elsewhere={elsewhere}
               />
             );
           })}
@@ -170,6 +177,7 @@ function EpisodeRow({
   progress,
   viewings,
   allAccounts,
+  elsewhere,
 }: {
   // The file's entry: its holder is the episode played, marked and listed;
   // the other episodes it holds add their numbers and titles to the row.
@@ -179,6 +187,7 @@ function EpisodeRow({
   progress?: EpisodeProgress;
   viewings?: Watched;
   allAccounts?: number;
+  elsewhere?: EpisodesListProps['elsewhere'];
 }) {
   // Deep-link focus: scroll the row into the viewport centre once mounted. The
   // row only exists after its season auto-expands, so defer one frame (rAF) to
@@ -235,7 +244,11 @@ function EpisodeRow({
   const remainingMin =
     progress && durSec > 0 ? Math.max(1, Math.ceil((durSec - progress.position_sec) / 60)) : null;
 
-  const open = () => window.location.assign(toApp(`/player/${encodeURIComponent(ep.id)}`));
+  const open = () => {
+    const positionSec = progress && Math.floor(progress.position_sec);
+    if (elsewhere?.press(ep.id, { itemId: ep.id, title: ep.title, code: epLabel, positionSec, over: false })) return;
+    window.location.assign(toApp(`/player/${encodeURIComponent(ep.id)}`));
+  };
 
   // The row itself is not interactive: it holds its buttons side by side
   // and none inside another. Playing is the button around the episode's
@@ -307,6 +320,7 @@ function EpisodeRow({
           >
             <span className="sr-only">Play </span>
             <span className="text-chino-accent text-sm font-medium shrink-0">{epLabel}</span>{' '}
+            {elsewhere?.busy === ep.id && <Loader2 aria-hidden className="w-4 h-4 shrink-0 self-center animate-spin" />}
             {runtimeMin ? (
               <span aria-hidden="true" className="sm:hidden text-chino-muted text-xs ml-auto shrink-0">
                 {runtimeMin}m

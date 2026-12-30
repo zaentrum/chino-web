@@ -2,34 +2,51 @@ import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { DEVICE_WORDS, nameOf } from '../lib/deviceBarWords';
 import { listOrder, plays, stateWord, titleLine } from '../lib/deviceBar';
 import { deviceKind } from '../lib/device';
+import { rowDoes, thisRowDoes, type ListCase, type RowDoes } from '../lib/deviceRows';
 import type { Device } from '../lib/devices';
+import { deviceMovesOffered } from '../lib/runtimeConfig';
 import { DeviceIcon } from './DeviceIcon';
 
 // The list of the person's devices (spec/chino/casting.md 14.7.3, figures
 // 14.12 and 14.14): a sheet at a phone's foot, a panel over the bar on a
-// computer - `under` the button at the top right where the full controls open
-// it. This browser first, the device of the bar second, the others by name. A
-// row that plays another title turns the bar to it; a row that would move a
-// title or choose a device (14.C24) is no button yet.
+// computer - `under` the button at the top right where the full controls and
+// the player open it. This browser first, the device of the bar second, the
+// others by name. A row is a button only where choosing it does something
+// (lib/deviceRows.ts).
 
 // Marks and gaps in pixels, so the names keep their room at 200 % text; a name
 // that doesn't fit its line goes on in the next: the bar alone cuts one.
 const ROW = 'flex w-full items-center gap-[16px] border-s-2 px-[16px] py-3 text-start';
+const PRESSABLE = 'chino-focus-inset border-transparent hover:bg-chino-surface-2';
 const MARK = 'h-[24px] w-[24px] shrink-0';
 
 export default function DeviceList({
   devices,
   bar,
+  chosen = null,
+  inPlayer,
   under,
-  onChoose,
+  onPick,
   onClose,
 }: {
   devices: Device[];
-  bar: string;
+  /** The device the bar or the full controls are about; null in a player. */
+  bar: string | null;
+  chosen?: string | null;
+  /** This browser's own title is the one a row moves, its row does nothing. */
+  inPlayer?: boolean;
   under?: boolean;
-  onChoose: (ref: string) => void;
+  onPick: (does: RowDoes, device: Device | null) => void;
   onClose: () => void;
 }) {
+  const listed: ListCase = { about: devices.find((d) => d.ref === bar) ?? null, chosen, inPlayer };
+  const here = thisRowDoes(listed, deviceMovesOffered());
+  const self = (
+    <>
+      <DeviceIcon kind={deviceKind(navigator.userAgent, navigator.maxTouchPoints)} className={`${MARK} text-chino-text`} />
+      <span className="min-w-0 break-words text-sm font-medium text-chino-fg">{DEVICE_WORDS.thisBrowser}</span>
+    </>
+  );
   const panel = useRef<HTMLDivElement>(null);
   // While the list is open the focus is in it: it takes it as it opens, and
   // again where it was lost - the row that had it turns into the bar's device,
@@ -80,13 +97,17 @@ export default function DeviceList({
         <h2 className="m-0 shrink-0 border-b border-chino-border px-4 py-4 font-mono text-base font-bold text-chino-fg">{DEVICE_WORDS.devices}</h2>
         <ul className="m-0 min-h-0 list-none overflow-y-auto px-0 py-2">
           <li>
-            <div className={`${ROW} border-transparent`}>
-              <DeviceIcon kind={deviceKind(navigator.userAgent, navigator.maxTouchPoints)} className={`${MARK} text-chino-text`} />
-              <span className="min-w-0 break-words text-sm font-medium text-chino-fg">{DEVICE_WORDS.thisBrowser}</span>
-            </div>
+            {here ? (
+              <button type="button" onClick={() => onPick(here, null)} className={`${ROW} ${PRESSABLE}`}>
+                {self}
+              </button>
+            ) : (
+              <div className={`${ROW} border-transparent`}>{self}</div>
+            )}
           </li>
           {listOrder(devices, bar).map((d) => {
             const current = d.ref === bar;
+            const does = rowDoes(d, listed);
             const title = plays(d) ? titleLine(d.playing) : null;
             const content = (
               <>
@@ -104,8 +125,8 @@ export default function DeviceList({
             );
             return (
               <li key={d.ref}>
-                {plays(d) && !current ? (
-                  <button type="button" onClick={() => onChoose(d.ref)} className={`${ROW} chino-focus-inset border-transparent hover:bg-chino-surface-2`}>
+                {does ? (
+                  <button type="button" onClick={() => onPick(does, d)} className={`${ROW} ${PRESSABLE}`}>
                     {content}
                   </button>
                 ) : (

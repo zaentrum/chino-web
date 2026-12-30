@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from 'react-oidc-context';
-import { Captions, Volume2, VolumeX, Maximize, Minimize, Play, Pause, ArrowLeft, House, Loader2, Info, X, Settings, SkipForward, ChevronLeft, ChevronRight, Gauge, AlertTriangle, Youtube, Rewind, FastForward, ZoomIn } from 'lucide-react';
+import { Captions, Volume2, VolumeX, Maximize, Minimize, Play, Pause, ArrowLeft, House, Loader2, Info, X, Settings, SkipForward, ChevronLeft, ChevronRight, Gauge, AlertTriangle, Youtube, Rewind, FastForward, ZoomIn, MonitorSmartphone } from 'lucide-react';
 import Hls from 'hls.js';
 import { isBingeContinuation, recordEpisodePlay } from '../lib/settings';
 import { holdSettings, usePlaybackSettings } from '../hooks/usePlaybackSettings';
@@ -141,6 +141,10 @@ import { subjectOf } from '../lib/streamTokenCache';
 import { devicesState } from '../hooks/useDevices';
 import { fullReport, renditionFolder, subtitleId, type AskedControls, type Part, type PlayerStateName } from '../lib/deviceAsks';
 import { fromDevice, senderName } from '../lib/deviceWords';
+import { usePlayerDevices } from '../hooks/usePlayerDevices';
+import { DEVICE_WORDS, barLine } from '../lib/deviceBarWords';
+import { handedOver } from '../lib/deviceMove';
+import { fittingName, subtitleName } from '../lib/deviceAsks';
 import { useStartOrder } from '../hooks/useStartOrder';
 import { forgetReturn, orderFor, returnOf, type Return, type StartOrder } from '../lib/deviceStart';
 import { openedInApp } from '../lib/openInPage';
@@ -593,7 +597,7 @@ function Player({
   // of stacking. Outside-click + Esc set it to null; the auto-hide
   // timer is suspended while it's non-null so a menu can't disappear
   // mid-selection.
-  type MenuKey = 'audio' | 'quality' | 'speed' | 'captions';
+  type MenuKey = 'audio' | 'quality' | 'speed' | 'captions' | 'devices';
   const [openMenu, setOpenMenu] = useState<MenuKey | null>(null);
   const toggleMenu = (m: MenuKey) => setOpenMenu((o) => (o === m ? null : m));
   const audioMenuOpen = openMenu === 'audio';
@@ -4211,6 +4215,8 @@ function Player({
     leave: goBack,
     title: () => ({ itemId, extraId: extra?.ref.id ?? null }),
     handOver: async () => {
+      // Moved from here: said before the player leaves.
+      handedOver(itemId);
       const v = videoRef.current;
       // A place that still waits for the source is where the title stands.
       // Before the saved one is read, nothing says where that is.
@@ -4268,6 +4274,45 @@ function Player({
     if (devicesOffered()) session.changed();
   }, [session, playing, buffering, playbackRate, volume, muted, streamAudioIdx, activeSubId, partOnScreen, effectiveDuration]);
   const senderKind = askedFrom ? devicesState().devices.find((d) => d.name === askedFrom)?.kind : undefined;
+
+  // **devices**: this title leaves for another of the person's devices.
+  const others = usePlayerDevices(
+    itemId,
+    extra?.ref.id ?? null,
+    () => {
+      const v = videoRef.current;
+      const id = session.id();
+      if (!v || !id) return null;
+      const audio = fittingName(playingAudioName() ?? undefined);
+      const subtitle = activeSubId ? fittingName(subtitleName(activeSubId)) : null;
+      return {
+        itemId,
+        ...(extra ? { extraId: extra.ref.id } : {}),
+        positionSec: Math.floor(v.currentTime),
+        paused: !userWantsPlayingRef.current,
+        ...(audio === undefined ? {} : { audio }),
+        ...(subtitle === undefined ? {} : { subtitle }),
+        session: id,
+      };
+    },
+    displayTitle,
+    openMenu === 'devices',
+  );
+  // While the title loads elsewhere the controls stay.
+  const movingAway = others.moving !== null;
+  useEffect(() => {
+    if (!movingAway) return;
+    const keep = () => {
+      if (hideTimer.current) window.clearTimeout(hideTimer.current);
+      setChromeVisible(true);
+    };
+    keep();
+    const held = window.setInterval(keep, 1_000);
+    return () => {
+      window.clearInterval(held);
+      showChromeRef.current();
+    };
+  }, [movingAway]);
 
   // A start of another device (hooks/useStartOrder.ts).
   const starting = useStartOrder(
@@ -4720,8 +4765,13 @@ function Player({
           says both what it did and that it is reconnecting. Each on a
           solid surface, never a see-through one over the picture
           (OVER_PICTURE). */}
-      {qualityNotice || reconnecting || (autoplayMuted && !needsClickToPlay) ? (
+      {others.said || qualityNotice || reconnecting || (autoplayMuted && !needsClickToPlay) ? (
         <div className="absolute inset-x-4 top-[calc(5rem+var(--chino-safe-top))] flex flex-col items-center gap-2 pointer-events-none">
+          {others.said && (
+            <div role="status" className={`max-w-full px-4 py-2 text-sm text-center ${OVER_PICTURE}`}>
+              {others.said}
+            </div>
+          )}
           {qualityNotice && (
             <div role="status" className={`max-w-full px-4 py-2 text-sm text-center ${OVER_PICTURE}`}>
               {qualityNotice}
@@ -4781,17 +4831,50 @@ function Player({
             <House className="w-5 h-5" />
           </button>
           <h1 className="min-w-0 text-lg font-medium truncate max-[479px]:flex-1 [@container_(max-width:20rem)]:flex-1">{displayTitle}</h1>
+          {others.offered && (
+            <button
+              onClick={() => toggleMenu('devices')}
+              className={`ms-auto shrink-0 p-2 min-[480px]:hidden ${PICTURE_BUTTON}`}
+              title={DEVICE_WORDS.devices}
+              aria-label={DEVICE_WORDS.devices}
+              aria-haspopup="dialog"
+              aria-expanded={openMenu === 'devices'}
+            >
+              <MonitorSmartphone className="w-5 h-5" />
+            </button>
+          )}
           {/* Who asked from another device, while the controls show (figure
-              14.20); said to a screen reader once, below. */}
-          {askedFrom !== null && (
+              14.20), or where the title is being moved; said to a screen
+              reader once, below. */}
+          {(others.moving !== null || askedFrom !== null) && (
             <div aria-hidden className="ms-auto flex min-w-0 max-w-[60%] shrink-0 items-center gap-2 text-sm text-chino-text max-[479px]:max-w-full max-[479px]:basis-full max-[479px]:justify-end [@container_(max-width:20rem)]:max-w-full [@container_(max-width:20rem)]:basis-full [@container_(max-width:20rem)]:justify-end">
-              <DeviceIcon kind={senderKind} className="w-4 h-4 shrink-0" />
-              <span className="truncate">{fromDevice(askedFrom)}</span>
+              <DeviceIcon kind={others.moving !== null ? undefined : senderKind} className="w-4 h-4 shrink-0" />
+              <span className="truncate">{others.moving !== null ? barLine('loading', others.moving) : fromDevice(askedFrom!)}</span>
             </div>
           )}
         </div>
       </div>
-      <p role="status" className="sr-only">{askedFrom !== null ? fromDevice(askedFrom) : ''}</p>
+      <p role="status" className="sr-only">
+        {others.moving !== null ? barLine('loading', others.moving) : askedFrom !== null ? fromDevice(askedFrom) : ''}
+      </p>
+      {openMenu === 'devices' && others.List && (
+        // A zone of the controls, so that a tap in it is none on the picture;
+        // its keys are its own.
+        <div data-chrome-zone onKeyDown={(e) => e.stopPropagation()}>
+          <others.List
+            devices={others.devices}
+            bar={null}
+            chosen={others.chosen}
+            inPlayer
+            under
+            onPick={(does, device) => {
+              others.onPick(does, device);
+              setOpenMenu(null);
+            }}
+            onClose={() => setOpenMenu(null)}
+          />
+        </div>
+      )}
 
       {/* Skip-Intro / Skip-Recap pill: floats above the bottom chrome,
           shown whenever the playhead is inside an intro/recap segment.
@@ -5363,6 +5446,19 @@ function Player({
               title={`Next episode: ${episodeNav.next.code} — ${episodeNav.next.title}`}
             >
               <ChevronRight className="w-5 h-5" />
+            </button>
+          )}
+
+          {others.offered && (
+            <button
+              onClick={() => toggleMenu('devices')}
+              className={`p-2 max-[479px]:hidden ${PICTURE_BUTTON}`}
+              title={DEVICE_WORDS.devices}
+              aria-label={DEVICE_WORDS.devices}
+              aria-haspopup="dialog"
+              aria-expanded={openMenu === 'devices'}
+            >
+              <MonitorSmartphone className="w-5 h-5" />
             </button>
           )}
 

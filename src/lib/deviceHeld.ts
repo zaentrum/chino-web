@@ -50,8 +50,27 @@ export function heldDevices(store: Store, account: string | null, now: number): 
   return now >= held.at && now < until ? { devices: state.devices, ref: state.ref ?? null, until } : null;
 }
 
+const choosers = new Set<(ref: string | null) => void>();
+
+/** `hear` as the choice changes on this page; returns the call that stops it. */
+export function onChoice(hear: (ref: string | null) => void): () => void {
+  choosers.add(hear);
+  return () => void choosers.delete(hear);
+}
+
 export function chooseDevice(store: Store, account: string | null, ref: string): void {
   if (account) write(store, CHOSEN_DEVICE_KEY, { account, ref });
+  choosers.forEach((hear) => hear(ref));
+}
+
+/** The person ends the choice. */
+export function unchooseDevice(store: Store): void {
+  try {
+    store?.removeItem(CHOSEN_DEVICE_KEY);
+  } catch {
+    /* storage off */
+  }
+  choosers.forEach((hear) => hear(null));
 }
 
 export function chosenDevice(store: Store, account: string | null): string | null {
@@ -64,9 +83,5 @@ export function chosenDevice(store: Store, account: string | null): string | nul
 export function endChoice(store: Store, account: string | null, state: DeviceState): void {
   const chosen = chosenDevice(store, account);
   if (chosen === null || state.ref === null || state.devices.some((d) => d.ref === chosen)) return;
-  try {
-    store?.removeItem(CHOSEN_DEVICE_KEY);
-  } catch {
-    /* storage off */
-  }
+  unchooseDevice(store);
 }

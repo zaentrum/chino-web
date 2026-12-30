@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { ArrowLeft, Clapperboard, House, Loader2, Play, Star, Youtube } from 'lucide-react';
 import { useLikes } from '../hooks/useUserFlags';
@@ -14,6 +14,7 @@ import { usePlayTitle } from '../hooks/usePlayTitle';
 import { useCatalogGen } from '../hooks/useCatalogEvents';
 import { AddToListControl, LikedToggle, WatchedToggle } from './TitleActions';
 import { EpisodesList, type EpisodeProgress } from './EpisodesList';
+import { useChosenStart } from '../hooks/useChosenStart';
 import { FadeImage } from './FadeImage';
 import { CastNames, Starring } from './Credits';
 import { MetaItem } from './MetaItem';
@@ -67,6 +68,8 @@ interface DetailPageProps {
 export function DetailPage({ itemId }: DetailPageProps) {
   const auth = useAuth();
   const { data, status, error, retry } = useItem(itemId);
+  // While a device is chosen, play, resume and start over start there.
+  const elsewhere = useChosenStart();
   // Live refresh generation — bumps on catalog changes and on a bfcache
   // Back restore. Wired into the resume-position effect below so the
   // header Resume button refetches alongside the CW-driven row state
@@ -199,6 +202,10 @@ export function DetailPage({ itemId }: DetailPageProps) {
     new URLSearchParams(window.location.search).get('ep') || undefined;
 
   const goPlayer = (resume?: boolean) => {
+    const over = !resume && resumeSec > 30;
+    const positionSec = resume ? Math.floor(resumeSec) : undefined;
+    const button = resume ? 'resume' : over ? 'over' : 'play';
+    if (elsewhere.press(button, { itemId, title: data.title, code: null, positionSec, over })) return;
     // The player auto-resumes by default. Pass ?startover=1 to force a
     // clean start, ?resume=<sec> as a hint for the resume-from path.
     const qp = resume ? `?resume=${resumeSec}` : resumeSec > 30 ? '?startover=1' : '';
@@ -206,6 +213,10 @@ export function DetailPage({ itemId }: DetailPageProps) {
   };
   // A series' episode, resumed where the viewer is, or from the start.
   const goEpisode = (episodeId: string, resumeAt: number | null) => {
+    const over = resumeAt == null && !!seriesPlay && seriesPlay.resumeSec > 0;
+    const positionSec = resumeAt == null ? undefined : Math.floor(resumeAt);
+    const button = resumeAt != null ? 'resume' : over ? 'over' : 'play';
+    if (elsewhere.press(button, { itemId: episodeId, title: data.title, code: seriesCode, positionSec, over })) return;
     const qp = resumeAt != null ? `?resume=${resumeAt}` : seriesPlay && seriesPlay.resumeSec > 0 ? '?startover=1' : '';
     window.location.assign(toApp(`/player/${encodeURIComponent(episodeId)}${qp}`));
   };
@@ -243,6 +254,9 @@ export function DetailPage({ itemId }: DetailPageProps) {
   const playGives = oneLine ? `${GIVES_UP_LABEL} ${PLAY_GIVES}` : '';
   const trailerGives = oneLine ? `${GIVES_UP_LABEL} ${TRAILER_GIVES}` : '';
   const iconGives = oneLine ? GIVES_UP_ICON : '';
+  // A button's icon, or the loader while the chosen device's answer is waited for.
+  const mark = (button: string, icon: ReactNode) =>
+    elsewhere.busy === button ? <Loader2 aria-hidden className="w-5 h-5 animate-spin" /> : icon;
   const textGives = oneLine ? GIVES_UP_TEXT : '';
   // The title the addons' sections are asked for: this one, or an
   // episode's show (lib/titleSections.ts).
@@ -361,13 +375,14 @@ export function DetailPage({ itemId }: DetailPageProps) {
                         onClick={() => goEpisode(seriesPlay.episodeId, seriesPlay.resumeSec)}
                         className={`${ACTION_HEIGHT} px-5 ${PLAY_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0`}
                       >
-                        <Play aria-hidden className="w-5 h-5 fill-current" />
+                        {mark('resume', <Play aria-hidden className="w-5 h-5 fill-current" />)}
                         {seriesPlayLabel(true, seriesCode)}
                       </button>
                       <button
                         onClick={() => goEpisode(seriesPlay.episodeId, null)}
                         className={`${ACTION_HEIGHT} px-5 ${OFF_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0`}
                       >
+                        {mark('over', null)}
                         {START_OVER}
                       </button>
                     </>
@@ -377,7 +392,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
                       className={`${ACTION_HEIGHT} px-5 ${PLAY_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0 ${playGives}`}
                       title={seriesPlayLabel(false, seriesCode)}
                     >
-                      <Play aria-hidden className={`w-5 h-5 fill-current ${iconGives}`} />
+                      {mark('play', <Play aria-hidden className={`w-5 h-5 fill-current ${iconGives}`} />)}
                       <span className={textGives}>{seriesPlayLabel(false, seriesCode)}</span>
                     </button>
                   )
@@ -397,13 +412,14 @@ export function DetailPage({ itemId }: DetailPageProps) {
                     onClick={() => goPlayer(true)}
                     className={`${ACTION_HEIGHT} px-5 ${PLAY_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0`}
                   >
-                    <Play aria-hidden className="w-5 h-5 fill-current" />
+                    {mark('resume', <Play aria-hidden className="w-5 h-5 fill-current" />)}
                     {resumeLabel(resumeSec)}
                   </button>
                   <button
                     onClick={() => goPlayer(false)}
                     className={`${ACTION_HEIGHT} px-5 ${OFF_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0`}
                   >
+                    {mark('over', null)}
                     {START_OVER}
                   </button>
                 </>
@@ -412,7 +428,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
                   onClick={() => goPlayer(false)}
                   className={`${ACTION_HEIGHT} px-5 ${PLAY_LOOK} ${ACTION_FOCUS} ${ACTION_LABEL} font-medium flex items-center gap-2 shrink-0 ${playGives}`}
                 >
-                  <Play aria-hidden className={`w-5 h-5 fill-current ${iconGives}`} />
+                  {mark('play', <Play aria-hidden className={`w-5 h-5 fill-current ${iconGives}`} />)}
                   <span className={textGives}>{PLAY}</span>
                 </button>
               )}
@@ -495,7 +511,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
             // series with nothing in it.
             <CouldntLoad title={couldntLoad('the episodes')} error={seasonsError} onRetry={retryEpisodes} quiet />
           ) : (
-            <EpisodesList seasons={seasons} focusEpisodeId={focusEpisodeId} progressById={episodeProgress} viewingsById={viewings?.episodes} allAccountsById={viewings?.episodes_all_accounts} />
+            <EpisodesList seasons={seasons} focusEpisodeId={focusEpisodeId} progressById={episodeProgress} viewingsById={viewings?.episodes} allAccountsById={viewings?.episodes_all_accounts} elsewhere={elsewhere} />
           )
         ) : null}
 

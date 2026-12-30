@@ -158,6 +158,9 @@ export class Remote {
     } else if (leaves(control)) {
       this.waiting = [pressed, ...this.waiting.filter(isSound)];
       this.twin = undefined;
+      // A start that is still waited for ends on this side, and the stop goes
+      // out: only now, as the lane it frees tells whoever waits at once.
+      if (control === 'stop') this.deps.lane.stopping();
     } else if (control === 'toggle') {
       this.waiting.unshift(pressed);
     } else if (control === 'mute') {

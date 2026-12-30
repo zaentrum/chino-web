@@ -24,6 +24,9 @@ export interface StartWish {
   session: string | null;
   /** Who asked. */
   from: string | null;
+  /** This browser's own move, chosen here: nobody asked, a click in the
+   *  player ends nothing, and a refused sound begins muted. */
+  local?: boolean;
 }
 
 export function startWish(ask: Ask): StartWish | null {

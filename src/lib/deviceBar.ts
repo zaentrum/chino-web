@@ -67,7 +67,15 @@ export function pressOf(d: PlayingDevice): { do: 'play' | 'pause'; can: boolean 
 
 /** What a press that did nothing says; `silent`: nothing, the bar goes on
  *  saying what the device last reported. */
-export type AskOutcome = 'done' | 'silent' | 'no_answer' | 'cannot_play' | 'needs_click';
+export type AskOutcome = 'done' | 'silent' | 'no_answer' | 'cannot_play' | 'needs_click' | 'too_many_streams';
+
+/** A `start` that is refused or not answered always says something (14.7.11). */
+export function startOutcomeOf(status: number, reason: unknown): Exclude<AskOutcome, 'silent'> {
+  if (status >= 200 && status < 300) return 'done';
+  if (status !== 409) return 'no_answer';
+  if (reason === 'needs_click' || reason === 'too_many_streams') return reason;
+  return reason === 'cannot_play' || reason === 'title_not_found' ? 'cannot_play' : 'no_answer';
+}
 
 export function outcomeOf(status: number, reason: unknown): AskOutcome {
   if (status >= 200 && status < 300) return 'done';

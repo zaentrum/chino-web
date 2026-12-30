@@ -17,11 +17,17 @@ export interface Lane {
   wait(turn: () => void): void;
   /** `turn` waits no more. */
   leave(turn: () => void): void;
+  /** `give` is called where a stop is asked of the device: what is waited for
+   *  long (a start) gives way to it. The call it returns takes it back. */
+  yields(give: () => void): () => void;
+  /** A stop is asked of the device. */
+  stopping(): void;
 }
 
 export function newLane(): Lane {
   const waiting = new Set<() => void>();
   let out = false;
+  const giving = new Set<() => void>();
   return {
     get out() {
       return out;
@@ -40,6 +46,13 @@ export function newLane(): Lane {
     },
     wait: (turn) => void waiting.add(turn),
     leave: (turn) => void waiting.delete(turn),
+    yields(give) {
+      giving.add(give);
+      return () => void giving.delete(give);
+    },
+    stopping() {
+      for (const give of [...giving]) if (giving.delete(give)) give();
+    },
   };
 }
 

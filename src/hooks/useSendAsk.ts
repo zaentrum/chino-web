@@ -14,7 +14,7 @@ export function useSendAsk(account: string | null) {
   const bearer = useRef<string | undefined>(undefined);
   bearer.current = auth.isAuthenticated ? auth.user?.access_token : undefined;
   return useCallback(
-    (ref: string, ask: Parameters<typeof sendAsk>[2], by: string | null, answered?: AskDeps['answered']): Promise<AskOutcome> => {
+    (ref: string, ask: Parameters<typeof sendAsk>[2], by: string | null, answered?: AskDeps['answered'], giveUp?: AbortSignal): Promise<AskOutcome> => {
       const may = () => {
         const token = bearer.current;
         return token && tabMayWrite(token) ? token : undefined;
@@ -33,6 +33,7 @@ export function useSendAsk(account: string | null) {
         ref,
         ask,
         by,
+        giveUp,
       );
     },
     [account],

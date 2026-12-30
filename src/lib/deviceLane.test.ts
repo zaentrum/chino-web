@@ -43,3 +43,13 @@ test('14.C20: a device has its own lane, the same one for the whole page', () =>
   assert.equal(laneOf('d_tv'), laneOf('d_tv'));
   assert.notEqual(laneOf('d_tv'), laneOf('d_tablet'));
 });
+
+test('14.C24 a stop asks what yields to it to give way, once, and nothing that took itself back', () => {
+  const lane = newLane();
+  const gave: string[] = [];
+  lane.yields(() => gave.push('start'));
+  lane.yields(() => gave.push('taken back'))();
+  lane.stopping();
+  lane.stopping();
+  assert.deepEqual(gave, ['start']);
+});

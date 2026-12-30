@@ -506,6 +506,20 @@ test('14.C20: what waits for another ask is looked at again as its turn comes', 
   assert.equal(lane.out, false);
 });
 
+test('14.C24 a stop goes out at once where a start holds the device’s lane: the start gives way', async () => {
+  const lane = newLane();
+  const d = device(lane);
+  const release = lane.take();
+  lane.yields(release);
+  // Play or pause wait for the start's answer; a stop doesn't.
+  d.remote.press(pause);
+  assert.equal(d.sent.length, 0);
+  d.remote.press(next);
+  assert.equal(d.sent.length, 0);
+  d.remote.press(stop);
+  assert.deepEqual(d.bodies(), [{ do: 'stop' }]);
+});
+
 test('14.C20: an ask that throws counts as not answered', async () => {
   const answered: string[] = [];
   const remote = new Remote({

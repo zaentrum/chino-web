@@ -92,6 +92,9 @@ export function devicesStand() {
     asks: [] as { ref: string; body: Record<string, unknown> }[],
     /** A test's own answer to an ask, after `ms`; else done at once. */
     asked: null as null | ((body: Record<string, unknown>) => { status?: number; body?: unknown; ms?: number }),
+    /** Refs that are browsers: an ask of one goes to it over its connection,
+     *  and its answer comes back, as chino-api passes them on. */
+    relay: {} as Record<string, () => Connection | undefined>,
     /** What /api/config says of features. */
     features: { devices: true } as Record<string, boolean>,
     log: [] as Logged[],
@@ -166,6 +169,7 @@ export function devicesStand() {
     stand.answer = null;
     stand.asks.length = 0;
     stand.asked = null;
+    stand.relay = {};
   }
 
   function usual(path: string, origin: string): unknown {
@@ -236,6 +240,16 @@ export function devicesStand() {
           if (ask) {
             const sent = JSON.parse(body) as Record<string, unknown>;
             stand.asks.push({ ref: ask[1], body: sent });
+            const to = stand.relay[ask[1]]?.();
+            if (to) {
+              const id = stand.send(to, sent, sent.do === 'start' ? 20_000 : 3_000);
+              awaited.set(id, (answer) =>
+                answer.done
+                  ? json(200, { state: answer.state, positionSec: answer.positionSec })
+                  : json(409, { error: 'device_refused', reason: answer.reason }),
+              );
+              return;
+            }
             const given = stand.asked?.(sent) ?? {};
             const reply = () => json(given.status ?? 200, given.body ?? { state: 'playing', positionSec: 610 });
             return void (given.ms ? setTimeout(reply, given.ms) : reply());

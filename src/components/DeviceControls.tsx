@@ -37,6 +37,7 @@ import {
 } from '../lib/deviceControls';
 import { laneOf } from '../lib/deviceLane';
 import { Remote, leaves, type AskBody, type Control, type Pressed } from '../lib/deviceRemote';
+import type { RowDoes } from '../lib/deviceRows';
 import { ASK_MS } from '../lib/deviceSend';
 import type { Device } from '../lib/devices';
 import { failureReason } from '../lib/loadFailure';
@@ -69,7 +70,8 @@ export default function DeviceControls({
   devices,
   by,
   account,
-  onChoose,
+  chosen,
+  onPick,
   onClose,
 }: {
   /** The device, as last heard of. */
@@ -79,7 +81,9 @@ export default function DeviceControls({
   devices: Device[];
   by: string | null;
   account: string;
-  onChoose: (ref: string) => void;
+  chosen: string | null;
+  /** A row of the list opened from here was chosen. */
+  onPick: (does: RowDoes, device: Device | null) => void;
   onClose: () => void;
 }) {
   const send = useSendAsk(account);
@@ -546,10 +550,11 @@ export default function DeviceControls({
           under
           devices={devices}
           bar={device.ref}
-          onChoose={(ref) => {
+          chosen={chosen}
+          onPick={(does, target) => {
             setList(false);
             devicesButton.current?.focus();
-            onChoose(ref);
+            onPick(does, target);
           }}
           onClose={() => {
             setList(false);

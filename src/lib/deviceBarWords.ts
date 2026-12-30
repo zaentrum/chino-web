@@ -33,8 +33,8 @@ export const volumeName = (percent: number): string => `${DEVICE_WORDS.volume}, 
 /** A device's name as its row and the bar write it. */
 export const nameOf = (name: string): string => (name.trim() ? name : DEVICE_WORDS.unnamed);
 
-/** The bar's line under the title. */
-export function barLine(word: StateWord, name: string): string {
+/** The bar's line under the title; `ready`: chosen, with nothing playing. */
+export function barLine(word: StateWord | 'ready', name: string): string {
   return `${word} ${word === 'no connection' ? 'to' : 'on'} ${nameOf(name)}`;
 }
 
@@ -43,5 +43,6 @@ export function askNotice(outcome: Exclude<AskOutcome, 'done' | 'silent'>, name:
   const device = name.trim() ? name : 'The device';
   if (outcome === 'cannot_play') return `${device} can't play this title.`;
   if (outcome === 'needs_click') return `${device} needs a click first.`;
+  if (outcome === 'too_many_streams') return 'This account already plays on as many devices as it may.';
   return `${device} doesn't answer.`;
 }

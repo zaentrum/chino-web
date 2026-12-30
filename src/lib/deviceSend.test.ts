@@ -1,7 +1,7 @@
 // A press sent to another of the person's devices (lib/deviceSend.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ASK_MS, sendAsk, type AskDeps } from './deviceSend.ts';
+import { ASK_MS, START_WAIT_MS, sendAsk, type AskDeps } from './deviceSend.ts';
 
 interface Sent {
   url: string;
@@ -127,6 +127,25 @@ test('14.C18: no answer after 3 seconds: the request is given up, and nothing is
   await Promise.resolve();
   t.mock.timers.tick(ASK_MS - 1);
   await Promise.resolve();
+  assert.equal(outcome, null);
+  assert.equal(s.sent[0].signal.aborted, false);
+  t.mock.timers.tick(1);
+  await done;
+  assert.equal(outcome, 'no_answer');
+  assert.equal(s.sent[0].signal.aborted, true);
+  assert.equal(s.sent.length, 1);
+});
+
+test('14.C24: a start is waited for longer than the server waits for it, and then given up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = deps(['never']);
+  let outcome: string | null = null;
+  const done = sendAsk(s.d, 'd_tv', { do: 'start', itemId: 'title-1' }, 'd_me').then((o) => (outcome = o));
+  await Promise.resolve();
+  // The server's 20 seconds, and its word of them.
+  t.mock.timers.tick(START_WAIT_MS - 1);
+  await Promise.resolve();
+  assert.ok(START_WAIT_MS > 20_000);
   assert.equal(outcome, null);
   assert.equal(s.sent[0].signal.aborted, false);
   t.mock.timers.tick(1);

@@ -108,7 +108,7 @@ async function goOn(order: StartOrder, player: () => StartedPlayer, session: Pla
   if (taken && Math.abs(video.currentTime - at) > 0.5) video.currentTime = at;
   if (!paused) {
     order.going = true;
-    if (taken) player().play();
+    if (taken || wish.local) player().play();
     else {
       // Nothing was stopped for it yet: without its sound it does not begin.
       video.muted = false;
@@ -144,8 +144,10 @@ export function useStartOrder(
       e.stopPropagation();
       if (!order.sent) order.fail('not_now');
     };
-    window.addEventListener('click', cancel, true);
-    window.addEventListener('keydown', cancel, true);
+    if (!order.wish.local) {
+      window.addEventListener('click', cancel, true);
+      window.addEventListener('keydown', cancel, true);
+    }
     let tracks: 'unknown' | 'choosing' | 'chosen' = 'unknown';
     const look = setInterval(() => {
       const p = latest.current.player;
