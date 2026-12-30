@@ -316,6 +316,9 @@ export class DeviceTabs {
     if (this.lostTimer !== null) clearTimeout(this.lostTimer);
     this.lostTimer = null;
     this.unanswered = 0;
+    // What a page shown again knew runs out all the same, until the holder
+    // says what is so: one without a connection says only that it is there.
+    if (this.staleAt !== null) this.forgetLater();
     if (this.pinging !== null) return;
     this.pinging = setInterval(() => {
       if (this.unanswered < UNANSWERED) {
@@ -413,6 +416,8 @@ export class DeviceTabs {
         if (m.t === 'state') {
           // The holder's word: what a page shown again knew runs out no more.
           this.staleAt = null;
+          if (this.lostTimer !== null) clearTimeout(this.lostTimer);
+          this.lostTimer = null;
           this.tell(m.state, false);
         }
         this.unanswered = 0;

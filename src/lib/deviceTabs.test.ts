@@ -642,6 +642,46 @@ test("14.C18: what a page shown again knew runs out no more once the holder has 
   assert.deepEqual(w.names(b), ['Living Room TV']);
 });
 
+/** A page that went as the holder lost its connection, and is shown again
+ *  once the holder has dropped its own list: it follows a tab that has nothing
+ *  to say of the devices. */
+async function shownAgainBesideALostHolder(t: TestContext) {
+  const w = world(t);
+  const a = await w.tab();
+  await w.hello();
+  const b = await w.tab();
+  w.server.refuse = () => 'down';
+  w.server.last().close();
+  await settle();
+  await w.pass(8_000);
+  b.tabs.leave();
+  await w.pass(2_500);
+  assert.deepEqual(w.names(a), []);
+  b.tabs.back();
+  b.tabs.seen(true);
+  await w.pass(1_000);
+  assert.deepEqual(w.names(b), ['Living Room TV']);
+  return { w, a, b };
+}
+
+test('14.C18: a page shown again that follows a tab without a connection drops its old list in time', async (t) => {
+  const { w, b } = await shownAgainBesideALostHolder(t);
+  // Ten seconds after it went, and no later.
+  await w.pass(6_400);
+  assert.deepEqual(w.names(b), ['Living Room TV']);
+  await w.pass(200);
+  assert.deepEqual(w.names(b), []);
+});
+
+test("14.C18: and keeps what the holder says once it is heard again", async (t) => {
+  const { w, b } = await shownAgainBesideALostHolder(t);
+  w.server.refuse = null;
+  await w.pass(5_000);
+  await w.hello();
+  await w.pass(LOST_MS * 2);
+  assert.deepEqual(w.names(b), ['Living Room TV']);
+});
+
 test('14.C14: a connection opened anew has every tab read the catalog again, a renewed sign-in on an open one does not', async (t) => {
   const w = world(t);
   const a = await w.tab();

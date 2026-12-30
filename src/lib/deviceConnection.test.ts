@@ -275,6 +275,8 @@ test('14.C14: a refused connection waits what Retry-After says, at most five min
     [503, '20', 20_000],
     [503, '3600', LONGEST_REFUSED_MS],
     [503, 'Wed, 21 Oct 2026 07:28:00 GMT', REFUSED_MS],
+    // 0 says nothing.
+    [503, '0', REFUSED_MS],
     [404, undefined, REFUSED_MS],
     [403, undefined, REFUSED_MS],
     [500, undefined, REFUSED_MS],

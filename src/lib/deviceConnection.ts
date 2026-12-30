@@ -219,7 +219,8 @@ export class DeviceConnection {
     this.d.on.lost();
     this.d.on.refused();
     const after = res.headers.get('Retry-After') ?? '';
-    this.again(/^\d+$/.test(after) ? Math.min(LONGEST_REFUSED_MS, Math.max(1, Number(after)) * 1000) : REFUSED_MS);
+    // 0 says nothing: the minute.
+    this.again(/^\d+$/.test(after) && Number(after) > 0 ? Math.min(LONGEST_REFUSED_MS, Number(after) * 1000) : REFUSED_MS);
     this.waiting = res.status !== 401;
   }
 
