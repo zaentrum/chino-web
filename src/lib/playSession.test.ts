@@ -102,6 +102,7 @@ function player(
     session?: ReturnType<typeof memory>;
     bearer?: string;
     mayWrite?: boolean;
+    from?: string | null;
   } = {},
 ) {
   const local = o.local ?? memory();
@@ -116,6 +117,7 @@ function player(
     tab: o.tab ?? 'tab-1',
     local,
     session,
+    from: o.from,
   });
   const at: { report: PlayReport; states: PlaySessionState[]; renewed: (string | null)[] } = {
     report: { state: 'playing', positionSec: 12, height: 1080 },
@@ -855,6 +857,57 @@ for (const status of [401, 500]) {
     p.close();
   });
 }
+
+test('14.C24: an opening that takes over names the session in from, and says what the server answered for it', async (t) => {
+  clock(t);
+  const srv = server();
+  let waits = true;
+  let opened = 0;
+  srv.answer = (a) =>
+    a.path === SESSIONS_URL ? { status: 201, body: { id: `n${++opened}`, stream: `p${opened}`, from: waits ? 'old-1' : null } } : undefined;
+  const { p } = player(srv, { from: 'old-1' });
+  await p.start({ itemId: 'title-1' });
+  assert.equal(srv.asked[0].body?.from, 'old-1');
+  assert.equal(p.id(), 'n1');
+  assert.equal(p.takes(), 'old-1');
+  // Taken: a later opening names none.
+  p.tookOver();
+  assert.equal(p.takes(), null);
+  waits = false;
+  await p.reopen();
+  assert.ok(!('from' in srv.asked.at(-1)!.body!));
+  assert.equal(p.id(), 'n2');
+  p.close();
+});
+
+test('14.C24: told that the title was moved, a player is done with: nothing is opened, closed or shown', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  srv.answer = (a) => (a.path.endsWith('/beat') ? { status: 410, body: { error: 'session_ended', by: 'self', moved: true } } : undefined);
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  await pass(30_000);
+  assert.deepEqual(p.state, { kind: 'moved' });
+  p.tick();
+  await pass(120_000);
+  assert.equal(await p.reopen(), 'unknown');
+  p.close();
+  assert.deepEqual(srv.paths(), ['POST /', 'POST /s1/beat']);
+});
+
+test('14.C24: a session given up for another device is left to the server: no beat and no closing from here', async (t) => {
+  const pass = clock(t);
+  const srv = server();
+  const { p } = player(srv);
+  await p.start({ itemId: 'title-1' });
+  p.handOff();
+  p.changed();
+  p.tick();
+  assert.equal(await p.check(), 'unknown');
+  await pass(120_000);
+  p.close();
+  assert.deepEqual(srv.paths(), ['POST /']);
+});
 
 test('a pass replaces the ?stream= of an address and nothing else of it', () => {
   assert.equal(withPass('/a/b.m4s?stream=old', 'new'), '/a/b.m4s?stream=new');

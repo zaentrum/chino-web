@@ -289,13 +289,19 @@ test('issue 15: the player\'s back is one step back where a page of the app open
   assert.deepEqual(playerBack(false, '/'), { by: 'replace', to: '/' });
 });
 
+test('14.C24: a player the app opened in its own document has the page before it behind it, however it was loaded', () => {
+  const opening = { referrer: '', here: 'https://host.example/player/t1', base: '', loadedAt: '/', navigation: 'reload', entries: 2 };
+  assert.equal(openedFromApp(opening), false);
+  assert.equal(openedFromApp({ ...opening, inApp: true }), true);
+});
+
 test('issue 15: the player reads how it was opened as it mounts, its back and every episode it goes on to follow it', () => {
   const src = readFileSync(new URL('../components/PlayerPage.tsx', import.meta.url), 'utf8');
   // Read once, from the browser, with the path the document was loaded at.
   assert.match(src, /\nconst LOADED_AT = window\.location\.pathname;\n/);
   assert.match(
     src,
-    /const \[fromApp\] = useState\(\(\) =>\s*openedFromApp\(\{\s*referrer: document\.referrer,\s*here: window\.location\.href,\s*base: BASE_NOSLASH,\s*loadedAt: LOADED_AT,\s*navigation: [^\n]*\?\.type \?\? null,\s*entries: window\.history\.length,\s*\}\),\s*\);/,
+    /const \[fromApp\] = useState\(\(\) =>\s*openedFromApp\(\{\s*referrer: document\.referrer,\s*here: window\.location\.href,\s*base: BASE_NOSLASH,\s*loadedAt: LOADED_AT,\s*navigation: [^\n]*\?\.type \?\? null,\s*entries: window\.history\.length,\s*inApp: openedInApp\(window\.history\.state\),\s*\}\),\s*\);/,
   );
   // Back: one step back, or the entry replaced.
   assert.match(

@@ -49,6 +49,12 @@ export interface AskedControls {
   sound(level: number | undefined, muted: boolean | undefined): 'done' | 'refused';
   /** Leaves the player. */
   leave(): void;
+  /** The title on show. */
+  title(): { itemId: string; extraId: string | null };
+  /** For the device that takes the title over: pauses, saves the place and
+   *  gives the play session up, which the server ends. The state from before
+   *  the pause, and where it stands. */
+  handOver(): Promise<{ state: 'playing' | 'paused'; positionSec: number }>;
 }
 
 /** back and forward are this far. */
@@ -58,7 +64,18 @@ const refused = (reason: string): Obeyed => ({ answer: { done: false, reason } }
 const notNow = () => refused('not_now');
 const cannot = () => refused('cannot_play');
 
+/** The title is given up: only for the title it names, also under a dialog,
+ *  which goes with its player. */
+async function handOver(ask: Ask, player: AskedControls): Promise<Obeyed> {
+  if (player.stuck()) return notNow();
+  const title = player.title();
+  if (ask.itemId !== title.itemId || (ask.extraId ?? null) !== title.extraId) return notNow();
+  const { state, positionSec } = await player.handOver();
+  return { answer: { done: true, state, positionSec: Math.floor(positionSec) }, after: () => player.leave() };
+}
+
 export async function obeyAsk(ask: Ask, player: AskedControls): Promise<Obeyed> {
+  if (ask.do === 'handover') return handOver(ask, player);
   if (player.covered()) return notNow();
   const stuck = ask.do === 'stop' ? null : player.stuck();
   if (stuck) return refused(stuck);

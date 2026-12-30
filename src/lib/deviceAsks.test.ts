@@ -58,6 +58,13 @@ function player(o: Partial<{ covered: boolean; stuck: 'not_now' | 'title_not_fou
       return 'done';
     },
     leave: () => pressed.push('leave'),
+    title: () => ({ itemId: 't1', extraId: null }),
+    handOver: async () => {
+      pressed.push('hand over');
+      const state = paused ? ('paused' as const) : ('playing' as const);
+      paused = true;
+      return { state, positionSec: at + 0.7 };
+    },
   };
   return { controls, pressed };
 }
@@ -93,6 +100,29 @@ test('each ask presses its control and answers with the state after it', async (
     const got = await answered(a, player(o));
     assert.deepEqual(got.pressed, pressed, a.do);
     assert.deepEqual(got.answer, { done: true, state, positionSec }, a.do);
+  }
+});
+
+test('14.C24: handover gives the title it names up, answers the state from before and leaves', async () => {
+  const named = { itemId: 't1', extraId: null };
+  assert.deepEqual(await answered(ask('handover', named)), {
+    answer: { done: true, state: 'playing', positionSec: 100 },
+    pressed: ['hand over', 'leave'],
+  });
+  assert.deepEqual((await answered(ask('handover', named), player({ paused: true }))).answer, { done: true, state: 'paused', positionSec: 100 });
+  // Also under a dialog, which goes with its player.
+  assert.deepEqual((await answered(ask('handover', named), player({ covered: true }))).pressed, ['hand over', 'leave']);
+});
+
+test('14.C24: handover of another title, or of a player that plays nothing, is not_now and nothing is done', async () => {
+  for (const [a, o] of [
+    [ask('handover', { itemId: 't2' }), {}],
+    [ask('handover', { itemId: 't1', extraId: 'e1' }), {}],
+    [ask('handover'), {}],
+    [ask('handover', { itemId: 't1' }), { stuck: 'not_now' }],
+    [ask('handover', { itemId: 't1' }), { stuck: 'title_not_found' }],
+  ] as const) {
+    assert.deepEqual(await answered(a, player(o)), { answer: { done: false, reason: 'not_now' }, pressed: [] });
   }
 });
 
@@ -173,6 +203,13 @@ test('can is what the player does, volume only where a page sets it', () => {
   assert.deepEqual(canAsk(true), ['play', 'pause', 'seek', 'back', 'forward', 'skip', 'next', 'previous', 'audio', 'subtitles', 'volume', 'stop']);
   assert.ok(!canAsk(false).includes('volume'));
   assert.ok(!canAsk(true).includes('start'));
+});
+
+test('14.C24: with device moves every browser gives a title up, and takes one where it can begin with sound', () => {
+  assert.ok(!canAsk(true).includes('handover'));
+  assert.ok(canAsk(true, { start: false }).includes('handover'));
+  assert.ok(!canAsk(true, { start: false }).includes('start'));
+  assert.deepEqual(canAsk(false, { start: true }).slice(-2), ['handover', 'start']);
 });
 
 test('a rendition is named by the folder of its playlist beside the master', () => {

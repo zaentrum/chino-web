@@ -113,7 +113,10 @@ export type PlaySessionState =
   | { kind: 'busy'; maxStreams: number; sessions: PlayingSession[] }
   /** An admin or the person ended the stream. `here`: another tab of this
    *  browser took it. */
-  | { kind: 'stopped'; by: 'admin' | 'self'; name?: string; here: boolean };
+  | { kind: 'stopped'; by: 'admin' | 'self'; name?: string; here: boolean }
+  /** The person moved the title to another device: the player goes, without
+   *  a word, and nothing is opened anew. */
+  | { kind: 'moved' };
 
 /** What a check found: the session is alive; the pass is another one now, or
  *  none; the player may not go on; nothing answered. */
@@ -135,6 +138,8 @@ export interface PlaySessionDeps {
   /** localStorage and sessionStorage, or null where there is none. */
   local: Store | null;
   session: Store | null;
+  /** The play session this player takes over, as its openings name it. */
+  from?: string | null;
 }
 
 interface Session {
@@ -145,7 +150,8 @@ interface Session {
 }
 
 type Opened =
-  | { kind: 'open'; session: Session; title: string }
+  /** `from`: the session the server says this one waits to take over. */
+  | { kind: 'open'; session: Session; title: string; from: string | null }
   | { kind: 'busy'; maxStreams: number; sessions: PlayingSession[] }
   | { kind: 'missing' }
   /** `unanswered`: no answer in time, or the server failed. `overtaken`: a
@@ -284,9 +290,30 @@ export class PlaySession {
    *  and when the next one is due. */
   private pauseMs = 0;
   private retryAt = 0;
+  private from: string | null;
+  private fromAnswered: string | null = null;
 
   constructor(deps: PlaySessionDeps) {
     this.d = deps;
+    this.from = deps.from ?? null;
+  }
+
+  /** The open session's id. */
+  id(): string | null {
+    return this.state.kind === 'open' ? (this.session?.id ?? null) : null;
+  }
+
+  /** The session the last opening waits to take over; null where there is
+   *  nothing to take over. */
+  takes(): string | null {
+    return this.fromAnswered;
+  }
+
+  /** It has been taken over, or there was nothing to: later openings name
+   *  none. */
+  tookOver(): void {
+    this.from = null;
+    this.fromAnswered = null;
   }
 
   subscribe(listener: (s: PlaySessionState) => void): () => void {
@@ -378,6 +405,7 @@ export class PlaySession {
       this.wanted = true;
       this.failures = 0;
       this.session = opened.session;
+      this.fromAnswered = opened.from;
       this.told = opened.title;
       this.sentAt = Date.now();
       this.set({ kind: 'open', pass: opened.session.pass });
@@ -460,6 +488,7 @@ export class PlaySession {
       extraId: title.extraId ?? null,
       device: this.d.device(),
       client: this.d.client,
+      ...(this.from ? { from: this.from } : {}),
     });
     this.markTab();
     try {
@@ -472,6 +501,7 @@ export class PlaySession {
           kind: 'open',
           session: { id: j.id, pass: j.stream, beatMs: seconds * 1000, openedAt: Date.now() },
           title: titleKey(title),
+          from: this.from && typeof j.from === 'string' ? j.from : null,
         };
       }
       if (r.status === 409 && j.error === 'too_many_streams') {
@@ -508,7 +538,7 @@ export class PlaySession {
    *  track, the speed, the volume: one goes soon, for the person's other
    *  devices. While beats go unanswered it waits for the next one due. */
   changed(): void {
-    if (this.closed || this.parked || !this.session || this.failures > 0) return;
+    if (this.closed || this.handed || this.parked || !this.session || this.failures > 0) return;
     if (this.beating || this.opening) {
       this.changedSince = true;
       return;
@@ -555,6 +585,8 @@ export class PlaySession {
     if (!s || this.closed) {
       return Promise.resolve(this.state.kind === 'none' ? 'alive' : this.state.kind === 'opening' ? 'unknown' : 'ended');
     }
+    // A session handed on, or given up, is not kept alive from here.
+    if (this.handed) return Promise.resolve('unknown');
     this.beating = this.sendBeat(s).finally(() => {
       this.beating = null;
       if (this.changedSince) {
@@ -597,7 +629,7 @@ export class PlaySession {
       return 'unknown';
     }
     const [r, j] = answer;
-    if (this.session !== s || this.closed) return 'unknown';
+    if (this.session !== s || this.closed || this.handed) return 'unknown';
     // Another session is being opened over this one: its word no longer
     // counts - but an admin's stop, which stands.
     if (this.opening && !(r.status === 410 && j.by === 'admin')) return this.opening;
@@ -621,7 +653,27 @@ export class PlaySession {
     return 'unknown';
   }
 
+  /** The person moved the title to another device. */
+  moved(): void {
+    this.handOff();
+    this.session = null;
+    this.set({ kind: 'moved' });
+  }
+
+  /** The title is given to another device: the server ends this session, and
+   *  nothing is asked of it, closed or opened from here. */
+  handOff(): void {
+    this.handed = true;
+    this.wanted = false;
+    this.stopTimer();
+    this.stopChange();
+  }
+
   private ended(s: Session, j: Record<string, unknown>, playing: boolean): CheckResult | Promise<CheckResult> {
+    if (j.moved === true) {
+      this.moved();
+      return 'ended';
+    }
     if (j.by === 'admin' || j.by === 'self') {
       this.session = null;
       const name = typeof j.name === 'string' && j.name.trim() ? j.name.trim() : undefined;

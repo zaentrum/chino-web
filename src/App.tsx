@@ -18,6 +18,7 @@ import { addonPageRoute } from './lib/addonPages';
 import { viewOfPath } from './lib/viewAddress';
 import { browserNoticesHistory } from './lib/noticesScreen';
 import { browserControlsHistory } from './lib/controlsStep';
+import { IN_APP, takePages } from './lib/openInPage';
 
 // Tiny pathname-based router. A handful of top-level routes plus the SPA
 // root:
@@ -118,6 +119,20 @@ export function App() {
     browserControlsHistory();
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+  // A player that is opened without a load (lib/openInPage.ts): an entry of
+  // its own, or the one it has where the page shows that address already.
+  useEffect(
+    () =>
+      takePages((path) => {
+        const mount = () => setRoute((was) => ({ path, search: '', pops: was.pops + 1 }));
+        const own = stripBase(window.location.pathname) === path;
+        if (own) window.history.replaceState(window.history.state, '', toApp(path));
+        else window.history.pushState({ [IN_APP]: true }, '', toApp(path));
+        mount();
+        return own ? mount : () => window.history.back();
+      }),
+    [],
+  );
 
   // The InstallHint is iOS-only and self-suppresses on the player
   // page (we don't want a banner over the video) by checking the

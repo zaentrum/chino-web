@@ -17,16 +17,23 @@ import { readFileSync } from 'node:fs';
 import { tabAccount } from './tabAccount.ts';
 
 test('feedback is offered only when the server says true', () => {
-  assert.deepEqual(featuresFrom({ features: { feedback: true } }), { feedback: true, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false });
-  assert.deepEqual(featuresFrom({ features: { feedback: false } }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false });
+  assert.deepEqual(featuresFrom({ features: { feedback: true } }), { feedback: true, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false, deviceMoves: false });
+  assert.deepEqual(featuresFrom({ features: { feedback: false } }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false, deviceMoves: false });
 });
 
 test('a server that predates the flag, or sends anything else, gets it hidden', () => {
-  assert.deepEqual(featuresFrom({}), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false });
-  assert.deepEqual(featuresFrom({ features: {} }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false });
-  assert.deepEqual(featuresFrom({ features: { feedback: 'true' } }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false });
-  assert.deepEqual(featuresFrom({ features: null }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false });
-  assert.deepEqual(featuresFrom(null), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false });
+  assert.deepEqual(featuresFrom({}), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false, deviceMoves: false });
+  assert.deepEqual(featuresFrom({ features: {} }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false, deviceMoves: false });
+  assert.deepEqual(featuresFrom({ features: { feedback: 'true' } }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false, deviceMoves: false });
+  assert.deepEqual(featuresFrom({ features: null }), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false, deviceMoves: false });
+  assert.deepEqual(featuresFrom(null), { feedback: false, watchlistKinds: false, homeRows: false, extensions: false, mostWatched: false, historyMostWatched: false, playbackSettings: false, devices: false, deviceMoves: false });
+});
+
+test('14.C24: device moves only where the server says devices and device moves', () => {
+  assert.equal(featuresFrom({ features: { devices: true, device_moves: true } }).deviceMoves, true);
+  assert.equal(featuresFrom({ features: { device_moves: true } }).deviceMoves, false);
+  assert.equal(featuresFrom({ features: { devices: true } }).deviceMoves, false);
+  assert.equal(featuresFrom({ features: { devices: true, device_moves: 'true' } }).deviceMoves, false);
 });
 
 test('a 503 from the feedback endpoint means reporting is off', () => {

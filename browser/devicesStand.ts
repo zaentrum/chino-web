@@ -2,7 +2,8 @@
 // served with an invented sign-in and chino-api, its devices routes (the
 // connection, which gives the place to the one that came last, and the
 // answers to asks), its play sessions (one a device: opening one ends the one
-// before), and a video element that plays without a stream.
+// before; one may wait to take another over, and one taken over is told so as
+// it beats or saves), and a video element that plays without a stream.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
@@ -15,7 +16,30 @@ export interface Connection {
   sub: string;
   res: ServerResponse;
   over: boolean;
+  /** What the device said it can be asked. */
+  can: string[];
 }
+
+export interface PlaySessionRecord {
+  id: string;
+  device: string;
+  itemId: string;
+  extraId: string | null;
+  over: boolean;
+  /** Taken over by another device. */
+  moved: boolean;
+  /** The session it waits to take over. */
+  waits: string | null;
+  position: number | null;
+}
+
+/** A save of a place, or a take, in the order they came. */
+export type Logged =
+  | { kind: 'open'; session: string; from: string | null }
+  | { kind: 'save'; session: string | null; itemId: string; positionSec: number; status: number }
+  | { kind: 'take'; old: string; session: string; status: number }
+  | { kind: 'handover'; old: string; answer: unknown }
+  | { kind: 'close'; session: string };
 
 export const TV = {
   ref: 'd_tv',
@@ -68,19 +92,71 @@ export function devicesStand() {
     asks: [] as { ref: string; body: Record<string, unknown> }[],
     /** A test's own answer to an ask, after `ms`; else done at once. */
     asked: null as null | ((body: Record<string, unknown>) => { status?: number; body?: unknown; ms?: number }),
+    /** What /api/config says of features. */
+    features: { devices: true } as Record<string, boolean>,
+    log: [] as Logged[],
+    sessions: () => [...sessions.values()],
+    /** A test's own word on a take, the n-th from 1: a status and body in
+     *  place of taking, after `ms`, or `deaf`: the old device is not asked;
+     *  undefined for the usual. */
+    taking: null as null | ((n: number) => { status?: number; body?: unknown; ms?: number; deaf?: boolean } | undefined),
+    /** Sends an ask to a connection; the id it goes by. */
+    send: (c: Connection, ask: Record<string, unknown>, ms = 20_000) => {
+      const id = `a${++sent}`;
+      stand.say(c, 'ask', { id, from: 'Living Room TV', until: Date.now() + ms, ...ask });
+      return id;
+    },
+    answered: (id: string) => stand.answers.filter((a) => a.id === id).map((a) => a.body as Record<string, unknown>),
     start,
     stop,
     reset,
   };
+  let sent = 0;
+  let takes = 0;
+  /** An answer the server waits for, by its ask's id. */
+  const awaited = new Map<string, (body: Record<string, unknown>) => void>();
 
   let dist = '';
   let server: Server;
   let opened = 0;
-  /** The play sessions, by id: whose device, and whether one ended it. */
-  const sessions = new Map<string, { device: string; over: boolean }>();
+  /** The play sessions, by id. */
+  const sessions = new Map<string, PlaySessionRecord>();
+
+  /** `old` is taken over by `session`, as chino-api does it: its device is
+   *  asked to hand it over, and waited for up to 2 s. */
+  async function take(old: PlaySessionRecord | undefined, by: PlaySessionRecord | undefined, deaf = false) {
+    if (!old || !by || by.over || by.waits !== old.id) return { status: 409, body: { error: 'not_waiting' } };
+    const holder = deaf ? undefined : stand.live().find((c) => `${c.sub}/${c.id}` === old.device);
+    let state = old.over ? 'paused' : 'playing';
+    let positionSec = old.position;
+    if (holder && !old.over) {
+      const answer = await new Promise<Record<string, unknown> | null>((done) => {
+        const id = stand.send(holder, { do: 'handover', itemId: old.itemId, extraId: old.extraId }, 2_000);
+        awaited.set(id, done);
+        setTimeout(() => done(null), 2_000);
+      });
+      stand.log.push({ kind: 'handover', old: old.id, answer });
+      if (answer?.done) {
+        state = String(answer.state);
+        positionSec = Number(answer.positionSec);
+      }
+    }
+    old.over = true;
+    old.moved = true;
+    by.waits = null;
+    return { status: 200, body: { positionSec, state } };
+  }
+
+  /** What a session that was taken over is told. */
+  const gone = { error: 'session_ended', by: 'self', moved: true };
 
   function reset() {
     sessions.clear();
+    stand.features = { devices: true };
+    stand.log.length = 0;
+    stand.taking = null;
+    takes = 0;
+    awaited.clear();
     stand.connections.length = 0;
     stand.answers.length = 0;
     stand.beats.length = 0;
@@ -94,7 +170,7 @@ export function devicesStand() {
 
   function usual(path: string, origin: string): unknown {
     if (path === '/api/config') {
-      return { apiBase: '', oidcEnabled: true, oidcIssuer: `${origin}/idp`, oidcClientId: { web: 'chino' }, features: { devices: true } };
+      return { apiBase: '', oidcEnabled: true, oidcIssuer: `${origin}/idp`, oidcClientId: { web: 'chino' }, features: stand.features };
     }
     if (path === '/idp/.well-known/openid-configuration') {
       return { issuer: `${origin}/idp`, authorization_endpoint: `${origin}/idp/authorize`, token_endpoint: `${origin}/idp/token` };
@@ -130,8 +206,9 @@ export function devicesStand() {
             res.end(out === undefined ? undefined : JSON.stringify(out));
           };
           if (path === '/api/v1/me/devices/connect') {
-            const id = (JSON.parse(body) as { device: { id: string } }).device.id;
-            const connection = { id, sub: subOf(bearer), res, over: false };
+            const said = JSON.parse(body) as { device: { id: string }; can?: string[] };
+            const id = said.device.id;
+            const connection = { id, sub: subOf(bearer), res, over: false, can: said.can ?? [] };
             for (const before of stand.live()) {
               if (before.id === id && before.sub === connection.sub) {
                 before.over = true;
@@ -152,6 +229,7 @@ export function devicesStand() {
           const asked = path.match(/^\/api\/v1\/me\/devices\/asks\/(.+)$/);
           if (asked) {
             stand.answers.push({ id: asked[1], sub: subOf(bearer), body: JSON.parse(body) });
+            awaited.get(asked[1])?.(JSON.parse(body) as Record<string, unknown>);
             return json(204);
           }
           const ask = path.match(/^\/api\/v1\/me\/devices\/([^/]+)\/ask$/);
@@ -164,17 +242,50 @@ export function devicesStand() {
           }
           if (path === '/api/v1/play/sessions') {
             // One a device: the one the same person had on it ends.
-            const device = `${subOf(bearer)}/${(JSON.parse(body) as { device: { id: string } }).device.id}`;
+            const opening = JSON.parse(body) as { device: { id: string }; itemId: string; extraId: string | null; from?: string };
+            const device = `${subOf(bearer)}/${opening.device.id}`;
             for (const before of sessions.values()) if (before.device === device) before.over = true;
             const id = `s${++opened}`;
-            sessions.set(id, { device, over: false });
-            return json(201, { id, stream: 'pass', beatSeconds: 30 });
+            const old = opening.from ? sessions.get(opening.from) : undefined;
+            const waits = old && !old.moved && old.device !== device && old.device.startsWith(`${subOf(bearer)}/`) ? old.id : null;
+            sessions.set(id, { id, device, itemId: opening.itemId, extraId: opening.extraId, over: false, moved: false, waits, position: null });
+            stand.log.push({ kind: 'open', session: id, from: waits });
+            return json(201, { id, stream: 'pass', beatSeconds: 30, ...(opening.from ? { from: waits } : {}) });
           }
           if (path.startsWith('/api/v1/play/sessions/')) {
+            const session = sessions.get(path.split('/')[5]);
+            if (path.endsWith('/take')) {
+              const own = (JSON.parse(body) as { session: string }).session;
+              const word = stand.taking?.(++takes);
+              void (async () => {
+                if (word?.ms) await new Promise((done) => setTimeout(done, word.ms));
+                const out = word?.status ? { status: word.status, body: word.body } : await take(session, sessions.get(own), word?.deaf);
+                stand.log.push({ kind: 'take', old: path.split('/')[5], session: own, status: out.status });
+                json(out.status, out.body);
+              })();
+              return;
+            }
+            if (req.method === 'DELETE') {
+              if (session) session.over = true;
+              stand.log.push({ kind: 'close', session: path.split('/')[5] });
+              return json(204);
+            }
             if (!path.endsWith('/beat')) return json(204);
-            if (sessions.get(path.split('/')[5])?.over) return json(410, { error: 'session_ended', by: 'self' });
-            stand.beats.push(JSON.parse(body) as Record<string, unknown>);
+            if (session?.moved) return json(410, gone);
+            if (session?.over) return json(410, { error: 'session_ended', by: 'self' });
+            const beat = JSON.parse(body) as Record<string, unknown>;
+            stand.beats.push(beat);
+            if (session && typeof beat.positionSec === 'number') session.position = beat.positionSec;
             return json(204);
+          }
+          const progress = path.match(/^\/api\/v1\/items\/([^/]+)\/progress$/);
+          if (progress && req.method === 'POST') {
+            const save = JSON.parse(body) as { position_sec: number; session?: string };
+            const session = save.session ? sessions.get(save.session) : undefined;
+            const status = session?.moved ? 410 : 204;
+            if (session && status === 204) session.position = save.position_sec;
+            stand.log.push({ kind: 'save', session: save.session ?? null, itemId: progress[1], positionSec: save.position_sec, status });
+            return json(status, status === 410 ? gone : undefined);
           }
           const out = stand.answer?.(path) ?? usual(path, origin);
           return json(out === undefined ? 404 : 200, out ?? {});
@@ -230,7 +341,10 @@ export function standInVideo() {
       configurable: true,
       get: () => '',
       set(this: HTMLMediaElement) {
-        fire(this, 'loadedmetadata', 'loadeddata', 'canplay');
+        // A test may have the source take its time.
+        const wait = (window as unknown as { loadMs?: number }).loadMs;
+        if (wait) setTimeout(() => fire(this, 'loadedmetadata', 'loadeddata', 'canplay'), wait);
+        else fire(this, 'loadedmetadata', 'loadeddata', 'canplay');
       },
     },
     paused: {

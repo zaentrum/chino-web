@@ -12,27 +12,59 @@ export interface PlayerWriter {
   send(url: string, init: RequestInit): Promise<unknown>;
 }
 
-function go(w: PlayerWriter, url: string, init: RequestInit): void {
+function go(w: PlayerWriter, url: string, init: RequestInit, heard?: (answer: unknown) => void): void {
   try {
-    void w.send(url, init).catch(() => undefined);
+    void w.send(url, init).then(heard, () => heard?.(null)).catch(() => undefined);
   } catch {
+    heard?.(null);
     /* a write that can't leave is dropped, as a failed one is */
   }
 }
 
+/** Whether a save was answered that its session's title was moved away. */
+async function saysMoved(answer: unknown): Promise<boolean> {
+  const r = answer as Partial<Response> | null | undefined;
+  if (r?.status !== 410 || !r.json) return false;
+  try {
+    return ((await r.json()) as { moved?: unknown } | null)?.moved === true;
+  } catch {
+    return false;
+  }
+}
+
+export interface SaveOptions {
+  /** The play session the place is of, where there is one. */
+  session?: string | null;
+  /** Once, when the save is answered or failed. `moved`: the title was moved
+   *  to another device, and the place not kept. */
+  heard?: (moved: boolean) => void;
+}
+
 /** POST /api/v1/items/{id}/progress with the playhead and the duration, in
  *  seconds. Whether it went. */
-export function saveProgress(w: PlayerWriter, bearer: string, itemId: string, positionSec: number, durationSec: number): boolean {
+export function saveProgress(
+  w: PlayerWriter,
+  bearer: string,
+  itemId: string,
+  positionSec: number,
+  durationSec: number,
+  { session, heard }: SaveOptions = {},
+): boolean {
   if (!w.mayWrite(bearer)) return false;
-  go(w, `/api/v1/items/${itemId}/progress`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${bearer}`,
+  go(
+    w,
+    `/api/v1/items/${itemId}/progress`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${bearer}`,
+      },
+      body: JSON.stringify({ position_sec: positionSec, duration_sec: durationSec, ...(session ? { session } : {}) }),
+      keepalive: true,
     },
-    body: JSON.stringify({ position_sec: positionSec, duration_sec: durationSec }),
-    keepalive: true,
-  });
+    heard && ((answer) => void saysMoved(answer).then(heard)),
+  );
   return true;
 }
 

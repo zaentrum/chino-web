@@ -18,6 +18,8 @@ import {
   type Channel,
   type DeviceState,
   type ScreenPlayer,
+  type TabsDeps,
+  STARTING_SLACK_MS,
 } from './deviceTabs.ts';
 import type { Ask } from './devices.ts';
 
@@ -93,7 +95,9 @@ function world(t: TestContext) {
   let count = 0;
   /** The tab that opened a play session last, as localStorage keeps it. */
   let mark: string | null = null;
-  const tab = async (o: { account?: string; visible?: boolean; channel?: boolean } = {}): Promise<Tab> => {
+  const tab = async (
+    o: { account?: string; visible?: boolean; channel?: boolean; start?: TabsDeps['start']; leaving?: () => boolean } = {},
+  ): Promise<Tab> => {
     const n = ++count;
     const channel = channels.channel();
     let state: DeviceState = { ref: null, devices: [] };
@@ -118,6 +122,8 @@ function world(t: TestContext) {
           on,
         })),
       player: () => player,
+      start: o.start,
+      leaving: o.leaving,
       marked: () => mark,
       answer: (id, a) => answered.push([id, a]),
       clocks,
@@ -680,6 +686,131 @@ test("14.C18: and keeps what the holder says once it is heard again", async (t) 
   await w.hello();
   await w.pass(LOST_MS * 2);
   assert.deepEqual(w.names(b), ['Living Room TV']);
+});
+
+/** A tab that takes starts: what it was asked, and the call that ends one. */
+function starter() {
+  const started: string[] = [];
+  let finish: (a: Answer | null) => void = () => {};
+  let aborted = false;
+  const start: NonNullable<TabsDeps['start']> = (ask, _holds, _until, signal) => {
+    started.push(ask.id);
+    return new Promise((done) => {
+      finish = done;
+      signal.addEventListener('abort', () => {
+        aborted = true;
+        done({ done: false, reason: 'not_now' });
+      });
+    });
+  };
+  return { start, started, end: (a: Answer | null) => finish(a), aborted: () => aborted };
+}
+
+test('14.C24: a start goes to the tab that opened a session last while it has a title, else to the tab in front last', async (t) => {
+  const w = world(t);
+  const [one, two, three] = [starter(), starter(), starter()];
+  const a = await w.tab({ start: one.start });
+  await w.hello();
+  const b = await w.tab({ start: two.start, visible: false });
+  const c = await w.tab({ start: three.start, visible: false });
+  const counts = () => [one.started.length, two.started.length, three.started.length];
+  // Only the first has been in front, and it holds the connection.
+  await w.ask('1', 'start');
+  assert.deepEqual(counts(), [1, 0, 0]);
+  one.end({ done: true });
+  await w.pass(100);
+  // The second comes to the front: it takes the next, with no player at all.
+  a.tabs.seen(false);
+  b.tabs.seen(true);
+  await w.pass(100);
+  await w.ask('2', 'start');
+  assert.deepEqual(counts(), [1, 1, 0]);
+  two.end({ done: true });
+  await w.pass(100);
+  // The third has a title and opened a session last, behind the others.
+  c.player(false);
+  w.opened(3);
+  await w.ask('3', 'start');
+  assert.deepEqual(counts(), [1, 1, 1]);
+  three.end({ done: true });
+  await w.pass(100);
+  // Its title gone, the one in front takes it again.
+  c.player(false, undefined, false);
+  await w.ask('4', 'start');
+  assert.deepEqual(counts(), [1, 2, 1]);
+  two.end({ done: true, state: 'playing', positionSec: 4 });
+  await w.pass(100);
+  assert.deepEqual(b.answered().at(-1), ['4', { done: true, state: 'playing', positionSec: 4 }]);
+});
+
+test('14.C24: a tab just being left takes no start, and one that was read too late answers nothing', async (t) => {
+  const w = world(t);
+  const one = starter();
+  let leaving = true;
+  const a = await w.tab({ start: one.start, leaving: () => leaving });
+  await w.hello();
+  await w.ask('1', 'start');
+  assert.deepEqual(one.started, []);
+  assert.deepEqual(a.answered(), [['1', { done: false, reason: 'not_now' }]]);
+  leaving = false;
+  await w.ask('2', 'start');
+  one.end(null);
+  await w.pass(100);
+  assert.equal(a.answered().length, 1);
+  // And the next is taken as any.
+  await w.ask('3', 'start');
+  assert.deepEqual(one.started, ['2', '3']);
+});
+
+test('14.C24: while a start is under way every ask is not_now but stop, which ends it - also through another tab', async (t) => {
+  const w = world(t);
+  const [holding, playing] = [starter(), starter()];
+  const a = await w.tab({ start: holding.start });
+  await w.hello();
+  const b = await w.tab({ start: playing.start });
+  b.player(true);
+  w.opened(2);
+  await w.ask('1', 'start');
+  assert.deepEqual([holding.started, playing.started], [[], ['1']]);
+  // The session it opens is marked for another tab: the ask still goes where the start is.
+  w.opened(1);
+  a.player(true);
+  await w.ask('2', 'pause');
+  await w.ask('3', 'start');
+  assert.deepEqual([a.obeyed(), b.obeyed()], [[], []]);
+  assert.deepEqual(b.answered(), [
+    ['2', { done: false, reason: 'not_now' }],
+    ['3', { done: false, reason: 'not_now' }],
+  ]);
+  assert.deepEqual(playing.started, ['1']);
+  await w.ask('4', 'stop');
+  assert.equal(playing.aborted(), true);
+  assert.deepEqual(b.answered().slice(2), [
+    ['4', { done: true }],
+    ['1', { done: false, reason: 'not_now' }],
+  ]);
+  // Over: asks go where they went before.
+  await w.ask('5', 'pause');
+  assert.deepEqual(a.obeyed(), ['pause']);
+});
+
+test('14.C24: a start that never ends holds the other asks no longer than its time and a take', async (t) => {
+  const w = world(t);
+  const gone = starter();
+  const a = await w.tab();
+  await w.hello();
+  const b = await w.tab({ start: gone.start });
+  b.player(true);
+  w.opened(2);
+  await w.ask('1', 'start');
+  // Its tab says nothing of it ever again.
+  a.player(true);
+  w.opened(1);
+  await w.ask('2', 'pause');
+  assert.deepEqual(a.obeyed(), []);
+  await w.pass(3_000 + STARTING_SLACK_MS);
+  await w.ask('3', 'pause');
+  assert.deepEqual(a.obeyed(), ['pause']);
 });
 
 test('14.C14: a connection opened anew has every tab read the catalog again, a renewed sign-in on an open one does not', async (t) => {

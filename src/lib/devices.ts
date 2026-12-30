@@ -12,9 +12,13 @@ export const answerUrl = (askId: string) => `/api/v1/me/devices/asks/${encodeURI
 const CAN = ['play', 'pause', 'seek', 'back', 'forward', 'skip', 'next', 'previous', 'audio', 'subtitles', 'volume', 'stop'];
 
 /** The `can` of this browser: without a volume of its own where a page
- *  cannot set one (an iPhone's and an iPad's browsers). */
-export function canAsk(volume: boolean): string[] {
-  return volume ? [...CAN] : CAN.filter((c) => c !== 'volume');
+ *  cannot set one (an iPhone's and an iPad's browsers). Where the server
+ *  moves titles (features.device_moves), `handover`, and `start` where a
+ *  title can begin here without a press (lib/maySound.ts). */
+export function canAsk(volume: boolean, moves: { start: boolean } | null = null): string[] {
+  const can = volume ? [...CAN] : CAN.filter((c) => c !== 'volume');
+  if (!moves) return can;
+  return [...can, 'handover', ...(moves.start ? ['start'] : [])];
 }
 
 /** What a device plays, as another device is told it. */
@@ -64,6 +68,16 @@ export interface Ask {
   track?: string | null;
   level?: number;
   muted?: boolean;
+  /** `start` and `handover`: the title. */
+  itemId?: string;
+  extraId?: string;
+  /** `start`: how to begin it. A track left out is this device's own choice,
+   *  a subtitle of null is none. */
+  audio?: string;
+  subtitle?: string | null;
+  paused?: boolean;
+  /** `start`: the play session to take over. */
+  session?: string;
 }
 
 // ---- text/event-stream -----------------------------------------------------
@@ -156,6 +170,12 @@ export function askOf(v: Record<string, unknown> | null): Ask | null {
     ...(typeof v.track === 'string' || v.track === null ? { track: v.track } : {}),
     ...(level !== null ? { level } : {}),
     ...(typeof v.muted === 'boolean' ? { muted: v.muted } : {}),
+    ...(str(v.itemId) ? { itemId: str(v.itemId)! } : {}),
+    ...(str(v.extraId) ? { extraId: str(v.extraId)! } : {}),
+    ...(str(v.audio) ? { audio: str(v.audio)! } : {}),
+    ...(typeof v.subtitle === 'string' || v.subtitle === null ? { subtitle: v.subtitle } : {}),
+    ...(typeof v.paused === 'boolean' ? { paused: v.paused } : {}),
+    ...(str(v.session) ? { session: str(v.session)! } : {}),
   };
 }
 

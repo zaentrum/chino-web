@@ -137,6 +137,40 @@ test("the player's writes go out as before for the tab's account", async () => {
   await new Promise((r) => setTimeout(r, 0));
 });
 
+test('14.C24: a save names its play session, and says once whether the title was moved', async () => {
+  const bodies: unknown[] = [];
+  let answer: Response | undefined;
+  const w: PlayerWriter = {
+    mayWrite: () => true,
+    send: async (_url, init) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return answer;
+    },
+  };
+  const heard: boolean[] = [];
+  const save = (session: string | null) =>
+    new Promise<void>((done) => {
+      saveProgress(w, 't', 'title-1', 61, 3600, {
+        session,
+        heard: (moved) => {
+          heard.push(moved);
+          done();
+        },
+      });
+    });
+  await save('s1');
+  answer = new Response(JSON.stringify({ error: 'session_ended', by: 'self', moved: true }), { status: 410 });
+  await save('s1');
+  answer = new Response(JSON.stringify({ error: 'session_ended', by: 'admin' }), { status: 410 });
+  await save(null);
+  assert.deepEqual(heard, [false, true, false]);
+  assert.deepEqual(bodies, [
+    { position_sec: 61, duration_sec: 3600, session: 's1' },
+    { position_sec: 61, duration_sec: 3600, session: 's1' },
+    { position_sec: 61, duration_sec: 3600 },
+  ]);
+});
+
 test('two tabs, end to end: one signing out and in as another account never makes the other write as it', () => {
   // The browser's one stored sign-in, which every tab's renewal reads.
   const browser = { stored: tokenFor('first', 1) };
@@ -222,7 +256,7 @@ test("every sign-in a tab loads is checked; the gate gives way; the player's, th
   const player = readFileSync(join(SRC, 'components', 'PlayerPage.tsx'), 'utf8');
   assert.match(player, /mayWrite: tabMayWrite,/);
   assert.match(player, /if \(!markWatched\(PLAYER_WRITES, token, itemId\)\) return;\s*markedWatchedRef\.current = true;/);
-  assert.match(player, /saveProgress\(PLAYER_WRITES, token, itemId, pos, total\);/);
+  assert.match(player, /saveProgress\(PLAYER_WRITES, token, itemId, pos, total, named\(\)\);/);
   assert.match(player, /if \(!q\.length \|\| !token \|\| !tabMayWrite\(token\)\) return;/);
   assert.match(player, /trailerPlayReportedRef\.current \|\| !token \|\| !tabMayWrite\(token\)\) return;/);
   // No write of its own around the check.

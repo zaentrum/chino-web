@@ -140,7 +140,11 @@ import { askedFromOf, dropAskedFrom, holdAskedFrom, useAskedPlayer, useNoPlayerA
 import { subjectOf } from '../lib/streamTokenCache';
 import { devicesState } from '../hooks/useDevices';
 import { fullReport, renditionFolder, subtitleId, type AskedControls, type Part, type PlayerStateName } from '../lib/deviceAsks';
-import { fromDevice } from '../lib/deviceWords';
+import { fromDevice, senderName } from '../lib/deviceWords';
+import { useStartOrder } from '../hooks/useStartOrder';
+import { forgetReturn, orderFor, returnOf, type Return, type StartOrder } from '../lib/deviceStart';
+import { openedInApp } from '../lib/openInPage';
+import { startAudio, withEac3 } from '../lib/startTracks';
 import { DeviceIcon } from './DeviceIcon';
 import { useItem, type ExtraRef, type TrailerRef } from '../hooks/useItem';
 import { BugReportDialog } from './BugReportDialog';
@@ -313,6 +317,8 @@ const BROWSER_PAUSE_MS = 1_000;
 // How long another device's play waits to see whether the browser refuses it,
 // within the 3 seconds the asker waits.
 const ASKED_PLAY_MS = 2_000;
+/** How long a save that somebody waits for is waited for. */
+const SAVE_WAIT_MS = 1_000;
 const inPictureInPicture = (v: HTMLVideoElement) =>
   document.pictureInPictureElement === v
   || (v as { webkitPresentationMode?: string }).webkitPresentationMode === 'picture-in-picture';
@@ -403,7 +409,18 @@ const NO_PLAYER_REASON = {
   busy: 'too_many_streams',
   stopped: 'session_ended',
   missing: 'title_not_found',
+  moved: 'not_now',
 } as const;
+
+/** The player before it is one, and one that goes without a word. */
+const waiting = (
+  <div className="fixed inset-0 bg-black text-white flex items-center justify-center">
+    <div role="status" className={WAITING_SQUARE}>
+      <Loader2 aria-hidden className="w-8 h-8 animate-spin text-chino-fg" />
+      <span className="sr-only">{LOADING_NAME}</span>
+    </div>
+  </div>
+);
 
 /**
  * Standalone HTML5 player page. Opens in its own tab from MediaCard via
@@ -428,13 +445,40 @@ const NO_PLAYER_REASON = {
  * failed), and is gone when the session is stopped.
  */
 export function PlayerPage({ itemId, extra }: PlayerPageProps) {
-  const { state, session } = usePlaySession('play', { itemId, extraId: extra?.ref.id });
+  // A start of another device that this player carries out, or, after one that
+  // came to nothing, how the title it left is found again (lib/deviceStart.ts).
+  const extraId = extra?.ref.id ?? null;
+  const [{ order, back }] = useState(() => {
+    const order = orderFor(itemId, extraId);
+    return { order, back: order ? null : returnOf(itemId, extraId) };
+  });
+  useEffect(() => order?.attach(), [order]);
+  useEffect(() => forgetReturn(), []);
+  const { state, session } = usePlaySession('play', { itemId, extraId: extra?.ref.id }, order?.wish.session);
   useNoPlayerAsks(NO_PLAYER_REASON[state.kind]);
+  // Where no player comes up for a start, whoever asked is told, and no
+  // dialog is left standing.
+  useEffect(() => {
+    if (!order || order.over) return;
+    const { kind } = state;
+    // With a session to take over, a player needs one of its own.
+    if (kind === 'busy') order.fail(order.wish.session ? 'not_now' : 'too_many_streams');
+    else if (kind === 'missing') order.fail('title_not_found');
+    else if (kind === 'stopped' || kind === 'moved' || (kind === 'none' && order.wish.session)) order.fail('not_now');
+  }, [order, state]);
+  // Moved to another device: the player goes, where back leads.
+  useEffect(() => {
+    if (state.kind !== 'moved') return;
+    if (window.history.length > 1) window.history.back();
+    else window.location.assign(toApp('/'));
+  }, [state.kind]);
+  if (order && !order.over?.done && (state.kind === 'busy' || state.kind === 'missing' || state.kind === 'stopped')) return waiting;
   switch (state.kind) {
     case 'open':
     case 'none':
       if (session) {
-        return <Player itemId={itemId} extra={extra} session={session} sessionPass={state.kind === 'open' ? state.pass : undefined} />;
+        const pass = state.kind === 'open' ? state.pass : undefined;
+        return <Player itemId={itemId} extra={extra} session={session} sessionPass={pass} order={order} back={back} />;
       }
       break;
     case 'stopped':
@@ -458,14 +502,7 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
         </div>
       );
   }
-  return (
-    <div className="fixed inset-0 bg-black text-white flex items-center justify-center">
-      <div role="status" className={WAITING_SQUARE}>
-        <Loader2 aria-hidden className="w-8 h-8 animate-spin text-chino-fg" />
-        <span className="sr-only">{LOADING_NAME}</span>
-      </div>
-    </div>
-  );
+  return waiting;
 }
 
 function Player({
@@ -473,10 +510,15 @@ function Player({
   extra,
   session,
   sessionPass,
+  order,
+  back,
 }: PlayerPageProps & {
   /** The player's play session, and its pass while one is open. */
   session: PlaySession;
   sessionPass: string | undefined;
+  /** The start of another device it carries out, and the way back to it. */
+  order: StartOrder | null;
+  back: Return | null;
 }) {
   const auth = useAuth();
   // A title, or one of its extras: the same player, without the title's
@@ -652,7 +694,10 @@ function Player({
   // resumed after a long time hidden, Try again — stashes the playhead
   // here first; the next loadedmetadata (and hls.js's startPosition)
   // puts it back. A resume position waits here for the first source too.
-  const pendingSeekRef = useRef<number | null>(null);
+  // Where a start, or the way back from one, says to begin; else the title's
+  // own saved place.
+  const beginAt = order?.wish.positionSec ?? (back && back.positionSec > 1 ? back.positionSec : null);
+  const pendingSeekRef = useRef<number | null>(beginAt);
 
   // User-intent gate for the loadedmetadata autoplay path. Every <video
   // src> change refires loadedmetadata, and tryAutoplay() there will
@@ -664,7 +709,8 @@ function Player({
   // the person's - a media key, a headset, the picture-in-picture window -
   // and not the browser's (buffering, stall, src reload), which would defeat
   // the gate (takePause, onPlay).
-  const userWantsPlayingRef = useRef(true);
+  // A title being started for another device is loaded and held.
+  const userWantsPlayingRef = useRef(!order && !back?.paused);
   // The source on the element has loaded and not been taken down; and the wish
   // went on the element's word alone (takePause).
   const sourceUpRef = useRef(false);
@@ -816,8 +862,10 @@ function Player({
   const qoeRef = useRef<QoeState | null>(null);
   if (!qoeRef.current) qoeRef.current = newQoeState();
   const qoe = qoeRef.current;
-  // Single-shot guard on the resume fetch.
-  const [resumeChecked, setResumeChecked] = useState(false);
+  // Single-shot guard on the resume fetch; none where the place is said.
+  const [resumeChecked, setResumeChecked] = useState(() => beginAt !== null);
+  // The title's place is given to another device: none is written here after.
+  const handedRef = useRef(false);
   // Force document body to pure black while the player is mounted so
   // any sliver around the wrap (notch / cutout / browser address-bar
   // gap when collapsing) shows as black instead of the chino dark
@@ -954,6 +1002,7 @@ function Player({
       loadedAt: LOADED_AT,
       navigation: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type ?? null,
       entries: window.history.length,
+      inApp: openedInApp(window.history.state),
     }),
   );
 
@@ -3356,16 +3405,37 @@ function Player({
   // Throttled save every 10s while we're actually playing. Under HLS
   // currentTime is the position in the title, whatever the rung. Not for
   // an extra: nothing of it goes to Continue watching.
+  // What every save says of its play session: a title moved to another device
+  // keeps no place from here, and the player goes.
+  const named = (done?: () => void) => ({
+    session: session.id(),
+    heard: (moved: boolean) => {
+      if (moved) session.moved();
+      done?.();
+    },
+  });
+  // The place now, for another device: done once it is saved, or has had its
+  // second. Nothing before the title has played or been placed.
+  const savePlace = (): Promise<void> => {
+    const v = videoRef.current;
+    const pos = Math.floor(v?.currentTime || 0);
+    const total = Math.floor(effectiveDurationRef.current || 0);
+    if (!token || !calls.progress || handedRef.current || !startedRef.current || pos <= 0) return Promise.resolve();
+    return new Promise((done) => {
+      if (!saveProgress(PLAYER_WRITES, token, itemId, pos, total, named(done))) done();
+      window.setTimeout(done, SAVE_WAIT_MS);
+    });
+  };
   useEffect(() => {
     if (!token || !calls.progress) return;
     const id = window.setInterval(() => {
       const v = videoRef.current;
-      if (!v || v.paused || v.ended) return;
+      if (!v || v.paused || v.ended || handedRef.current) return;
       const pos = Math.floor(v.currentTime || 0);
       const total = Math.floor(effectiveDuration);
       if (pos <= 0) return;
       // Not under another account than this tab's (lib/playerWrites.ts).
-      saveProgress(PLAYER_WRITES, token, itemId, pos, total);
+      saveProgress(PLAYER_WRITES, token, itemId, pos, total, named());
     }, 10_000);
     return () => window.clearInterval(id);
   }, [token, itemId, effectiveDuration]);
@@ -3968,7 +4038,9 @@ function Player({
   // own, and the controls show with who asked ("" for a sender without a
   // name), as long as they show.
   const account = subjectOf(token);
-  const [askedFrom, setAskedFrom] = useState<string | null>(() => askedFromOf(itemId, account));
+  const [askedFrom, setAskedFrom] = useState<string | null>(() =>
+    order ? senderName(order.wish.from) : askedFromOf(itemId, account),
+  );
   useEffect(() => dropAskedFrom(itemId), [itemId]);
   useEffect(() => {
     if (!chromeVisible) setAskedFrom(null);
@@ -3992,6 +4064,7 @@ function Player({
   // the recap, the credits of the last one.
   const partOnScreen: Part | null = inIntro ? 'intro' : inRecap ? 'recap' : inCredits && !nextEp ? 'credits' : null;
   const playerState = (): PlayerStateName => {
+    if (order && !order.over) return 'loading';
     const v = videoRef.current;
     if (!v || v.ended) return 'paused';
     if (v.paused) return isPausedNotWaiting(v, userWantsPlayingRef.current, buffering, startPendingRef.current) ? 'paused' : 'loading';
@@ -4123,9 +4196,30 @@ function Player({
     },
     sound: askedSound,
     leave: goBack,
+    title: () => ({ itemId, extraId: extra?.ref.id ?? null }),
+    handOver: async () => {
+      const v = videoRef.current;
+      // As it was before the pause.
+      const state = userWantsPlayingRef.current && !startPendingRef.current && v && !v.ended ? 'playing' : 'paused';
+      userWantsPlayingRef.current = false;
+      v?.pause();
+      const saved = savePlace();
+      handedRef.current = true;
+      await saved;
+      session.handOff();
+      return { state, positionSec: v?.currentTime ?? 0 };
+    },
   });
   useAskedPlayer({
     controls: askedControls,
+    shows: () => ({
+      itemId,
+      extraId: extra?.ref.id ?? null,
+      positionSec: videoRef.current?.currentTime ?? 0,
+      paused: !userWantsPlayingRef.current,
+      covered: bugDialogOpen,
+      save: savePlace,
+    }),
     playing,
     asked: (from) => {
       setAskedFrom(from);
@@ -4157,6 +4251,60 @@ function Player({
     if (devicesOffered()) session.changed();
   }, [session, playing, buffering, playbackRate, volume, muted, streamAudioIdx, activeSubId, partOnScreen, effectiveDuration]);
   const senderKind = askedFrom ? devicesState().devices.find((d) => d.name === askedFrom)?.kind : undefined;
+
+  // A start of another device (hooks/useStartOrder.ts).
+  const starting = useStartOrder(
+    order,
+    {
+      video: () => videoRef.current,
+      failure: () => (notFoundRef.current ? 'title_not_found' : gaveUpRef.current ? 'cannot_play' : null),
+      choose: (wish) => {
+        const known = extra ? infoRef.current !== null && sourceUpRef.current : infoSettled && subsSettled;
+        if (!known) return null;
+        return (async () => {
+          if (wish.subtitle !== undefined && !extra) {
+            const sub = wish.subtitle === null ? null : mergedSubs.find((s) => s.id === subtitleId(wish.subtitle!));
+            if (sub !== undefined) chooseSub(sub);
+          }
+          if (wish.audio === null) return;
+          const tracks = infoRef.current?.audio_tracks ?? [];
+          let picked = startAudio(tracks, wish.audio);
+          if (picked === null && !extra) {
+            const params = new URLSearchParams({ caps: withEac3(capsParamRef.current), q: streamQualityRef.current });
+            if (sessionPassRef.current) params.set('stream', sessionPassRef.current);
+            const r = await fetch(`/api/v1/items/${itemId}/play/info?${params}`, { headers: { Authorization: `Bearer ${bearerRef.current}` } });
+            const wider = r.ok ? ((await r.json()) as PlayInfo).audio_tracks : null;
+            picked = startAudio(tracks, wish.audio, wider);
+          }
+          if (picked !== null) switchAudio(picked);
+        })();
+      },
+      loaded: () => {
+        const v = videoRef.current;
+        if (!v || !sourceUpRef.current || v.seeking || pendingSeekRef.current !== null) return false;
+        return v.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA && (!calls.progress || resumeChecked);
+      },
+      duration: () => effectiveDurationRef.current || 0,
+      play: () => {
+        userWantsPlayingRef.current = true;
+        tryAutoplay();
+      },
+      save: savePlace,
+    },
+    session,
+    token,
+  );
+  // It is under way or done: the controls show, with who asked, as long as
+  // after any ask; a way back from one that stopped the title leaves again.
+  useEffect(() => {
+    if (!order || starting) return;
+    setAskedFrom(senderName(order.wish.from));
+    showChromeRef.current();
+  }, [order, starting]);
+  useEffect(() => {
+    if (back?.stop) goBack();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const bugDialog = bugDialogOpen ? (
     <BugReportDialog
@@ -4485,7 +4633,7 @@ function Player({
       {/* Waiting for the picture: the spinner and its line on a solid
           panel in the middle, as every control over the picture
           (WAITING_PANEL) - the picture under it undimmed. */}
-      {buffering && !fatalError && (
+      {(buffering || starting) && !fatalError && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           {/* With a line, a panel; the spinner alone, a square frame. */}
           <div className={waitingPanel(!!actionLabel)}>
@@ -4593,7 +4741,7 @@ function Player({
       >
         {/* Where this line is narrower than 20 rem, as at 200 % text on a
             phone, who asked takes a line of its own (below). */}
-        <div className="flex items-center gap-3 [@container_(max-width:20rem)]:flex-wrap">
+        <div className="flex items-center gap-3 max-[479px]:flex-wrap [@container_(max-width:20rem)]:flex-wrap">
           <button
             // One step back where a page of the app opened the player,
             // else to the title's page, the player's entry replaced
@@ -4613,11 +4761,11 @@ function Player({
           >
             <House className="w-5 h-5" />
           </button>
-          <h1 className="min-w-0 text-lg font-medium truncate [@container_(max-width:20rem)]:flex-1">{displayTitle}</h1>
+          <h1 className="min-w-0 text-lg font-medium truncate max-[479px]:flex-1 [@container_(max-width:20rem)]:flex-1">{displayTitle}</h1>
           {/* Who asked from another device, while the controls show (figure
               14.20); said to a screen reader once, below. */}
           {askedFrom !== null && (
-            <div aria-hidden className="ms-auto flex min-w-0 max-w-[60%] shrink-0 items-center gap-2 text-sm text-chino-text [@container_(max-width:20rem)]:max-w-full [@container_(max-width:20rem)]:basis-full [@container_(max-width:20rem)]:justify-end">
+            <div aria-hidden className="ms-auto flex min-w-0 max-w-[60%] shrink-0 items-center gap-2 text-sm text-chino-text max-[479px]:max-w-full max-[479px]:basis-full max-[479px]:justify-end [@container_(max-width:20rem)]:max-w-full [@container_(max-width:20rem)]:basis-full [@container_(max-width:20rem)]:justify-end">
               <DeviceIcon kind={senderKind} className="w-4 h-4 shrink-0" />
               <span className="truncate">{fromDevice(askedFrom)}</span>
             </div>
@@ -5281,8 +5429,15 @@ export function ExtraPlayerPage({ itemId, extraId }: { itemId: string; extraId: 
     [found?.id, found?.play_path, found?.title, found?.duration_ms, data?.title, online?.url],
   );
 
-  if (status === 'not-found' || (status === 'ok' && data && !found)) return <TrailerNotAvailable online={online} />;
-  if (status === 'error' && !data) return <CouldntLoadPage what="the trailer" thing="title" error={error} onRetry={retry} />;
+  const gone = status === 'not-found' || (status === 'ok' && !!data && !found);
+  const unread = status === 'error' && !data;
+  // A start of it from another device is told so (lib/deviceStart.ts).
+  useEffect(() => {
+    if (gone || unread) orderFor(itemId, extraId)?.fail(gone ? 'title_not_found' : 'not_now');
+  }, [gone, unread, itemId, extraId]);
+
+  if (gone) return <TrailerNotAvailable online={online} />;
+  if (unread) return <CouldntLoadPage what="the trailer" thing="title" error={error} onRetry={retry} />;
   if (!extra) {
     return (
       <div className="fixed inset-0 bg-black text-white flex items-center justify-center">

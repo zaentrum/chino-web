@@ -27,7 +27,7 @@ export interface PlaySessionHold {
  * opened once there is a title, told of every other it goes on to, closed as
  * the page goes or the player unmounts.
  */
-export function usePlaySession(kind: PlayKind, title: PlayTitle | null): PlaySessionHold {
+export function usePlaySession(kind: PlayKind, title: PlayTitle | null, from?: string | null): PlaySessionHold {
   const auth = useAuth();
   const bearerRef = useRef(auth.user?.access_token);
   bearerRef.current = auth.user?.access_token ?? bearerRef.current;
@@ -53,6 +53,7 @@ export function usePlaySession(kind: PlayKind, title: PlayTitle | null): PlaySes
       tab: TAB,
       local: storage('localStorage'),
       session: storage('sessionStorage'),
+      from,
     });
     sessionRef.current = session;
     const unsubscribe = session.subscribe((state) => setHold({ state, session }));

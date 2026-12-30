@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { obeyAsk, type AskedControls } from '../lib/deviceAsks';
-import { playingChanged, takeAsks } from '../lib/devicePlayers';
+import { playingChanged, takeAsks, type OnScreen } from '../lib/devicePlayers';
 import type { ScreenPlayer } from '../lib/deviceTabs';
 import { senderName } from '../lib/deviceWords';
 import { toApp } from '../lib/basepath';
@@ -72,6 +72,7 @@ function takeUntilLeft(player: ScreenPlayer): () => void {
   window.addEventListener('pageshow', back);
   const leave = takeAsks({
     ...player,
+    shows: () => (leaving ? null : (player.shows?.() ?? null)),
     obey: async (ask, holds) => {
       if (leaving) return { answer: { done: false, reason: 'not_now' } };
       const obeyed = await player.obey(ask, holds);
@@ -89,15 +90,17 @@ function takeUntilLeft(player: ScreenPlayer): () => void {
  *  controls with who asked ("" for a sender without a name). */
 export function useAskedPlayer({
   controls,
+  shows,
   playing,
   asked,
 }: {
   controls: () => AskedControls;
+  shows: () => OnScreen;
   playing: boolean;
   asked: (sender: string) => void;
 }): void {
-  const latest = useRef({ controls, playing, asked });
-  latest.current = { controls, playing, asked };
+  const latest = useRef({ controls, shows, playing, asked });
+  latest.current = { controls, shows, playing, asked };
   const since = useRef(Date.now());
 
   useEffect(
@@ -106,6 +109,7 @@ export function useAskedPlayer({
         real: true,
         playing: () => latest.current.playing,
         since: () => since.current,
+        shows: () => latest.current.shows(),
         obey: async (ask, holds) => {
           if (!holds()) return null;
           const obeyed = await obeyAsk(ask, latest.current.controls());

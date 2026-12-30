@@ -10,9 +10,15 @@ import { DeviceConnection } from '../lib/deviceConnection';
 import { DeviceTabs, NO_DEVICES, type Answer, type Channel, type DeviceState } from '../lib/deviceTabs';
 import { onScreenChange, screenPlayer } from '../lib/devicePlayers';
 import { PLAYING_TAB_KEY } from '../lib/playSession';
-import { devicesOffered } from '../lib/runtimeConfig';
+import { deviceMovesOffered, devicesOffered } from '../lib/runtimeConfig';
 import { subjectOf } from '../lib/streamTokenCache';
 import { TAB } from '../lib/tabId';
+import { stripBase } from '../lib/basepath';
+import type { StartReason, StartWish } from '../lib/deviceStart';
+import { maySound, probeStart, startOffered } from '../lib/maySound';
+import { openInPage } from '../lib/openInPage';
+import { pageLeaving, watchLeaving } from '../lib/pageLeaving';
+import { deviceCaps } from './useDeviceCaps';
 
 // What this tab does for the person's other devices (lib/deviceTabs.ts),
 // where the server says features.devices: one tab of the browser keeps the
@@ -183,8 +189,21 @@ function thisDevice() {
     },
     client: CLIENT,
     shown: devicesShown(),
-    can: canAsk(volumeSettable()),
+    can: canAsk(volumeSettable(), deviceMovesOffered() ? { start: startOffered() } : null),
   };
+}
+
+/** Whether this device can have the title a start names: asked before one that
+ *  plays here is left for it. */
+async function look(wish: StartWish, token: string, signal: AbortSignal): Promise<StartReason | null> {
+  const item = `/api/v1/items/${encodeURIComponent(wish.itemId)}`;
+  const url = wish.extraId ? item : `${item}/play/info?${new URLSearchParams({ caps: deviceCaps() })}`;
+  const r = await fetch(url, { signal, headers: { Authorization: `Bearer ${token}` } });
+  if (r.status === 404 || r.status === 400) return 'title_not_found';
+  if (!r.ok) return 'not_now';
+  if (!wish.extraId) return null;
+  const { extras } = (await r.json()) as { extras?: { id?: string }[] };
+  return extras?.some((e) => e.id === wish.extraId) ? null : 'title_not_found';
 }
 
 /** Mount once (AuthGate). */
@@ -243,6 +262,21 @@ export function useDevices(): void {
           on,
         }),
       player: screenPlayer,
+      // Loaded when a start comes: nothing of it in the first load.
+      start: async (ask, holds, until, signal) => {
+        const { startTitle } = await import('../lib/startTaker');
+        return startTitle(ask, holds, until, signal, {
+          screen: screenPlayer,
+          maySound: () => maySound(),
+          look: async (wish, limit) => {
+            const token = may();
+            return token ? look(wish, token, limit) : 'not_now';
+          },
+          open: openInPage,
+          here: () => stripBase(window.location.pathname),
+        });
+      },
+      leaving: pageLeaving,
       marked: playingTab,
       answer: (askId, answer: Answer) => {
         const token = may();
@@ -285,6 +319,15 @@ export function useDevices(): void {
     const switched = (e: StorageEvent) => {
       if (e.key === SHOWN_KEY) tabs.renew();
     };
+    // Which window of several is in front, for a start.
+    window.addEventListener('focus', seen);
+    const unleave = watchLeaving();
+    // Where `can` depends on it: asked once, and said if the answer is yes.
+    if (deviceMovesOffered()) {
+      void probeStart().then((offered) => {
+        if (offered) tabs.renew();
+      });
+    }
     document.addEventListener('visibilitychange', seen);
     window.addEventListener('pagehide', leave);
     window.addEventListener('pageshow', back);
@@ -301,6 +344,8 @@ export function useDevices(): void {
       window.removeEventListener('online', again);
       window.removeEventListener(SHOWN_CHANGED, again);
       window.removeEventListener('storage', switched);
+      window.removeEventListener('focus', seen);
+      unleave();
       unwatch();
       tabs.end();
       between?.close();

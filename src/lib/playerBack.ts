@@ -41,6 +41,8 @@ export interface PlayerOpening {
   navigation: string | null;
   /** The entries in the browser's history (history.length). */
   entries: number;
+  /** The app opened the player in the document it was in (lib/openInPage.ts). */
+  inApp?: boolean;
 }
 
 function urlOf(address: string): URL | null {
@@ -70,6 +72,7 @@ const PLAYER_PATH = /^\/player\//;
  * other way, so without that word it counts as opened directly.
  */
 export function openedFromApp(o: PlayerOpening): boolean {
+  if (o.inApp) return true;
   if (o.navigation === 'reload' || o.entries <= 1) return false;
   const here = urlOf(o.here);
   const from = urlOf(o.referrer);

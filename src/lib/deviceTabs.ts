@@ -6,6 +6,12 @@
 // opened a play session last, whose title the other devices show, else one
 // that plays.
 //
+// A title another device starts here (`start`) goes to the tab whose player
+// opened a play session last while it has a title, else to the tab that was in
+// front last, else to the holder; a tab needs no player for it. While it is
+// under way, every ask goes to that tab, which answers all but `stop` with
+// `not_now`.
+//
 // - A tab that wants to know (in front, or playing) asks who holds it; where
 //   nobody answers, it connects.
 // - The holder says so as it leaves (the page goes, or nothing is left to
@@ -27,6 +33,7 @@
 
 import { clockSet, withDevice, withoutDevice, type Ask, type Clocks, type Device } from './devices.ts';
 import type { ConnectionEvents } from './deviceConnection.ts';
+import type { OnScreen } from './devicePlayers.ts';
 
 /** How long a tab waits for a holder to speak up before it connects. */
 export const WHO_MS = 300;
@@ -39,6 +46,9 @@ export const OFFER_MS = 150;
 /** How long it waits for the tab that opened a session last, a tab that may be
  *  slow, before anybody else gets the ask. */
 export const MARKED_MS = 1_000;
+/** How long after its ask ran out a start is still taken to be under way, for
+ *  a `take` that was sent is finished whatever the clock says. */
+export const STARTING_SLACK_MS = 15_000;
 /** Without a connection this long, the list is no longer true. */
 export const LOST_MS = 10_000;
 /** A tab behind others with nothing playing lets go after this long. */
@@ -71,6 +81,9 @@ export interface ScreenPlayer {
   since(): number;
   /** Does what is asked, unless it no longer holds (null: no answer). */
   obey(ask: Ask, holds: () => boolean): Promise<Obeyed | null>;
+  /** The title on show; null or left out where there is none, or it is being
+   *  left. */
+  shows?(): OnScreen | null;
 }
 
 export interface Channel {
@@ -95,6 +108,11 @@ export interface TabsDeps {
   tab: string;
   connection(on: ConnectionEvents): Connection;
   player(): ScreenPlayer | null;
+  /** Starts a title on this tab, and says how it went; null: read too late,
+   *  neither done nor answered. `signal`: a `stop` ends it. */
+  start?(ask: Ask, holds: () => boolean, until: number, signal: AbortSignal): Promise<Answer | null>;
+  /** This page is just being left: it takes no `start`. */
+  leaving?(): boolean;
   /** The tab that opened a play session last, null where none is known. */
   marked(): string | null;
   answer(askId: string, answer: Answer): void;
@@ -110,17 +128,21 @@ type Message =
   | { t: 'who' | 'ping' | 'here' | 'claim' | 'catalog' | 'refused' | 'taken' }
   | { t: 'bye'; missed: boolean }
   | { t: 'state'; state: DeviceState }
-  | { t: 'offer?'; id: string }
+  | { t: 'offer?'; id: string; start?: boolean }
   | ({ t: 'offer'; id: string } & Offer)
-  | { t: 'do'; to: string; ask: Ask; until: number };
+  | { t: 'do'; to: string; ask: Ask; until: number }
+  /** A tab's start is over. */
+  | { t: 'started'; tab: string };
 
 /** `asking`: waiting for a holder to speak up. `outbid`: the place is taken
  *  by one this tab does not hear. */
 export type Role = 'out' | 'asking' | 'follower' | 'holder' | 'outbid';
 
 /** A tab's player, as it offers to do an ask; `marked`: it opened a play
- *  session last. */
-type Offer = { tab: string; playing: boolean; real: boolean; since: number; marked: boolean };
+ *  session last. `front`: when the tab was last seen in front. */
+type Offer = { tab: string; playing: boolean; real: boolean; since: number; marked: boolean; front: number };
+
+const NOT_NOW: Answer = { done: false, reason: 'not_now' };
 
 export class DeviceTabs {
   role: Role = 'out';
@@ -129,6 +151,11 @@ export class DeviceTabs {
   private readonly unlisten: () => void;
   private known: DeviceState = NO_DEVICES;
   private visible = false;
+  private front = 0;
+  /** The holder's: the tab a start is under way on. */
+  private starting: { tab: string; until: number } | null = null;
+  /** A start under way on this tab. */
+  private underway: AbortController | null = null;
   private plays = false;
   private idle: ReturnType<typeof setTimeout> | null = null;
   private claiming: ReturnType<typeof setTimeout> | null = null;
@@ -194,6 +221,7 @@ export class DeviceTabs {
   seen(visible: boolean): void {
     const came = visible && !this.visible;
     this.visible = visible;
+    if (visible) this.front = this.d.clocks().wall;
     // Looked at anew, a tab that left the place to another takes it up.
     if (came && (this.role === 'outbid' || (this.role === 'follower' && this.outbidIfSilent))) {
       this.stopTimers();
@@ -243,6 +271,7 @@ export class DeviceTabs {
   /** For good: the account left, or the app. */
   end(): void {
     if (this.ended) return;
+    this.underway?.abort();
     this.leave();
     this.refusal(false);
     this.tell(NO_DEVICES, false);
@@ -443,9 +472,12 @@ export class DeviceTabs {
         return;
       case 'offer?': {
         const p = this.d.player();
-        if (p) this.post({ t: 'offer', id: m.id, ...this.offerOf(p) });
+        if (p || m.start) this.post({ t: 'offer', id: m.id, ...this.offerOf(p) });
         return;
       }
+      case 'started':
+        if (this.starting?.tab === m.tab) this.starting = null;
+        return;
       case 'offer':
         this.offers.get(m.id)?.push(m);
         this.offered?.();
@@ -458,8 +490,15 @@ export class DeviceTabs {
 
   // ---- asks -------------------------------------------------------------
 
-  private offerOf(p: ScreenPlayer): Offer {
-    return { tab: this.d.tab, playing: p.playing(), real: p.real, since: p.since(), marked: this.d.marked() === this.d.tab };
+  private offerOf(p: ScreenPlayer | null): Offer {
+    return {
+      tab: this.d.tab,
+      playing: p?.playing() ?? false,
+      real: p?.real ?? false,
+      since: p?.since() ?? 0,
+      marked: this.d.marked() === this.d.tab,
+      front: this.front,
+    };
   }
 
   /** The holder's. A browser has one play session, that of the tab that opened
@@ -467,17 +506,23 @@ export class DeviceTabs {
    *  that tab while it has a player with a title. Without one, to the tab that
    *  plays, else to one that has a player. */
   private async route(ask: Ask, until: number): Promise<void> {
+    if (this.starting && this.d.clocks().wall <= this.starting.until) {
+      this.pass(this.starting.tab, ask, until);
+      return;
+    }
+    this.starting = null;
+    const start = ask.do === 'start';
     const own = this.d.player();
     const mark = this.d.marked();
     const elsewhere = mark !== null && mark !== this.d.tab;
-    if (!this.d.channel || (own?.real && mark === this.d.tab) || (own?.playing() && !elsewhere)) {
-      this.obey(ask, until);
+    if (!this.d.channel || (own?.real && mark === this.d.tab) || (!start && own?.playing() && !elsewhere)) {
+      this.pass(this.d.tab, ask, until);
       return;
     }
-    const offers: Offer[] = own ? [this.offerOf(own)] : [];
+    const offers: Offer[] = own || start ? [this.offerOf(own)] : [];
     const theirs = () => offers.find((o) => o.marked || o.tab === mark);
     this.offers.set(ask.id, offers);
-    this.post({ t: 'offer?', id: ask.id });
+    this.post({ t: 'offer?', id: ask.id, ...(start ? { start } : {}) });
     await new Promise((done) => setTimeout(done, OFFER_MS));
     if (elsewhere && !theirs()) {
       await new Promise<void>((done) => {
@@ -493,11 +538,41 @@ export class DeviceTabs {
     this.offers.delete(ask.id);
     // A page that says why it has no player does not come before a player.
     const best = offers.find((o) => o.real && (o.marked || o.tab === mark)) ?? [...offers].sort(
-      (a, b) => Number(b.playing) - Number(a.playing) || Number(b.real) - Number(a.real) || b.since - a.since,
+      start
+        ? // The holder where no tab was in front: it is first, and the sort keeps it.
+          (a, b) => b.front - a.front
+        : (a, b) => Number(b.playing) - Number(a.playing) || Number(b.real) - Number(a.real) || b.since - a.since,
     )[0];
     // No player anywhere: this tab says so.
-    if (!best || best.tab === this.d.tab) this.obey(ask, until);
-    else this.post({ t: 'do', to: best.tab, ask, until });
+    this.pass(best?.tab ?? this.d.tab, ask, until);
+  }
+
+  /** To the tab that is to do it. */
+  private pass(tab: string, ask: Ask, until: number): void {
+    if (ask.do === 'start') this.starting ??= { tab, until: until + STARTING_SLACK_MS };
+    if (tab === this.d.tab) this.obey(ask, until);
+    else this.post({ t: 'do', to: tab, ask, until });
+  }
+
+  /** A start on this tab is over, or was never begun. */
+  private startOver(): void {
+    if (this.starting?.tab === this.d.tab) this.starting = null;
+    this.post({ t: 'started', tab: this.d.tab });
+  }
+
+  /** Off the chain of asks, so that a `stop` is heard meanwhile. */
+  private async startHere(ask: Ask, holds: () => boolean, until: number): Promise<void> {
+    const abort = new AbortController();
+    this.underway = abort;
+    let answer: Answer | null = NOT_NOW;
+    try {
+      if (this.d.start && !this.d.leaving?.()) answer = await this.d.start(ask, holds, until, abort.signal);
+    } catch {
+      answer = { done: false, reason: 'cannot_play' };
+    }
+    this.underway = null;
+    this.startOver();
+    if (answer && !this.ended) this.d.answer(ask.id, answer);
   }
 
   /** One after the other; an answer does not hold up the next. */
@@ -509,7 +584,19 @@ export class DeviceTabs {
     };
     this.doing = this.doing.then(async () => {
       // Measured again right before it is done.
-      if (this.ended || !holds()) return;
+      if (this.ended || !holds()) {
+        if (ask.do === 'start' && !this.underway) this.startOver();
+        return;
+      }
+      if (this.underway) {
+        if (ask.do === 'stop') this.underway.abort();
+        this.d.answer(ask.id, ask.do === 'stop' ? { done: true } : NOT_NOW);
+        return;
+      }
+      if (ask.do === 'start') {
+        void this.startHere(ask, holds, until);
+        return;
+      }
       const player = this.d.player();
       let obeyed: Obeyed | null;
       try {

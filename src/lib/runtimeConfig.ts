@@ -52,6 +52,8 @@ export interface RuntimeConfig {
      *  shows on the others and is controlled from there (spec/portal/
      *  people.md, A person's own devices). */
     devices: boolean;
+    /** And moves a title from one of them to another (the same, Moving). */
+    deviceMoves: boolean;
   };
 }
 
@@ -61,7 +63,7 @@ export interface RuntimeConfig {
  * gets the feature hidden rather than offered and then failing.
  */
 export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
-  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown; most_watched?: unknown; history_most_watched?: unknown; playback_settings?: unknown; devices?: unknown } } | null)
+  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown; most_watched?: unknown; history_most_watched?: unknown; playback_settings?: unknown; devices?: unknown; device_moves?: unknown } } | null)
     ?.features;
   return {
     feedback: features?.feedback === true,
@@ -72,6 +74,7 @@ export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
     historyMostWatched: features?.history_most_watched === true,
     playbackSettings: features?.playback_settings === true,
     devices: features?.devices === true,
+    deviceMoves: features?.devices === true && features?.device_moves === true,
   };
 }
 
@@ -129,6 +132,12 @@ export function playbackSettingsOffered(): boolean {
  *  app keeps no connection and its beat says what it always said. */
 export function devicesOffered(): boolean {
   return RUNTIME?.features.devices === true;
+}
+
+/** Whether a title can be started on another device and moved there: without
+ *  it the app offers and does none of it. */
+export function deviceMovesOffered(): boolean {
+  return RUNTIME?.features.deviceMoves === true;
 }
 
 /** Reads `playback_settings` anew: the server may be another by now, updated

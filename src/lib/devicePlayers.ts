@@ -27,6 +27,19 @@ export function screenPlayer(): ScreenPlayer | null {
   return screen;
 }
 
+/** The title a player on this page shows, as a start finds it. */
+export interface OnScreen {
+  itemId: string;
+  extraId: string | null;
+  positionSec: number;
+  /** Not wanted to play. */
+  paused: boolean;
+  /** Something lies over the player. */
+  covered: boolean;
+  /** Saves its place now; done once it is saved, or has had its second. */
+  save(): Promise<void>;
+}
+
 /** A title started or stopped playing. */
 export function playingChanged(): void {
   changed();
