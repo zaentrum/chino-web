@@ -319,3 +319,20 @@ test('#98: every value that waits goes to the device as a read finds the server 
     '{"countdown_seconds":9}',
   ]);
 });
+
+test('#109: set back while the app is closed, the changes that wait show on the page, and are sent once kept again', async () => {
+  await settingsPage();
+  // The server is not reached: both wait, and the app is closed.
+  status = 503;
+  await press(box(/Auto-play next/));
+  await pick(COUNTDOWN, '9');
+  cleanup();
+  vi.resetModules();
+  await settingsPage({ offered: false });
+  expect(box(/Auto-play next/).checked).toBe(false);
+  expect(select(COUNTDOWN).value).toBe('9');
+  expect(screen.queryByRole('alert')).toBeNull();
+  updated();
+  await pass(30_000);
+  expect(bodies).toEqual(['{"auto_play_next":false}', '{"countdown_seconds":9}']);
+});
