@@ -59,6 +59,7 @@
 }
 .cc-title {
   max-width: 100%;
+  font-family: inherit;
   font-size: 1.25rem;
   font-weight: 600;
   line-height: 1.25;
@@ -276,17 +277,24 @@ div.chino-controls .nc-iconbtn > svg {
   width: 20px;
   height: 20px;
 }
+/* The level is a bar with no handle drawn (figure 14.17); it is dragged and
+   keyed as any slider, and its focus ring shows where it stands. */
 div.chino-controls .cc-level {
   --nc-slider-rail: #2a3142;
+  --nc-slider-thumb: 2px;
   flex: none;
   width: 110px;
 }
 /* index.css sizes every range's thumb and track for touch: not this one's. */
 div.chino-controls .cc-level input::-webkit-slider-thumb {
   margin-top: 0;
+  background-color: transparent;
+}
+div.chino-controls .cc-level input::-moz-range-thumb {
+  background-color: transparent;
 }
 div.chino-controls .cc-level input::-webkit-slider-runnable-track {
-  height: 100%;
+  height: auto;
 }
 
 /* ---- audio and subtitles ------------------------------------------------ */

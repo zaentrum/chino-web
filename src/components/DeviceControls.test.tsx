@@ -320,7 +320,7 @@ test('14.C20: the audio and subtitles panel has the two menus, marked as the dev
     ['off', 'true'],
     ['English', 'false'],
   ]);
-  fireEvent.click(within(panel()!).getByRole('button', { name: 'more languages' }));
+  fireEvent.click(within(panel()!).getByRole('menuitem', { name: 'more languages' }));
   await settle();
   expect(rows('subtitles').map((r) => r[0])).toEqual(['off', 'English', 'French']);
   // Asked with this browser's caps, E-AC-3 added and not as one that plays

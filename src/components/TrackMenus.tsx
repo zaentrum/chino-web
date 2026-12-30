@@ -127,6 +127,7 @@ export function SubtitleChoices<T extends SubtitleSource>({
           <>
             <button
               ref={moreLangsRef}
+              role="menuitem"
               onClick={openMoreLangs}
               aria-expanded={moreLangsOpen}
               className="flex w-full items-center gap-2 text-left px-4 py-2 hover:bg-white/10"
