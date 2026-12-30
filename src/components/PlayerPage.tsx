@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from 'react-oidc-context';
-import { Captions, ChevronDown, Volume2, VolumeX, Maximize, Minimize, Play, Pause, ArrowLeft, House, Loader2, Info, X, Settings, SkipForward, ChevronLeft, ChevronRight, Gauge, AlertTriangle, Youtube, Rewind, FastForward, ZoomIn } from 'lucide-react';
+import { Captions, Volume2, VolumeX, Maximize, Minimize, Play, Pause, ArrowLeft, House, Loader2, Info, X, Settings, SkipForward, ChevronLeft, ChevronRight, Gauge, AlertTriangle, Youtube, Rewind, FastForward, ZoomIn } from 'lucide-react';
 import Hls from 'hls.js';
 import { isBingeContinuation, recordEpisodePlay } from '../lib/settings';
 import { holdSettings, usePlaybackSettings } from '../hooks/usePlaybackSettings';
@@ -13,10 +13,7 @@ import {
   PICTURE_CARD,
   PLAYBACK_RATES,
   SUBTITLES_LIST,
-  SUBTITLES_LIST_AT_TOP,
-  SUBTITLES_LIST_SCROLLED,
   SUBTITLES_MENU,
-  SUBTITLES_OFF_ROW,
   UNMUTE_CHIP,
   WAITING_LINE,
   WAITING_SQUARE,
@@ -59,8 +56,12 @@ import { BASE_NOSLASH, toApp } from '../lib/basepath';
 import { OPENED_PARAM, episodeAddress, openedFromApp, playerBack } from '../lib/playerBack';
 import { markWatched, saveProgress, type PlayerWriter } from '../lib/playerWrites';
 import { tabMayWrite } from '../auth/tabAccount';
-import { episodeCode, fileNeighbours, type FileEpisode } from '../lib/episodeFiles';
-import { audioChipLabel, audioDetail, audioLabels, audioRenditionFor, normalizeLang } from '../lib/languages';
+import { episodeCode, fileNeighbours, seasonEpisodes, type FileEpisode } from '../lib/episodeFiles';
+import { audioChipLabel, audioRenditionFor, normalizeLang } from '../lib/languages';
+import { audioRows, mergeSubtitles, webSidecars, type Subtitle, type SubtitlesResponse, type TrackInfo } from '../lib/trackMenus';
+import { AudioChoices, MenuChoice, SubtitleChoices } from './TrackMenus';
+import { SegmentSpans } from './SegmentMarks';
+import { clockTime } from '../lib/clock';
 import { NO_AUDIO_PICK, answerPicksAudio, personPicked, playerPicked, startingTrack, type AudioPick } from '../lib/audioPick';
 import { NOT_SERVED, answerLine, servedLabel, type Served } from '../lib/switchHistory';
 import {
@@ -148,24 +149,6 @@ import { CouldntLoadPage, StatusPage } from './StatusPage';
 import { LOADING_NAME, PLAYER_STATUS, switchingTo } from '../lib/playerStatus';
 import { SCREEN_BAR } from '../lib/phoneFrame';
 
-interface Subtitle {
-  id: string;
-  lang: string;
-  url: string;
-  default?: boolean;
-  /** The track's own title (the catalog's label of a sidecar, the file's
-   *  title of an embedded track), when it has one. */
-  title?: string;
-  forced?: boolean;
-  // Renderer hint. webvtt/srt are loaded as a <track> and drawn by the
-  // player (SubtitleOverlay); pgs goes through libpgs-js's canvas overlay.
-  // Missing means a text track (backward compatibility with manager-api
-  // builds that pre-date the format column being surfaced).
-  format?: string;
-  /** One of the original file's own streams, not a sidecar. */
-  embedded?: boolean;
-}
-
 // The class of the player's <video>: its ::cue rule (lib/subtitleLook.ts).
 const VIDEO_CLASS = 'chino-player';
 const CUE_CSS = cueCss(VIDEO_CLASS);
@@ -216,31 +199,6 @@ function bufferedRanges(v: HTMLMediaElement): string {
   }
   if (b.length > 3) out.push(`+${b.length - 3} more`);
   return '[' + out.join(', ') + ']';
-}
-
-// A sidecar subtitle as /api/v1/items/<id>/subtitles lists it: the
-// catalog's label is optional, and usually absent.
-interface SubtitlesResponse {
-  subtitles: (Omit<Subtitle, 'title' | 'embedded'> & { label?: string })[];
-}
-
-interface TrackInfo {
-  index: number;
-  codec: string;
-  language: string;
-  title?: string;
-  default?: boolean;
-  forced?: boolean;
-  channels?: number;
-  /** For a client served the master's one audio group (caps with eac3:
-   *  the 5.1 companions beside the stereo renditions), its GROUP-ID: a
-   *  rendition of what plays, in its own codec and channels. */
-  group?: string;
-  /** An audio track in the title's original language (12.C10). */
-  original?: boolean;
-  /** The folder of the track's playlist beside the master, where a title has
-   *  two audio groups. */
-  rendition?: string;
 }
 
 interface PlayInfo {
@@ -554,11 +512,6 @@ function Player({
   // The subtitle languages the server is set up for (GET
   // /api/v1/subtitles/languages, asked once a session); null until known.
   const [serverSubLangs, setServerSubLangs] = useState<readonly string[] | null>(null);
-  // "more languages" in the subtitles menu: open or closed.
-  const [moreLangsOpen, setMoreLangsOpen] = useState(false);
-  // The subtitles menu's list scrolled from its top: a hairline under the
-  // "off" pinned above it, so what scrolls reads as passing under it.
-  const [subListScrolled, setSubListScrolled] = useState(false);
   // What the text subtitle on shows now, as SubtitleOverlay draws it.
   const [subLines, setSubLines] = useState<CueLine[]>([]);
   // The browser shows the video itself - picture-in-picture, a phone's
@@ -1914,27 +1867,8 @@ function Player({
       .then((r) => (r.ok ? (r.json() as Promise<SubtitlesResponse | null>).then((j) => j?.subtitles ?? []) : null))
       .then((answer) => {
         if (ctrl.signal.aborted) return;
-        // Web renderers we actually have: native <track> for text
-        // (webvtt/srt/missing format) and libpgs-js for PGS. Bitmap
-        // sidecar formats with NO web renderer (vobsub/dvdsub, dvb)
-        // would mount as broken <track> elements (silent cue-load
-        // failure) or be unrenderable — drop them from the selectable
-        // list so the user never picks an unplayable track.
-        const NO_WEB_RENDERER = new Set([
-          'vobsub', 'dvdsub', 'dvd_subtitle',
-          'dvb', 'dvbsub', 'dvb_subtitle',
-          'xsub',
-        ]);
-        const list: Subtitle[] | null = answer && answer
-          .filter((s) => !NO_WEB_RENDERER.has((s.format || '').toLowerCase()))
-          .map(({ label, ...s }) => ({
-            // `format` field flows through verbatim so the renderer
-            // hook can route PGS to libpgs-js instead of a <track>.
-            ...s,
-            // The catalog's label, when it has one, is the track's title;
-            // the menu names the track by its language (subEntries below).
-            title: label?.trim() || undefined,
-          }));
+        // Only what a web player draws (lib/trackMenus.ts webSidecars).
+        const list: Subtitle[] | null = answer && webSidecars(answer);
         // Leave the choice untouched here — the merged-subs effect
         // below decides whether to apply a sidecar default, an
         // embedded track, or a user preference once both sources have
@@ -1996,60 +1930,13 @@ function Player({
     return seriesTitle ? `${seriesTitle} — ${code} · ${name}` : `${code} · ${name}`;
   }, [extraTitle, title, episodeMeta, seriesTitle, episodeNav]);
 
-  // Merge embedded subs (from /play/info.subtitle_tracks) and sidecar subs
-  // (from /subtitles) into a single list: the file's own streams first, in
-  // the file's order, then the sidecars - of two that read the same the
-  // menu shows the file's own (lib/subtitles.ts). Each entry gets a stable
-  // id ('emb-N' for embedded, the sidecar's raw id otherwise) so React
-  // reconciles them across renders without collisions.
-  const mergedSubs = useMemo<Subtitle[]>(() => {
-    const out: Subtitle[] = [];
-    if (info?.subtitle_tracks && playPass) {
-      const enc = encodeURIComponent(playPass);
-      // No `t=`: under HLS the cues are on the title's own timeline, as
-      // the media element's currentTime is, whatever rung is playing.
-      // Skip bitmap/image subtitle codecs (PGS, DVB-sub, DVD-sub,
-      // XSUB). ffmpeg can't transmux those to WebVTT — the encoder
-      // bails with "Subtitle encoding currently only possible from
-      // text to text or bitmap to bitmap" and chino-stream returns
-      // 502 on every fetch attempt. Filtering them out of the menu
-      // means the user never selects an unplayable track AND we
-      // never spam 502 retries during scrubbing.
-      const BITMAP_SUB_CODECS = new Set([
-        'hdmv_pgs_subtitle', 'pgssub',
-        'dvd_subtitle', 'dvdsub',
-        'dvb_subtitle', 'dvbsub',
-        'xsub',
-      ]);
-      for (const t of info.subtitle_tracks) {
-        if (BITMAP_SUB_CODECS.has((t.codec || '').toLowerCase())) continue;
-        // A track without a stream index can't be addressed — skip it
-        // instead of requesting /subtitles/undefined.vtt (seen as 400s
-        // in the chino-stream access log).
-        if (t.index == null) continue;
-        out.push({
-          id: `emb-${t.index}`,
-          lang: t.language || 'und',
-          title: t.title?.trim() || undefined,
-          forced: t.forced,
-          url: `/api/v1/items/${itemId}/play/subtitles/${t.index}.vtt?stream=${enc}`,
-          default: t.default,
-          embedded: true,
-        });
-      }
-    }
-    // Each sidecar with the STABLE ?stream= pass (not the rotating OIDC
-    // bearer): the /play/subs route accepts it (StreamMiddleware), and a
-    // stable URL means a silent OIDC renewal doesn't change
-    // activePgsSub.url — so the libpgs renderer isn't recreated on an
-    // already-transferred canvas (InvalidStateError) and a 15MB .sup isn't
-    // re-downloaded every ~5 min. Same fix the TV/segments use. Added here,
-    // not to the list read, so a list kept from an earlier read carries the
-    // pass there is now.
-    const stream = `stream=${encodeURIComponent(playPass ?? '')}`;
-    for (const s of sidecars.list) out.push({ ...s, url: `${s.url}${s.url.includes('?') ? '&' : '?'}${stream}` });
-    return out;
-  }, [sidecars, info?.subtitle_tracks, itemId, playPass]);
+  // Embedded subs (from /play/info.subtitle_tracks) and sidecar subs (from
+  // /subtitles) as a single list, each with the playback's pass
+  // (lib/trackMenus.ts mergeSubtitles).
+  const mergedSubs = useMemo<Subtitle[]>(
+    () => mergeSubtitles(itemId, info?.subtitle_tracks, sidecars.list, playPass || null),
+    [sidecars, info?.subtitle_tracks, itemId, playPass],
+  );
 
   // The subtitles menu (lib/subtitles.ts, the design system's subtitles
   // pattern): "off"; the viewer's subtitle language, then the server's
@@ -2090,28 +1977,6 @@ function Player({
     () => (activeSubId ? [...menuEntries(subMenu), ...subMenu.parts].find((s) => s.id === activeSubId) ?? null : null),
     [subMenu, activeSubId],
   );
-  // "more languages" opens closed, unless the subtitle on is among them;
-  // its list at its top.
-  useEffect(() => {
-    if (showCaptionsMenu) setMoreLangsOpen(subMenu.more.some((s) => s.id === listedSubId));
-    setSubListScrolled(false);
-    // Only as the menu opens: a click inside it opens and closes it after.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showCaptionsMenu]);
-  // Opened by a click, the list scrolls to "more languages", so what it
-  // opened shows below it - "off", pinned above the list, stays in view.
-  const subListRef = useRef<HTMLDivElement | null>(null);
-  const moreLangsRef = useRef<HTMLButtonElement | null>(null);
-  const openMoreLangs = () => {
-    const opening = !moreLangsOpen;
-    setMoreLangsOpen(opening);
-    if (!opening) return;
-    window.requestAnimationFrame(() => {
-      const list = subListRef.current;
-      const more = moreLangsRef.current;
-      if (list && more) list.scrollTop = more.offsetTop - list.offsetTop;
-    });
-  };
 
   // The server's subtitle languages, asked once a session: a server
   // without the route (404) has none, and no answer counts as none for
@@ -2132,26 +1997,9 @@ function Player({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!token, calls.title]);
 
-  // The audio menu's rows, one per /play/info track: named by the language
-  // the track is tagged with ("German", "No dialogue" for zxx), by its title
-  // where it has none, and two of one language told apart by their titles
-  // (lib/languages.ts) - not by a title that only names the source's codec.
-  // A browser that decodes E-AC-3 is served the 5.1 companions in the one
-  // audio group, and /play/info lists each just before its stereo twin: it
-  // is a row of its own, "English 5.1" next to "English", and a pick plays
-  // that rendition (selectAudio). Only a rendition's channels are what
-  // plays: a source's track (no group) plays as stereo AAC on the fly,
-  // whatever channels the file has.
-  const audioMenu = useMemo(() => {
-    const tracks = info?.audio_tracks ?? [];
-    // Beside each, its codec and its channels in words: "AAC · Stereo",
-    // "EAC3 · 5.1" - never "2ch" (lib/languages.ts audioDetail).
-    const details = tracks.map((t) => audioDetail(t.codec, t.channels));
-    const labels = audioLabels(
-      tracks.map((t, i) => ({ lang: t.language, name: t.title, detail: details[i], channels: t.group ? t.channels : undefined })),
-    );
-    return tracks.map((t, i) => ({ index: t.index, language: t.language, label: labels[i], detail: details[i] }));
-  }, [info?.audio_tracks]);
+  // The audio menu's rows, one per /play/info track (lib/trackMenus.ts
+  // audioRows).
+  const audioMenu = useMemo(() => audioRows(info?.audio_tracks ?? []), [info?.audio_tracks]);
   const playingAudio = audioMenu.find((t) => t.index === streamAudioIdx);
 
   // The listed subtitle that comes on by itself (lib/subtitles.ts
@@ -2794,22 +2642,8 @@ function Player({
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
-        if (!j?.seasons) return;
-        const flat: (FileEpisode & { season: number; title: string })[] = [];
-        for (const s of j.seasons as { season: number; episodes?: (FileEpisode & { title?: string })[] }[]) {
-          for (const e of s.episodes ?? []) {
-            flat.push({
-              id: e.id,
-              season: s.season,
-              episode_number: e.episode_number ?? 0,
-              title: e.title ?? '',
-              coveredBy: e.coveredBy,
-              covers: e.covers,
-              episodeEnd: e.episodeEnd,
-            });
-          }
-        }
-        setSiblingEpisodes(flat);
+        const flat = seasonEpisodes(j);
+        if (flat) setSiblingEpisodes(flat);
       })
       .catch(() => undefined);
     return () => ctrl.abort();
@@ -3922,14 +3756,7 @@ function Player({
     pressFullscreen(wrapRef.current, videoRef.current as FullscreenVideo | null, document);
   };
 
-  const fmt = (s: number) => {
-    if (!isFinite(s) || s < 0) return '0:00';
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const sec = Math.floor(s % 60).toString().padStart(2, '0');
-    if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${sec}`;
-    return `${m}:${sec}`;
-  };
+  const fmt = clockTime;
 
   // Under HLS every mode seeks the same way: currentTime is the position
   // in the title and hls.js fetches the segments there. (The transcode
@@ -5078,27 +4905,7 @@ function Player({
                     the chips read as the bar's filled segments
                     rather than a separate stripe below it. */}
                 <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[6px] z-20">
-                  {segments.filter((s) => s.kind !== 'chapter').map((s, i) => {
-                    const left = Math.max(0, Math.min(100, (s.start_ms / 1000 / effectiveDuration) * 100));
-                    const width = Math.max(
-                      0,
-                      Math.min(100 - left, ((s.end_ms - s.start_ms) / 1000 / effectiveDuration) * 100),
-                    );
-                    const color =
-                      s.kind === 'intro'   ? '#58A6FF' :
-                      s.kind === 'credits' ? '#F2B233' :
-                      s.kind === 'recap'   ? '#2EA043' :
-                      s.kind === 'sponsor' ? '#F85149' :
-                                              '#58A6FF';
-                    return (
-                      <span
-                        key={`seg-${i}`}
-                        title={`${s.kind} ${fmt(s.start_ms / 1000)}–${fmt(s.end_ms / 1000)}`}
-                        className="absolute top-0 h-full opacity-90"
-                        style={{ left: `${left}%`, width: `${width}%`, background: color }}
-                      />
-                    );
-                  })}
+                  <SegmentSpans segments={segments.filter((s) => s.kind !== 'chapter')} duration={effectiveDuration} />
                 </div>
                 {/* Chapter ticks layer — taller than the range overlay,
                     full-pointer-events so the tick is clickable. z-20
@@ -5220,13 +5027,7 @@ function Player({
                   role="menu"
                   aria-label="audio"
                 >
-                  <div className={`px-4 pt-2 pb-1 ${MENU_HEADER}`}>{MENU_HEADERS.audio}</div>
-                  {audioMenu.map((t) => (
-                    <MenuChoice key={t.index} picked={streamAudioIdx === t.index} onPick={() => switchAudio(t.index)}>
-                      {t.label}
-                      <span className="ml-2 text-xs text-chino-muted">{t.detail}</span>
-                    </MenuChoice>
-                  ))}
+                  <AudioChoices rows={audioMenu} picked={(index) => streamAudioIdx === index} onPick={switchAudio} />
                 </div>
               )}
             </div>
@@ -5248,50 +5049,7 @@ function Player({
             </button>
             {showCaptionsMenu && (
               <div className={SUBTITLES_MENU} role="menu" aria-label="subtitles">
-                <div className={`px-4 pt-2 pb-1 ${MENU_HEADER}`}>{MENU_HEADERS.subtitles}</div>
-                {/* "off", the languages that matter here, then "more
-                    languages" with the rest (subMenu). One subtitle at a
-                    time: a pick replaces the one on. "off" stays with the
-                    header, outside the list that scrolls where it is long:
-                    "more languages" opened scrolls the rest into view and
-                    "off" is still there, a press away. */}
-                <MenuChoice picked={!listedSubId} onPick={() => chooseSub(null)}>
-                  {SUBTITLES_OFF_ROW}
-                </MenuChoice>
-                <div
-                  ref={subListRef}
-                  onScroll={(e) => setSubListScrolled(e.currentTarget.scrollTop > 0)}
-                  className={`${SUBTITLES_LIST} ${subListScrolled ? SUBTITLES_LIST_SCROLLED : SUBTITLES_LIST_AT_TOP}`}
-                >
-                  {subMenu.top.map((s) => (
-                    <MenuChoice key={s.id} picked={s.id === listedSubId} onPick={() => chooseSub(s)}>
-                      {s.label}
-                    </MenuChoice>
-                  ))}
-                  {subMenu.more.length > 0 && (
-                    <>
-                      <button
-                        ref={moreLangsRef}
-                        onClick={openMoreLangs}
-                        aria-expanded={moreLangsOpen}
-                        className="flex w-full items-center gap-2 text-left px-4 py-2 hover:bg-white/10"
-                      >
-                        <span aria-hidden className="w-4 shrink-0" />
-                        <span className="flex-1">more languages</span>
-                        <ChevronDown
-                          aria-hidden
-                          className={`w-4 h-4 shrink-0 text-chino-muted transition-transform motion-reduce:transition-none ${moreLangsOpen ? 'rotate-180' : ''}`}
-                        />
-                      </button>
-                      {moreLangsOpen &&
-                        subMenu.more.map((s) => (
-                          <MenuChoice key={s.id} picked={s.id === listedSubId} onPick={() => chooseSub(s)}>
-                            {s.label}
-                          </MenuChoice>
-                        ))}
-                    </>
-                  )}
-                </div>
+                <SubtitleChoices menu={subMenu} on={listedSubId} onPick={chooseSub} listClass={SUBTITLES_LIST} />
                 {/* Cue timing nudge — applies live to the active
                     track(s). Range ±10 s in 0.25 s steps; mutates
                     cue.startTime/endTime so changes survive without
@@ -5533,28 +5291,6 @@ export function ExtraPlayerPage({ itemId, extraId }: { itemId: string; extraId: 
     );
   }
   return <PlayerPage itemId={itemId} extra={extra} />;
-}
-
-/** One row of a menu of one choice - subtitles, audio, quality, speed: the
- *  picked one in the accent blue with a small filled square before it, the
- *  others with the square's place empty; no checkboxes (docs/chino,
- *  playback: the player's menus). The square is 8 px, with the design
- *  system's square corners, as the hero's markers are. A row is a name,
- *  in the body face; the menu's header is in the mono one (MENU_HEADER). */
-function MenuChoice({ picked, onPick, children }: { picked: boolean; onPick: () => void; children: ReactNode }) {
-  return (
-    <button
-      role="menuitemradio"
-      aria-checked={picked}
-      onClick={onPick}
-      className={`flex w-full items-start gap-2 text-left px-4 py-2 font-sans hover:bg-white/10 ${picked ? 'text-chino-accent' : ''}`}
-    >
-      <span aria-hidden className="w-4 h-5 shrink-0 inline-flex items-center justify-center">
-        {picked ? <span className="w-2 h-2 bg-current" /> : null}
-      </span>
-      <span className="flex-1 leading-snug break-words">{children}</span>
-    </button>
-  );
 }
 
 /** An extra that is not there: its title, an extra the title does not

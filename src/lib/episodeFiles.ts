@@ -110,6 +110,24 @@ export function oneRowPerFile<E extends FileEpisode>(rows: readonly E[]): E[] {
   return out;
 }
 
+/** A series' episodes in order, as GET /series/{id}/episodes answers them by
+ *  season, each with its season and its title; null for any other answer. */
+export function seasonEpisodes(body: unknown): (FileEpisode & { season: number; title: string })[] | null {
+  const seasons = (body as { seasons?: { season: number; episodes?: (FileEpisode & { title?: string })[] }[] } | null)?.seasons;
+  if (!seasons) return null;
+  return seasons.flatMap((s) =>
+    (s.episodes ?? []).map((e) => ({
+      id: e.id,
+      season: s.season,
+      episode_number: e.episode_number ?? 0,
+      title: e.title ?? '',
+      coveredBy: e.coveredBy,
+      covers: e.covers,
+      episodeEnd: e.episodeEnd,
+    })),
+  );
+}
+
 const two = (n: number) => n.toString().padStart(2, '0');
 
 /** S03E18, or S03E18–19 for a file that holds several episodes. */

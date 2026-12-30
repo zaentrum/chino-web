@@ -786,8 +786,10 @@ test('issue 19: the player takes a failed read as one, never as an empty list, a
   // The playback's pass (the session's, else the stream token) is added as
   // the menu's list is made, so a list kept from an earlier read carries the
   // pass there is now.
-  assert.match(src, /for \(const s of sidecars\.list\) out\.push\(\{ \.\.\.s, url: `\$\{s\.url\}\$\{s\.url\.includes\('\?'\) \? '&' : '\?'\}\$\{stream\}` \}\);/);
-  assert.match(src, /\}, \[sidecars, info\?\.subtitle_tracks, itemId, playPass\]\);/);
+  assert.match(src, /mergeSubtitles\(itemId, info\?\.subtitle_tracks, sidecars\.list, playPass \|\| null\),/);
+  assert.match(src, /\[sidecars, info\?\.subtitle_tracks, itemId, playPass\],/);
+  const merge = readFileSync(new URL('./trackMenus.ts', import.meta.url), 'utf8');
+  assert.match(merge, /for \(const s of sidecars\) out\.push\(\{ \.\.\.s, url: `\$\{s\.url\}\$\{s\.url\.includes\('\?'\) \? '&' : '\?'\}\$\{stream\}` \}\);/);
 });
 
 function memoryStorage() {

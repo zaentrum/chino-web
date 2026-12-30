@@ -113,8 +113,12 @@ test('the subtitles menu opens above the whole control bar: never over the seek 
 });
 
 test('"more languages" opened keeps "off" reachable: "off" stays with the header, outside the list that scrolls', () => {
-  const source = readFileSync(new URL('../components/PlayerPage.tsx', import.meta.url), 'utf8');
-  const menu = source.indexOf('className={SUBTITLES_MENU}');
+  // The player's menu and the panel of the full controls are one piece of
+  // code (components/TrackMenus.tsx); the player puts it in its menu.
+  const player = readFileSync(new URL('../components/PlayerPage.tsx', import.meta.url), 'utf8');
+  assert.match(player, /className=\{SUBTITLES_MENU\}[^>]*>\s*<SubtitleChoices menu=\{subMenu\} on=\{listedSubId\} onPick=\{chooseSub\} listClass=\{SUBTITLES_LIST\} \/>/);
+  const source = readFileSync(new URL('../components/TrackMenus.tsx', import.meta.url), 'utf8');
+  const menu = source.indexOf('export function SubtitleChoices');
   const header = source.indexOf('{MENU_HEADERS.subtitles}', menu);
   const off = source.indexOf('{SUBTITLES_OFF_ROW}', menu);
   const list = source.indexOf('ref={subListRef}', menu);
@@ -129,6 +133,6 @@ test('"more languages" opened keeps "off" reachable: "off" stays with the header
   assert.match(SUBTITLES_LIST_SCROLLED, /\bborder-chino-border-2\b/);
   assert.match(SUBTITLES_LIST_AT_TOP, /\bborder-transparent\b/);
   // Opening "more languages" scrolls the list alone, to it.
-  const open = source.slice(source.indexOf('const openMoreLangs = '), source.indexOf('// The server\'s subtitle languages, asked once'));
+  const open = source.slice(source.indexOf('const openMoreLangs = '), source.indexOf('const row = ', menu));
   assert.match(open, /list\.scrollTop = more\.offsetTop - list\.offsetTop/);
 });
