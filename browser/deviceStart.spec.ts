@@ -269,10 +269,13 @@ test('14.C24: a click on the page ends a start', async () => {
 });
 
 test('14.C24: of two tabs the one in front takes the start', async () => {
+  // Something plays elsewhere: the second tab draws its bar once it has heard
+  // from the first, and is there to be asked.
+  stand.devices = [{ ref: 'd_tv', name: 'Living Room TV', kind: 'tv', connected: true, can: ['play'], playing: { session: 'sy', itemId: 'title-2', title: 'Sintel', state: 'paused', positionSec: 5, durationSec: 600, ageMs: 0 } }];
   const b = await device();
   const second = await b.context.newPage();
   await second.goto(`${origin}/`);
-  await expect(second.getByText('Signing you in…')).toHaveCount(0);
+  await expect(second.locator('.chino-device-bar')).toBeVisible();
   const show = (page: Page, state: 'visible' | 'hidden') =>
     page.evaluate((s) => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
