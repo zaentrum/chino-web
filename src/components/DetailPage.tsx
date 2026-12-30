@@ -293,7 +293,7 @@ export function DetailPage({ itemId }: DetailPageProps) {
             src={data.poster_url}
             alt={data.title}
             fallbackTitle={data.title}
-            className="w-48 md:w-64 aspect-[2/3] rounded-lg shadow-2xl object-cover shrink-0"
+            className="w-48 md:w-64 aspect-[2/3] self-start rounded-lg shadow-2xl object-cover shrink-0"
           />
           <div className="flex-1 pt-4">
             <h1 className="text-3xl md:text-4xl font-bold mb-2">{data.title}</h1>
