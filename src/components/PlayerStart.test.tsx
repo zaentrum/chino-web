@@ -202,3 +202,17 @@ test('14.C24: a start that says no subtitle shows none, though this browser woul
   expect(await shown({})).toBe('de');
   expect(await shown({ subtitle: null })).toBeNull();
 });
+
+test('14.C24: while a title moves here nothing plays it: not space, not another remote, not a handover', async () => {
+  start({ session: 's_old', local: true });
+  const p = await open();
+  fireEvent.keyDown(window, { key: ' ', code: 'Space' });
+  await pass();
+  expect(window.HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  for (const act of ['play', 'pause', 'handover'] as const) {
+    const obeyed = await screenPlayer()!.obey({ id: act, from: null, until: 0, do: act, itemId: 'title-1' }, () => true);
+    expect(obeyed!.answer).toEqual({ done: false, reason: 'not_now' });
+  }
+  expect(screenPlayer()!.shows!()!.covered).toBe(true);
+  expect(p.video()).toBeTruthy();
+});

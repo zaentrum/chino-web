@@ -4172,9 +4172,20 @@ function Player({
     }
     return 'done';
   };
+  // A title on its way here, by this browser's own move: nothing is asked of
+  // it until that has ended, but stop, which ends it.
+  const movingHere = () => !!order?.wish.local && !order.over;
+  // Where the title stands: a place that still waits for the source, else the
+  // video's. null before the saved one is read: nothing says where that is.
+  const place = (): number | null => {
+    const waiting = pendingSeekRef.current;
+    if (waiting !== null) return waiting;
+    const at = videoRef.current?.currentTime ?? 0;
+    return !placeReadRef.current && (!resumeChecked || !at) ? null : at;
+  };
   const askedControls = (): AskedControls => ({
     covered: () => bugDialogOpen,
-    stuck: () => (notFound ? 'title_not_found' : !videoRef.current || !playUrl || fatalError ? 'not_now' : null),
+    stuck: () => (movingHere() ? 'not_now' : notFound ? 'title_not_found' : !videoRef.current || !playUrl || fatalError ? 'not_now' : null),
     state: playerState,
     ended: () => videoRef.current?.ended === true,
     position: () => videoRef.current?.currentTime ?? 0,
@@ -4215,13 +4226,11 @@ function Player({
     leave: goBack,
     title: () => ({ itemId, extraId: extra?.ref.id ?? null }),
     handOver: async () => {
+      const v = videoRef.current;
+      const at = place();
+      if (at === null) return null;
       // Moved from here: said before the player leaves.
       handedOver(itemId);
-      const v = videoRef.current;
-      // A place that still waits for the source is where the title stands.
-      // Before the saved one is read, nothing says where that is.
-      const waiting = pendingSeekRef.current;
-      if (waiting === null && !placeReadRef.current && (!resumeChecked || !v?.currentTime)) return null;
       // As it was before the pause.
       const state = userWantsPlayingRef.current && !startPendingRef.current && v && !v.ended ? 'playing' : 'paused';
       userWantsPlayingRef.current = false;
@@ -4230,7 +4239,7 @@ function Player({
       handedRef.current = true;
       await saved;
       session.handOff();
-      return { state, positionSec: waiting ?? v?.currentTime ?? 0 };
+      return { state, positionSec: at };
     },
   });
   useAskedPlayer({
@@ -4240,7 +4249,7 @@ function Player({
       extraId: extra?.ref.id ?? null,
       positionSec: videoRef.current?.currentTime ?? 0,
       paused: !userWantsPlayingRef.current,
-      covered: bugDialogOpen,
+      covered: bugDialogOpen || movingHere(),
       save: savePlace,
     }),
     playing,
@@ -4283,12 +4292,13 @@ function Player({
       const v = videoRef.current;
       const id = session.id();
       if (!v || !id) return null;
+      const at = place();
       const audio = fittingName(playingAudioName() ?? undefined);
       const subtitle = activeSubId ? fittingName(subtitleName(activeSubId)) : null;
       return {
         itemId,
         ...(extra ? { extraId: extra.ref.id } : {}),
-        positionSec: Math.floor(v.currentTime),
+        ...(at === null ? {} : { positionSec: Math.floor(at) }),
         paused: !userWantsPlayingRef.current,
         ...(audio === undefined ? {} : { audio }),
         ...(subtitle === undefined ? {} : { subtitle }),
