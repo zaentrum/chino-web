@@ -13,8 +13,8 @@
 // once the server took it (200) or refused it (400 `<field>_invalid`). Any
 // other answer says the server does not keep the settings now, as after a
 // rollback: what waits stays, and the server's flag is asked again; where the
-// flag is gone, what waits is kept on the device too, which the tab shows from
-// then on. The copy
+// flag is gone, also as the app starts, what waits is kept on the device too,
+// which the tab shows from then on. The copy
 // goes when the account leaves the browser (`forget`).
 //
 // A choice made on this device before (lib/settings.ts) is not a change the
@@ -132,6 +132,8 @@ interface Copy {
   known: Partial<Values>;
   waiting: Choices;
   rev: Partial<Record<Field, number>>;
+  /** The `rev` at which a waiting change was last kept on the device. */
+  put?: Partial<Record<Field, number>>;
 }
 
 interface Claim {
@@ -346,15 +348,26 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
     await parts.askFlag?.();
     // Not where the account left meanwhile: its copy is gone.
     if (offered && !parts.offered() && bearerOf(subject)) {
-      const waiting = load(subject)?.waiting ?? {};
-      for (const field of FIELDS) {
-        const value = waiting[field];
-        if (value === undefined) continue;
-        parts.keepOnDevice(field, value);
-        onDevice(field, subject);
-      }
+      keepWaiting(subject);
     }
     changed();
+  }
+
+  /** What waits for `subject` is kept on the device, where it is not yet: the
+   *  server keeps the settings no more. Once per change, so that a later
+   *  choice on the device stays. */
+  function keepWaiting(subject: string): void {
+    const copy = load(subject);
+    if (!copy) return;
+    for (const field of FIELDS) {
+      const value = copy.waiting[field];
+      const rev = copy.rev[field] ?? 0;
+      if (value === undefined || copy.put?.[field] === rev) continue;
+      parts.keepOnDevice(field, value);
+      onDevice(field, subject);
+      copy.put = { ...copy.put, [field]: rev };
+    }
+    save(subject, copy);
   }
 
   /**
@@ -501,7 +514,11 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
       if (!parts.offered()) {
         if (!parts.askFlag) return Promise.resolve();
         return parts.askFlag().then(() => {
-          if (!parts.offered()) return undefined;
+          if (!parts.offered()) {
+            // Set back while the app was closed: not where the account left.
+            if (bearerOf(who.subject)) keepWaiting(who.subject);
+            return undefined;
+          }
           changed();
           return readNow();
         });
@@ -522,6 +539,8 @@ export function accountSettings(parts: AccountSettingsParts): AccountSettings {
         if (waits?.waiting[field] !== undefined) {
           (waits.waiting as Record<string, unknown>)[field] = value;
           bump(waits, field);
+          // The device keeps this press itself.
+          waits.put = { ...waits.put, [field]: waits.rev[field] };
           save(who.subject, waits);
           onDevice(field, who.subject);
         } else {

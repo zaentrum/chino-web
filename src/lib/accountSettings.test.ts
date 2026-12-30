@@ -516,6 +516,28 @@ test('#98: what waits goes to the device only as the flag goes, and not for an a
   }
 });
 
+test('#109: set back while the app is closed, what waits goes to the device once, and a later choice there stays', async () => {
+  const s = server();
+  const local = storage();
+  const first = tab(s, local, 'anna');
+  await first.store.read();
+  s.down = true;
+  await first.store.change('countdown_seconds', 4);
+  s.down = false;
+  // Loaded anew, set back already.
+  const later = tab(s, local, 'anna', { offered: false });
+  await later.store.read();
+  assert.deepEqual(later.kept, [['countdown_seconds', 4]]);
+  // Whoever chooses on the device meanwhile is not undone by the next read,
+  // nor by the next start.
+  await later.store.read();
+  assert.deepEqual(later.kept, [['countdown_seconds', 4]]);
+  const again = tab(s, local, 'anna', { offered: false });
+  await again.store.read();
+  assert.deepEqual(again.kept, []);
+  assert.ok(again.store.waiting(), 'still to be sent');
+});
+
 test('rolled back, the earlier choice waits and the account is not done; updated while the app runs, it is sent', async () => {
   const s = server();
   const local = storage();
