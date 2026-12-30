@@ -436,6 +436,50 @@ test('14.C20: a drag begun on another title is not sent, also where the pointer 
   expect(asked(s)).toEqual([{ do: 'seek', positionSec: 30 }]);
 });
 
+/** Answers held back and given by hand, the oldest first. */
+function hold(s: ReturnType<typeof servers>) {
+  const waiting: ((r: Response) => void)[] = [];
+  s.to.answer = () => new Promise<Response>((done) => waiting.push(done));
+  return async (r: Response = json({ state: 'playing', positionSec: 1010 })) => {
+    waiting.shift()!(r);
+    await settle();
+  };
+}
+
+test('14.C20: an answer older than the newest word of the device counts for nothing: a pause made at the TV', async () => {
+  const s = await open();
+  const answer = hold(s);
+  await press('forward 10 seconds');
+  // The TV did it, then the person there paused: that word is here first.
+  await pass(1_000);
+  await s.say('device', tv({ state: 'paused', positionSec: 1250 }));
+  await answer();
+  expect(texts('.cc-time')[0]).toBe('20:50');
+  await pass(20_000);
+  expect(texts('.cc-time')[0]).toBe('20:50');
+});
+
+test('14.C20: an answer older than the newest word counts for nothing: the next episode that is known already', async () => {
+  const s = await open([tv({ positionSec: 1980 })]);
+  const answer = hold(s);
+  await press('forward 10 seconds');
+  await pass(10);
+  await s.say('device', tv({ itemId: 'item-3', code: 'S01E03', positionSec: 2 }));
+  await answer(json({ state: 'playing', positionSec: 1990 }));
+  expect(texts('.cc-time')[0]).toBe('0:02');
+});
+
+test('14.C20: an answer older than the newest word counts for nothing: a level set at the TV', async () => {
+  const s = await open();
+  const answer = hold(s);
+  fireEvent.input(slider('volume'), { target: { value: '30' } });
+  await settle();
+  await pass(10);
+  await s.say('device', tv({ volume: 65 }));
+  await answer();
+  expect(slider('volume').value).toBe('65');
+});
+
 test('14.C20: refusals say what the bar says; not_now and too many asks say nothing', async () => {
   const s = await open();
   for (const [answer, words] of [

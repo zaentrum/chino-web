@@ -16,6 +16,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useControlsTitle } from '../hooks/useControlsTitle';
+import { devicesState } from '../hooks/useDevices';
 import { useSendAsk } from '../hooks/useSendAsk';
 import { useStreamToken } from '../hooks/useStreamToken';
 import { withStreamToken } from '../lib/artwork';
@@ -104,11 +105,13 @@ export default function DeviceControls({
     const made: Remote = new Remote({
       send: async (ask: AskBody) => {
         const { device: d, by: me } = latest.current;
+        // As the ask is sent: the answer counts until the device is next heard of.
+        const heardAt = devicesState().devices.find((other) => other.ref === d.ref)?.heardAt ?? d.heardAt;
         let after: { state?: unknown; positionSec?: unknown } | undefined;
         const outcome = await latest.current.send(d.ref, ask, me, (body) => (after = body));
         return {
           outcome,
-          heardAt: d.heardAt,
+          heardAt,
           positionSec: typeof after?.positionSec === 'number' ? after.positionSec : undefined,
           state: typeof after?.state === 'string' ? after.state : undefined,
         };
@@ -120,7 +123,8 @@ export default function DeviceControls({
         return () => window.clearTimeout(timer);
       },
       answered: (pressed, reply) => {
-        const heardAt = latest.current.device.heardAt;
+        // Word of the device since the ask was sent is newer than its answer.
+        const heardAt = reply.heardAt ?? latest.current.device.heardAt;
         const track = pressed.control === 'audio' || pressed.control === 'subtitles';
         if (reply.outcome === 'done') {
           const leaves = pressed.control === 'next' || pressed.control === 'previous' || pressed.control === 'stop';
@@ -132,7 +136,7 @@ export default function DeviceControls({
           if (pressed.control === 'volume') setTaken(null);
           // A track the device hasn't got says nothing: the mark stays.
           if (reply.outcome !== 'silent' && !(track && reply.outcome === 'cannot_play')) {
-            setNotice({ outcome: reply.outcome, heardAt: reply.heardAt ?? heardAt });
+            setNotice({ outcome: reply.outcome, heardAt });
           }
         }
         if (pressed.control === 'seek' && made.asked('seek') === null) setHeld(null);
