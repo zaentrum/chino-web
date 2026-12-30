@@ -64,6 +64,10 @@ export function devicesStand() {
     say: (c: Connection, event: string, data: unknown) => c.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
     /** A test's own answer under /api/; undefined for the usual one. */
     answer: null as null | ((path: string) => unknown),
+    /** What was asked of a device, as the server took it. */
+    asks: [] as { ref: string; body: Record<string, unknown> }[],
+    /** A test's own answer to an ask, after `ms`; else done at once. */
+    asked: null as null | ((body: Record<string, unknown>) => { status?: number; body?: unknown; ms?: number }),
     start,
     stop,
     reset,
@@ -83,6 +87,9 @@ export function devicesStand() {
     stand.who = 'robin';
     stand.devices = [TV];
     stand.helloMs = 0;
+    stand.answer = null;
+    stand.asks.length = 0;
+    stand.asked = null;
   }
 
   function usual(path: string, origin: string): unknown {
@@ -146,6 +153,14 @@ export function devicesStand() {
           if (asked) {
             stand.answers.push({ id: asked[1], sub: subOf(bearer), body: JSON.parse(body) });
             return json(204);
+          }
+          const ask = path.match(/^\/api\/v1\/me\/devices\/([^/]+)\/ask$/);
+          if (ask) {
+            const sent = JSON.parse(body) as Record<string, unknown>;
+            stand.asks.push({ ref: ask[1], body: sent });
+            const given = stand.asked?.(sent) ?? {};
+            const reply = () => json(given.status ?? 200, given.body ?? { state: 'playing', positionSec: 610 });
+            return void (given.ms ? setTimeout(reply, given.ms) : reply());
           }
           if (path === '/api/v1/play/sessions') {
             // One a device: the one the same person had on it ends.

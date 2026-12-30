@@ -182,11 +182,12 @@ test('14.C18: the bar is about the device that began last: its title with the co
   await pass(10_000);
   expect(parseFloat(line())).toBeCloseTo(11, 0);
   expect(inBar().getByRole('button', { name: 'pause' })).toBeTruthy();
-  // A click on the bar itself opens nothing yet (14.C20).
-  fireEvent.click(inBar().getByText('playing on Living Room TV'));
-  await settle();
-  expect(list()).toBeNull();
-  expect(inBar().getByText('playing on Living Room TV').closest('button, a')).toBeNull();
+  // The bar itself is one button, named by the title and what the bar says of
+  // it (14.C20); its two buttons are beside it, not in it.
+  const itself = inBar().getByRole('button', { name: 'Pioneer One — S01E03, playing on Living Room TV' });
+  expect(itself.contains(inBar().getByText('playing on Living Room TV'))).toBe(true);
+  expect(itself.querySelector('button, a')).toBeNull();
+  expect(inBar().getAllByRole('button')).toHaveLength(3);
 });
 
 test('14.C18: what the device says goes: paused, loading, no connection, a title nobody names, gone', async () => {
@@ -202,7 +203,8 @@ test('14.C18: what the device says goes: paused, loading, no connection, a title
   expect(inBar().getByRole('button', { name: 'devices' })).toHaveProperty('disabled', false);
   await s.say('device', device('d_tv', 'Living Room TV', { itemId: null, title: null, code: null, positionSec: null, durationSec: null }));
   expect(inBar().getByText('playing on Living Room TV')).toBeTruthy();
-  expect(bar()!.querySelectorAll('p')).toHaveLength(1);
+  // One line alone, and the button's name is it.
+  expect(inBar().getByRole('button', { name: 'playing on Living Room TV' }).querySelectorAll('.truncate')).toHaveLength(1);
   expect(bar()!.querySelector('img')).toBeNull();
   expect(bar()!.querySelector('[data-device-line]')).toBeNull();
   await s.say('gone', { ref: 'd_tv' });

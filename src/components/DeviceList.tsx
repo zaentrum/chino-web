@@ -7,9 +7,10 @@ import { DeviceIcon } from './DeviceIcon';
 
 // The list of the person's devices (spec/chino/casting.md 14.7.3, figures
 // 14.12 and 14.14): a sheet at a phone's foot, a panel over the bar on a
-// computer. This browser first, the device of the bar second, the others by
-// name. A row that plays another title turns the bar to it; a row that would
-// move a title or choose a device (14.C24) is no button yet.
+// computer - `under` the button at the top right where the full controls open
+// it. This browser first, the device of the bar second, the others by name. A
+// row that plays another title turns the bar to it; a row that would move a
+// title or choose a device (14.C24) is no button yet.
 
 // Marks and gaps in pixels, so the names keep their room at 200 % text; a name
 // that doesn't fit its line goes on in the next: the bar alone cuts one.
@@ -19,11 +20,13 @@ const MARK = 'h-[24px] w-[24px] shrink-0';
 export default function DeviceList({
   devices,
   bar,
+  under,
   onChoose,
   onClose,
 }: {
   devices: Device[];
   bar: string;
+  under?: boolean;
   onChoose: (ref: string) => void;
   onClose: () => void;
 }) {
@@ -59,7 +62,7 @@ export default function DeviceList({
         aria-hidden
         data-device-beside
         onClick={onClose}
-        className="fixed inset-x-0 bottom-[var(--chino-tabs-clear)] top-0 z-50 bg-black/60 md:bottom-0 md:bg-transparent"
+        className={`fixed inset-x-0 top-0 z-50 bg-black/60 md:bottom-0 md:bg-transparent ${under ? 'bottom-0' : 'bottom-[var(--chino-tabs-clear)]'}`}
       />
       <div
         ref={panel}
@@ -68,7 +71,11 @@ export default function DeviceList({
         aria-label={DEVICE_WORDS.devices}
         tabIndex={-1}
         onKeyDown={onKey}
-        className="fixed inset-x-0 bottom-[var(--chino-tabs-clear)] z-50 flex max-h-[70vh] flex-col border-t border-chino-border-2 bg-chino-surface md:bottom-[calc(var(--chino-tabs-clear)+var(--chino-device-bar)+0.75rem)] md:start-auto md:end-4 md:w-[25rem] md:border"
+        className={`fixed inset-x-0 z-50 flex max-h-[70vh] flex-col border-t border-chino-border-2 bg-chino-surface md:start-auto md:end-4 md:w-[25rem] md:border ${
+          under
+            ? 'bottom-0 md:bottom-auto md:top-[56px]'
+            : 'bottom-[var(--chino-tabs-clear)] md:bottom-[calc(var(--chino-tabs-clear)+var(--chino-device-bar)+0.75rem)]'
+        }`}
       >
         <h2 className="m-0 shrink-0 border-b border-chino-border px-4 py-4 font-mono text-base font-bold text-chino-fg">{DEVICE_WORDS.devices}</h2>
         <ul className="m-0 min-h-0 list-none overflow-y-auto px-0 py-2">

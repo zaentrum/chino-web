@@ -25,6 +25,10 @@ export interface BarDevices {
   devices: Device[];
   /** This browser's own ref, as the last `hello` named it. */
   ref: string | null;
+  /** No devices are this page's to show: nobody is signed in, the server has
+   *  none, or another account is signed in in another tab. Not the same as a
+   *  server that can't be reached. */
+  gone: boolean;
 }
 
 const NONE: Device[] = [];
@@ -61,7 +65,7 @@ export function useBarDevices(): BarDevices {
     return () => window.removeEventListener('storage', onStorage);
   }, [account]);
 
-  if (!devicesOffered() || !account || elsewhere) return { account, devices: NONE, ref: null };
-  if (live.ref !== null || heard) return { account, devices: live.devices, ref: live.ref };
-  return { account, devices: held?.account === account ? held.devices : NONE, ref: held?.ref ?? null };
+  if (!devicesOffered() || !account || elsewhere) return { account, devices: NONE, ref: null, gone: true };
+  if (live.ref !== null || heard) return { account, devices: live.devices, ref: live.ref, gone: false };
+  return { account, devices: held?.account === account ? held.devices : NONE, ref: held?.ref ?? null, gone: false };
 }

@@ -1,0 +1,727 @@
+// The full controls of another of the person's devices
+// (spec/chino/casting.md 14.7.4, 14.7.11; 14.C20), against a stand-in server:
+// how they open and close, what they show, what each control asks, and what
+// happens while they are open.
+import { useEffect } from 'react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { emptyStorage } from '../test/playServer';
+import { pass, setVisibility } from '../test/server';
+import { devicesServer, HELLO } from '../test/devicesServer';
+import { TOKEN } from '../test/auth';
+import { useDevices } from '../hooks/useDevices';
+import { canAsk } from '../lib/devices';
+import { browserControlsHistory } from '../lib/controlsStep';
+import { DeviceBar } from './DeviceBar';
+
+vi.mock('react-oidc-context', () => import('../test/auth'));
+const offered = { config: null as null | { oidcIssuer: string; oidcClientId: { web: string }; features: object } };
+vi.mock('../lib/runtimeConfig', async (original) => ({
+  ...(await original<typeof import('../lib/runtimeConfig')>()),
+  devicesOffered: () => true,
+  getRuntimeConfig: () => offered.config,
+}));
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  offered.config = null;
+  vi.stubGlobal('localStorage', emptyStorage());
+  vi.stubGlobal('sessionStorage', emptyStorage());
+  vi.stubGlobal('BroadcastChannel', undefined);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  window.history.replaceState(null, '');
+  await setVisibility('visible');
+});
+
+afterEach(async () => {
+  cleanup();
+  await pass(100);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function settle() {
+  for (let i = 0; i < 4; i++) {
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
+    await pass();
+  }
+}
+
+type More = Record<string, unknown>;
+const playing = (more: More = {}) => ({
+  itemId: 'item-2',
+  extraId: null,
+  title: 'Pioneer One',
+  code: 'S01E02',
+  state: 'playing',
+  positionSec: 1000,
+  ageMs: 0,
+  durationSec: 2000,
+  rate: 1,
+  audio: 'a1',
+  subtitle: null,
+  volume: 80,
+  muted: false,
+  part: null,
+  startedAt: '2026-11-15T18:00:00Z',
+  ...more,
+});
+const tv = (more: More | null = {}, own: More = {}) => ({
+  ref: 'd_tv',
+  name: 'Living Room TV',
+  kind: 'tv',
+  connected: true,
+  can: canAsk(true),
+  playing: more && playing(more),
+  ...own,
+});
+const TABLET = {
+  ...tv({ itemId: 'item-9', title: 'Sprite Fright', code: null, state: 'paused', startedAt: '2026-11-15T17:00:00Z' }),
+  ref: 'd_tablet',
+  name: "Alex's tablet",
+  kind: 'tablet',
+};
+
+const AUDIO = [
+  { index: 0, codec: 'eac3', language: 'eng', channels: 6, group: 'ec3', rendition: 'a0' },
+  { index: 1, codec: 'aac', language: 'eng', channels: 2, rendition: 'a1' },
+  { index: 2, codec: 'aac', language: 'ger', channels: 2, rendition: 'a2' },
+];
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const refused = (reason: string) => () => json({ error: 'device_refused', reason }, 409);
+
+function servers() {
+  const devices = devicesServer();
+  const asks: { url: string; body: Record<string, unknown>; signal: AbortSignal }[] = [];
+  const reads: string[] = [];
+  const to = {
+    answer: (_: Record<string, unknown>): Response | Promise<Response> | 'never' => json({ state: 'playing', positionSec: 1010 }),
+    audio: AUDIO as More[],
+    movie: false,
+    episodes: 3,
+  };
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const u = String(url);
+    if (u.endsWith('/ask')) {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      asks.push({ url: u, body, signal: init.signal! });
+      const answer = to.answer(body);
+      return answer === 'never' ? new Promise<Response>(() => {}) : answer;
+    }
+    if (u.startsWith('/api/v1/me/devices')) return devices.fetch(u, init);
+    if (u.endsWith('/stream-token')) {
+      return json({ stream_token: 'st', expires_at: new Date(Date.now() + 3_600_000).toISOString() });
+    }
+    reads.push(u);
+    const item = /^\/api\/v1\/items\/(item-\d+)(.*)$/.exec(u);
+    if (item) {
+      const [, id, rest] = item;
+      if (rest === '') {
+        return json(to.movie ? { type: 'movie', title: 'Sintel' } : { type: 'episode', title: `Episode of ${id}`, parent_id: 'series-1' });
+      }
+      if (rest === '/segments') {
+        return json({ segments: [{ kind: 'intro', start_ms: 60_000, end_ms: 90_000 }, { kind: 'chapter', start_ms: 0, end_ms: 0 }] });
+      }
+      if (rest.startsWith('/play/info?')) {
+        return json({ mode: 'packaged', audio_tracks: to.audio, subtitle_tracks: [{ index: 4, codec: 'subrip', language: 'eng' }] });
+      }
+      if (rest === '/subtitles') return json({ subtitles: [{ id: 'side-fr', lang: 'fre', url: '/x' }] });
+    }
+    if (u === '/api/v1/series/series-1/episodes') {
+      return json({
+        seasons: [
+          { season: 1, episodes: Array.from({ length: to.episodes }, (_, i) => ({ id: `item-${i + 1}`, episode_number: i + 1, title: `Name ${i + 1}` })) },
+        ],
+      });
+    }
+    return new Response('{}', { status: 404 });
+  });
+  return { devices, asks, reads, to };
+}
+
+/** The app as far as these need it: the connection, the bar, and the step the
+ *  app takes of the controls' history (App). */
+function Harness() {
+  useDevices();
+  useEffect(() => {
+    const pop = () => void browserControlsHistory().popped();
+    window.addEventListener('popstate', pop);
+    return () => window.removeEventListener('popstate', pop);
+  }, []);
+  return <DeviceBar />;
+}
+
+const bar = () => screen.queryByRole('region', { name: 'devices' });
+const barButton = () => within(bar()!).getByRole('button', { name: /on Living Room TV|to Living Room TV/ });
+const controls = () => document.querySelector<HTMLElement>('.chino-controls');
+const inControls = () => within(controls()!);
+const button = (name: string | RegExp) => inControls().getByRole('button', { name });
+const maybe = (name: string | RegExp) => inControls().queryByRole('button', { name });
+const slider = (name: string) => inControls().getByRole('slider', { name }) as HTMLInputElement;
+const busy = (name: string | RegExp) => button(name).getAttribute('aria-busy') === 'true';
+const off = (name: string | RegExp) => (button(name) as HTMLButtonElement).disabled;
+const notice = () => screen.queryByRole('alert');
+const texts = (selector: string) => [...controls()!.querySelectorAll(selector)].map((e) => e.textContent);
+
+async function connect(list: unknown[] = [tv()], prepare: (s: ReturnType<typeof servers>) => void = () => {}) {
+  const s = servers();
+  prepare(s);
+  const view = render(<Harness />);
+  await settle();
+  await pass(500);
+  const hello = async (devices: unknown[]) => {
+    s.devices.last().hello({ ...HELLO, ref: 'd_me', arrived: Date.now(), devices });
+    await settle();
+  };
+  await hello(list);
+  const say = async (name: string, data: unknown) => {
+    s.devices.last().event(name, data);
+    await settle();
+  };
+  return { ...s, view, say, hello };
+}
+
+async function openControls() {
+  fireEvent.click(barButton());
+  await settle();
+}
+
+async function open(list: unknown[] = [tv()], prepare?: (s: ReturnType<typeof servers>) => void) {
+  const s = await connect(list, prepare);
+  await openControls();
+  return s;
+}
+
+const press = async (name: string | RegExp) => {
+  fireEvent.click(button(name));
+  await settle();
+};
+const key = async (k: string, more: Record<string, unknown> = {}, on: Element = document.activeElement!) => {
+  fireEvent.keyDown(on, { key: k, ...more });
+  await settle();
+};
+/** A drag of a slider: it moves, and ends. */
+const drag = async (name: string, ...values: number[]) => {
+  const el = slider(name);
+  for (const value of values) fireEvent.input(el, { target: { value: String(value) } });
+  await act(async () => {
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await settle();
+};
+const asked = (s: { asks: { body: Record<string, unknown> }[] }) => s.asks.map((a) => ({ ...a.body, by: undefined }));
+
+test('14.C20: a press on the bar opens them; the arrow, Escape and back close them, the focus on the bar again, the address as it was', async () => {
+  const s = await connect();
+  expect(controls()).toBeNull();
+  const address = window.location.href;
+  const length = window.history.length;
+  for (const close of [
+    () => fireEvent.click(button('close')),
+    () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' }),
+    () => window.history.back(),
+  ]) {
+    await openControls();
+    expect(controls()!.getAttribute('role')).toBe('dialog');
+    expect(controls()!.getAttribute('aria-modal')).toBe('true');
+    expect(controls()!.getAttribute('aria-label')).toBe('Pioneer One — S01E02');
+    expect(document.activeElement).toBe(controls());
+    // The page behind is not reached and does not scroll.
+    expect(s.view.container.hasAttribute('inert')).toBe(true);
+    expect(document.documentElement.style.overflow).toBe('hidden');
+    await act(async () => close());
+    await pass(100);
+    await settle();
+    expect(controls()).toBeNull();
+    expect(s.view.container.hasAttribute('inert')).toBe(false);
+    expect(document.documentElement.style.overflow).toBe('');
+    expect(document.activeElement).toBe(barButton());
+    expect(window.location.href).toBe(address);
+  }
+  expect(window.history.length).toBeLessThanOrEqual(length + 1);
+  expect(s.asks).toHaveLength(0);
+});
+
+test("14.C20: what they show: the title, the code with the episode's title, what the device does and where, the place and both times", async () => {
+  await open();
+  expect(inControls().getByRole('heading', { name: 'Pioneer One' })).toBeTruthy();
+  expect(inControls().getByText('S01E02 · Name 2')).toBeTruthy();
+  expect(inControls().getByText('playing on Living Room TV')).toBeTruthy();
+  expect(controls()!.querySelector('img')!.getAttribute('src')).toBe('/api/v1/items/item-2/poster?stream=st');
+  expect(texts('.cc-time')).toEqual(['16:40', '33:20']);
+  await pass(10_000);
+  expect(texts('.cc-time')).toEqual(['16:50', '33:20']);
+  // The marked parts, as the player's: the intro, never a chapter.
+  expect([...controls()!.querySelectorAll('[data-segment]')].map((e) => e.getAttribute('data-segment'))).toEqual(['intro']);
+  expect(slider('volume').value).toBe('80');
+  for (const name of ['close', 'devices', 'previous episode', 'back 10 seconds', 'pause', 'forward 10 seconds', 'next episode', 'audio and subtitles', 'volume, 80%', 'stop']) {
+    expect(button(name)).toBeTruthy();
+  }
+});
+
+test('14.C20: each control asks its one thing of the device, by this browser', async () => {
+  const s = await open();
+  for (const name of ['pause', 'back 10 seconds', 'forward 10 seconds', 'previous episode', 'next episode', 'volume, 80%', 'stop']) {
+    await press(name);
+  }
+  await drag('position', 1200);
+  await pass(600);
+  await drag('volume', 35);
+  await s.say('device', tv({ part: 'intro', state: 'paused', muted: true }));
+  await press('skip intro');
+  await press('play');
+  await press('volume, 0%');
+  await press('audio and subtitles');
+  const panel = () => within(inControls().getByRole('dialog', { name: 'audio and subtitles' }));
+  fireEvent.click(panel().getByRole('menuitemradio', { name: /German/ }));
+  await settle();
+  fireEvent.click(panel().getByRole('menuitemradio', { name: 'English' }));
+  await settle();
+  fireEvent.click(panel().getByRole('menuitemradio', { name: 'off' }));
+  await settle();
+  expect(s.asks.every((a) => a.url === '/api/v1/me/devices/d_tv/ask' && a.body.by === 'd_me')).toBe(true);
+  expect(asked(s)).toEqual([
+    { do: 'pause' },
+    { do: 'back' },
+    { do: 'forward' },
+    { do: 'previous' },
+    { do: 'next' },
+    { do: 'volume', muted: true },
+    { do: 'stop' },
+    { do: 'seek', positionSec: 1200 },
+    { do: 'volume', level: 35 },
+    { do: 'skip', part: 'intro' },
+    { do: 'play' },
+    { do: 'volume', muted: false },
+    { do: 'audio', track: 'a2' },
+    { do: 'subtitles', track: 'emb:4' },
+    { do: 'subtitles', track: null },
+  ]);
+});
+
+test('14.C20: the audio and subtitles panel has the two menus, marked as the device says, and Escape closes it first', async () => {
+  const s = await open();
+  await press('audio and subtitles');
+  const panel = () => inControls().queryByRole('dialog', { name: 'audio and subtitles' });
+  const rows = (menu: string) =>
+    within(within(panel()!).getByRole('menu', { name: menu }))
+      .getAllByRole('menuitemradio')
+      .map((r) => [r.textContent, r.getAttribute('aria-checked')]);
+  expect(rows('audio')).toEqual([
+    ['English 5.1EAC3 · 5.1', 'false'],
+    ['EnglishAAC · Stereo', 'true'],
+    ['GermanAAC · Stereo', 'false'],
+  ]);
+  expect(rows('subtitles')).toEqual([
+    ['off', 'true'],
+    ['English', 'false'],
+  ]);
+  fireEvent.click(within(panel()!).getByRole('button', { name: 'more languages' }));
+  await settle();
+  expect(rows('subtitles').map((r) => r[0])).toEqual(['off', 'English', 'French']);
+  // Asked with this browser's caps, E-AC-3 added and not as one that plays
+  // HLS by itself.
+  const info = new URL(s.reads.find((u) => u.includes('/play/info'))!, 'http://x');
+  const caps = info.searchParams.get('caps')!.split(',');
+  expect(caps).toContain('eac3');
+  expect(caps).not.toContain('native');
+  await s.say('device', tv({ audio: 'a2', subtitle: 'side-fr' }));
+  expect(rows('audio')[2][1]).toBe('true');
+  expect(rows('subtitles').map((r) => r[1])).toEqual(['false', 'false', 'true']);
+  await key('Escape');
+  expect(panel()).toBeNull();
+  expect(controls()).not.toBeNull();
+  expect(document.activeElement).toBe(button('audio and subtitles'));
+});
+
+test('14.C20: a pressed control turns until the answer, after 50 ms, after 2.9 seconds, or for 3 seconds without one', async () => {
+  const s = await open();
+  const after = (ms: number) => () => new Promise<Response>((done) => setTimeout(() => done(json({ state: 'paused', positionSec: 1000 })), ms));
+  for (const ms of [50, 2_900]) {
+    s.to.answer = after(ms);
+    await press('pause');
+    expect(busy('pause')).toBe(true);
+    const sent = s.asks.length;
+    await press('pause');
+    expect(s.asks).toHaveLength(sent);
+    await pass(ms + 1);
+    await settle();
+    expect(busy('pause')).toBe(false);
+    expect(notice()).toBeNull();
+  }
+  s.to.answer = () => 'never';
+  await press('pause');
+  await pass(2_900);
+  expect(busy('pause')).toBe(true);
+  expect(notice()).toBeNull();
+  await pass(200);
+  await settle();
+  expect(busy('pause')).toBe(false);
+  expect(notice()!.textContent).toContain("Living Room TV doesn't answer.");
+  expect(s.asks.at(-1)!.signal.aborted).toBe(true);
+  // At the foot of the controls, not over the bar.
+  expect(controls()!.contains(notice())).toBe(true);
+  // Newer word of the device takes it away.
+  await pass(10);
+  await s.say('device', tv());
+  expect(notice()).toBeNull();
+});
+
+test('14.C20: the handle stays where it was let go until the device answers, then it is where the device says', async () => {
+  const s = await open();
+  let answer = (_: Response) => {};
+  s.to.answer = () => new Promise<Response>((done) => (answer = done));
+  await drag('position', 100, 200, 300);
+  expect(asked(s)).toEqual([{ do: 'seek', positionSec: 300 }]);
+  await pass(2_000);
+  expect(slider('position').value).toBe('300');
+  answer(json({ state: 'playing', positionSec: 305 }));
+  await settle();
+  expect(slider('position').value).toBe('305');
+  await pass(2_000);
+  expect(slider('position').value).toBe('307');
+  // No answer: 3 seconds, then where the device says.
+  s.to.answer = () => 'never';
+  await s.say('device', tv());
+  await drag('position', 1500);
+  await pass(2_900);
+  expect(slider('position').value).toBe('1500');
+  await pass(200);
+  await settle();
+  expect(Number(slider('position').value)).toBeGreaterThanOrEqual(1003);
+  expect(Number(slider('position').value)).toBeLessThan(1010);
+});
+
+test('14.C20: refusals say what the bar says; not_now and too many asks say nothing', async () => {
+  const s = await open();
+  for (const [answer, words] of [
+    [refused('cannot_play'), "Living Room TV can't play this title."],
+    [refused('needs_click'), 'Living Room TV needs a click first.'],
+    [refused('not_now'), null],
+    [() => json({ error: 'too_many_asks' }, 429), null],
+    [() => json({ error: 'device_gone' }, 404), "Living Room TV doesn't answer."],
+  ] as const) {
+    s.to.answer = answer;
+    await press('pause');
+    if (words) expect(notice()!.textContent).toContain(words);
+    else expect(notice()).toBeNull();
+  }
+  expect(s.asks).toHaveLength(5);
+  fireEvent.click(inControls().getByRole('button', { name: 'dismiss' }));
+  await settle();
+  expect(notice()).toBeNull();
+});
+
+test('14.C20: a refused 5.1 track is asked once more as its stereo twin, and a refused track says nothing', async () => {
+  const s = await open([tv({ audio: 'a2' })]);
+  s.to.answer = refused('cannot_play');
+  await press('audio and subtitles');
+  fireEvent.click(inControls().getByRole('menuitemradio', { name: /English 5.1/ }));
+  await settle();
+  expect(asked(s)).toEqual([
+    { do: 'audio', track: 'a0' },
+    { do: 'audio', track: 'a1' },
+  ]);
+  expect(notice()).toBeNull();
+  // The mark stays with what plays.
+  expect(inControls().getByRole('menuitemradio', { name: /German/ }).getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(inControls().getByRole('menuitemradio', { name: 'off' }));
+  await settle();
+  expect(notice()).toBeNull();
+});
+
+test('14.C20: presses on forward wait their turn, ten at most, and are dropped when one is refused', async () => {
+  const s = await open();
+  let answer = (_: Response) => {};
+  s.to.answer = () => new Promise<Response>((done) => (answer = done));
+  for (let i = 0; i < 14; i++) await press('forward 10 seconds');
+  expect(s.asks).toHaveLength(1);
+  for (let i = 0; i < 14; i++) {
+    answer(json({ state: 'playing', positionSec: 1000 + 10 * (i + 1) }));
+    await settle();
+  }
+  expect(s.asks).toHaveLength(11);
+  for (let i = 0; i < 4; i++) await press('forward 10 seconds');
+  answer(json({ error: 'device_refused', reason: 'not_now' }, 409));
+  await settle();
+  expect(s.asks).toHaveLength(12);
+  expect(busy('forward 10 seconds')).toBe(false);
+});
+
+test("14.C20: the player's keys, with its steps; a focused slider or button keeps its own", async () => {
+  const s = await open();
+  await key(' ');
+  await key('ArrowLeft');
+  await key('ArrowRight');
+  await key('ArrowUp');
+  await pass(600);
+  await key('ArrowDown');
+  await pass(600);
+  await key('m');
+  expect(asked(s)).toEqual([
+    { do: 'pause' },
+    { do: 'back' },
+    { do: 'forward' },
+    { do: 'volume', level: 90 },
+    { do: 'volume', level: 80 },
+    { do: 'volume', muted: true },
+  ]);
+  s.asks.length = 0;
+  await pass(600);
+  // A button's space is its own click, a slider's arrows are its own steps.
+  await key(' ', {}, button('stop'));
+  await key('ArrowRight', {}, slider('volume'));
+  await key('ArrowUp', {}, slider('volume'));
+  expect(s.asks).toHaveLength(0);
+  // On the seek bar an arrow is a step of the seek bar's.
+  await s.say('device', tv());
+  await key('ArrowRight', {}, slider('position'));
+  expect(asked(s)).toEqual([{ do: 'seek', positionSec: 1010 }]);
+});
+
+test('14.C20: a held key asks for the next step only when the one before is answered', async () => {
+  const s = await open();
+  let answer = (_: Response) => {};
+  s.to.answer = () => new Promise<Response>((done) => (answer = done));
+  await key('ArrowRight');
+  for (let i = 0; i < 5; i++) await key('ArrowRight', { repeat: true });
+  answer(json({ state: 'playing', positionSec: 1010 }));
+  await settle();
+  expect(s.asks).toHaveLength(1);
+  await key('ArrowRight', { repeat: true });
+  expect(s.asks).toHaveLength(2);
+});
+
+test("14.C20: the person's own pause at the TV while an ask is out; then the button asks what it says", async () => {
+  const s = await open();
+  let answer = (_: Response) => {};
+  s.to.answer = () => new Promise<Response>((done) => (answer = done));
+  await press('pause');
+  await s.say('device', tv({ state: 'paused' }));
+  expect(inControls().getByText('paused on Living Room TV')).toBeTruthy();
+  expect(busy('play')).toBe(true);
+  await press('play');
+  expect(s.asks).toHaveLength(1);
+  answer(json({ error: 'device_refused', reason: 'not_now' }, 409));
+  await settle();
+  await press('play');
+  expect(asked(s)).toEqual([{ do: 'pause' }, { do: 'play' }]);
+});
+
+test('14.C20: a press that began as the button said pause and ends as it says play asks nothing', async () => {
+  const s = await open();
+  fireEvent.pointerDown(button('pause'));
+  await s.say('device', tv({ state: 'paused' }));
+  await press('play');
+  expect(s.asks).toHaveLength(0);
+  fireEvent.pointerDown(button('forward 10 seconds'));
+  await s.say('device', tv({ itemId: 'item-3', code: 'S01E03' }));
+  await press('forward 10 seconds');
+  expect(s.asks).toHaveLength(0);
+});
+
+test('14.C20: the device goes on to the next episode: they stay, with its title, and what waited for the one before is not sent', async () => {
+  const s = await open();
+  let answer = (_: Response) => {};
+  s.to.answer = () => new Promise<Response>((done) => (answer = done));
+  await press('forward 10 seconds');
+  await press('forward 10 seconds');
+  await press('pause');
+  await s.say('device', tv({ itemId: 'item-3', code: 'S01E03', positionSec: 0 }));
+  expect(inControls().getByText('S01E03 · Name 3')).toBeTruthy();
+  expect(controls()!.querySelector('img')!.getAttribute('src')).toBe('/api/v1/items/item-3/poster?stream=st');
+  // The last of the three episodes: no next.
+  expect(maybe('next episode')).toBeNull();
+  answer(json({ state: 'playing', positionSec: 1010 }));
+  await settle();
+  expect(asked(s)).toEqual([{ do: 'forward' }, { do: 'pause' }]);
+});
+
+test('14.C20: they close as their device stops or leaves, also where the bar goes on with another, and stay closed as it comes back', async () => {
+  for (const leave of [
+    ['device', tv(null)],
+    ['gone', { ref: 'd_tv' }],
+  ] as const) {
+    const s = await open([tv(), TABLET]);
+    expect(controls()).not.toBeNull();
+    await s.say(leave[0], leave[1]);
+    await pass(100);
+    await settle();
+    expect(controls()).toBeNull();
+    expect(within(bar()!).getByText("paused on Alex's tablet")).toBeTruthy();
+    expect(document.activeElement).toBe(within(bar()!).getByRole('button', { name: /Alex's tablet/ }));
+    await s.say('device', tv());
+    expect(controls()).toBeNull();
+    expect(s.asks).toHaveLength(0);
+    cleanup();
+    await pass(100);
+    window.history.replaceState(null, '');
+  }
+});
+
+test('14.C20: another device beginning meanwhile turns nothing: a press reaches the device they are about', async () => {
+  const s = await open();
+  await s.say('device', { ...TABLET, playing: { ...TABLET.playing!, state: 'playing', startedAt: '2026-11-15T20:00:00Z' } });
+  expect(within(bar()!).getByText("playing on Alex's tablet")).toBeTruthy();
+  expect(controls()!.getAttribute('aria-label')).toBe('Pioneer One — S01E02');
+  await press('pause');
+  expect(s.asks.map((a) => a.url)).toEqual(['/api/v1/me/devices/d_tv/ask']);
+});
+
+test('14.C20: they turn to another device only where the person chooses it in their list', async () => {
+  const s = await open([tv(), TABLET]);
+  await press('devices');
+  const list = () => screen.queryByRole('dialog', { name: 'devices' });
+  expect(controls()!.contains(list())).toBe(true);
+  await key('Escape', {}, list()!);
+  expect(list()).toBeNull();
+  expect(controls()).not.toBeNull();
+  expect(document.activeElement).toBe(button('devices'));
+  await press('devices');
+  fireEvent.click(within(list()!).getByRole('button', { name: /Sprite Fright/ }));
+  await settle();
+  expect(list()).toBeNull();
+  expect(controls()!.getAttribute('aria-label')).toBe('Sprite Fright');
+  await press('play');
+  expect(s.asks.map((a) => a.url)).toEqual(['/api/v1/me/devices/d_tablet/ask']);
+});
+
+test('14.C20: without a title told, the line and the buttons alone', async () => {
+  await open([tv({ title: null, code: null, itemId: null, positionSec: null, durationSec: null })]);
+  expect(inControls().queryByRole('heading')).toBeNull();
+  expect(inControls().queryByRole('slider', { name: 'position' })).toBeNull();
+  expect(controls()!.querySelector('img')).toBeNull();
+  expect(inControls().getByText('playing on Living Room TV')).toBeTruthy();
+  for (const name of ['back 10 seconds', 'pause', 'forward 10 seconds', 'stop']) expect(button(name)).toBeTruthy();
+});
+
+test('14.C20: an extra has no tracks, marks or neighbours, and nothing of them is read', async () => {
+  const s = await open([tv({ extraId: 'extra-1', code: null })]);
+  expect(maybe('audio and subtitles')).toBeNull();
+  expect(maybe('next episode')).toBeNull();
+  expect(controls()!.querySelector('[data-segment]')).toBeNull();
+  expect(s.reads.filter((u) => u.includes('/items/') && !u.includes('/poster'))).toEqual([]);
+});
+
+test('14.C20: a film has no episode line and no neighbours; the first episode no previous, the last no next', async () => {
+  const film = await open([tv({ code: null, title: 'Sintel' })], (s) => (s.to.movie = true));
+  expect(inControls().getByRole('heading', { name: 'Sintel' })).toBeTruthy();
+  expect(controls()!.querySelector('.cc-episode')).toBeNull();
+  expect(maybe('previous episode')).toBeNull();
+  expect(maybe('next episode')).toBeNull();
+  expect(film.reads.some((u) => u.includes('/series/'))).toBe(false);
+  cleanup();
+  await pass(100);
+  window.history.replaceState(null, '');
+  const s = await open([tv({ itemId: 'item-1', code: 'S01E01' })]);
+  expect(maybe('previous episode')).toBeNull();
+  expect(button('next episode')).toBeTruthy();
+  await s.say('device', tv({ itemId: 'item-3', code: 'S01E03' }));
+  expect(button('previous episode')).toBeTruthy();
+  expect(maybe('next episode')).toBeNull();
+});
+
+test("14.C20: a control the device can't do is left out; play and pause stay and are off", async () => {
+  await open([tv({}, { can: ['seek'] })]);
+  for (const name of ['back 10 seconds', 'forward 10 seconds', 'previous episode', 'next episode', 'audio and subtitles', 'volume, 80%', 'stop']) {
+    expect(maybe(name)).toBeNull();
+  }
+  expect(inControls().queryByRole('slider', { name: 'volume' })).toBeNull();
+  expect(off('pause')).toBe(true);
+});
+
+test('14.C20: without a level told there is no volume', async () => {
+  const s = await open([tv({ volume: null })]);
+  expect(maybe(/volume/)).toBeNull();
+  await key('ArrowUp');
+  await key('m');
+  expect(s.asks).toHaveLength(0);
+});
+
+test('14.C20: a server that names no renditions: no audio rows, the subtitles as they are', async () => {
+  await open([tv()], (s) => (s.to.audio = AUDIO.map(({ rendition: _, ...t }) => t)));
+  await press('audio and subtitles');
+  expect(inControls().queryByRole('menu', { name: 'audio' })).toBeNull();
+  expect(inControls().getByRole('menu', { name: 'subtitles' })).toBeTruthy();
+});
+
+test('14.C20: with no connection to the device the buttons are off but devices and close, and the line stands', async () => {
+  const s = await open();
+  await s.say('device', tv({}, { connected: false }));
+  expect(inControls().getByText('no connection to Living Room TV')).toBeTruthy();
+  for (const name of ['previous episode', 'back 10 seconds', 'pause', 'forward 10 seconds', 'next episode', 'audio and subtitles', 'volume, 80%', 'stop']) {
+    expect(off(name)).toBe(true);
+  }
+  expect(off('devices')).toBe(false);
+  expect(off('close')).toBe(false);
+  expect(slider('position').disabled).toBe(true);
+  expect(slider('volume').disabled).toBe(true);
+  const stands = texts('.cc-time')[0];
+  await pass(20_000);
+  expect(texts('.cc-time')[0]).toBe(stands);
+  await key(' ');
+  await key('ArrowRight');
+  expect(s.asks).toHaveLength(0);
+});
+
+test('14.C20: with no connection to the server the bar goes after 10 seconds; the controls stay as they are, off, and say so', async () => {
+  const s = await open();
+  s.devices.refuse = () => 'down';
+  s.devices.last().close();
+  await settle();
+  await pass(11_000);
+  await settle();
+  expect(bar()).toBeNull();
+  expect(controls()).not.toBeNull();
+  expect(notice()!.textContent).toContain("Can't reach the server.");
+  expect(controls()!.contains(notice())).toBe(true);
+  expect(off('pause')).toBe(true);
+  expect(off('close')).toBe(false);
+  const stands = texts('.cc-time')[0];
+  await pass(5_000);
+  expect(texts('.cc-time')[0]).toBe(stands);
+  // Back by itself, and what hello says counts.
+  s.devices.refuse = null;
+  await pass(10_000);
+  await settle();
+  await s.hello([tv({ state: 'paused', positionSec: 1500 })]);
+  expect(notice()).toBeNull();
+  expect(off('play')).toBe(false);
+  expect(texts('.cc-time')[0]).toBe('25:00');
+  expect(bar()).not.toBeNull();
+});
+
+test('14.C20: what hello says after the server was away counts: a device that plays nothing closes them', async () => {
+  const s = await open();
+  s.devices.refuse = () => 'down';
+  s.devices.last().close();
+  await settle();
+  await pass(11_000);
+  s.devices.refuse = null;
+  await pass(10_000);
+  await settle();
+  await s.hello([tv(null)]);
+  await pass(100);
+  expect(controls()).toBeNull();
+});
+
+test('14.C20: they close as another account signs in in another tab', async () => {
+  offered.config = { oidcIssuer: 'https://id.example.org', oidcClientId: { web: 'chino' }, features: {} };
+  const s = await open();
+  expect(controls()).not.toBeNull();
+  const other = `header.${btoa(JSON.stringify({ sub: 'sam' }))}.signature`;
+  await act(async () => {
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'oidc.user:https://id.example.org:chino', newValue: JSON.stringify({ access_token: other }) }),
+    );
+  });
+  await settle();
+  await pass(100);
+  expect(controls()).toBeNull();
+  expect(s.asks).toHaveLength(0);
+  expect(TOKEN).not.toBe(other);
+});

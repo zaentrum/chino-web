@@ -17,6 +17,7 @@ import { AddonPageRoute } from './components/addons/AddonPage';
 import { addonPageRoute } from './lib/addonPages';
 import { viewOfPath } from './lib/viewAddress';
 import { browserNoticesHistory } from './lib/noticesScreen';
+import { browserControlsHistory } from './lib/controlsStep';
 
 // Tiny pathname-based router. A handful of top-level routes plus the SPA
 // root:
@@ -99,9 +100,12 @@ export function App() {
   }));
   useEffect(() => {
     const onPop = () => {
-      // Only the notifications' screen came or went, at the same address:
-      // the page under it stays as it is (lib/noticesScreen.ts).
-      if (browserNoticesHistory().popped()) return;
+      // Only the notifications' screen, or the controls of another device,
+      // came or went, at the same address: the page under it stays as it is
+      // (lib/noticesScreen.ts, lib/controlsStep.ts). Each counts every step.
+      const notices = browserNoticesHistory().popped();
+      const controls = browserControlsHistory().popped();
+      if (notices || controls) return;
       setRoute((was) => ({
         path: stripBase(window.location.pathname),
         search: window.location.search,

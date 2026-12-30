@@ -96,9 +96,10 @@ platform the image serves the app beside chino-api on one origin, as in the refe
 - No test meets a sign-in service, a chino-api or a portal-api: what the server's addons
   add is read against portal-api's answers as they were recorded (`harness/recorded/`).
 - A person's other devices are tested against an invented chino-api (`src/test/devicesServer.ts`,
-  `browser/devices.spec.ts`, `browser/deviceBar.spec.ts`); in the browser the video element is
-  stood in for, and the sharing of one connection between tabs and the bar over page loads are
-  run in Chromium alone.
+  `browser/devices.spec.ts`, `browser/deviceBar.spec.ts`, `browser/deviceControls.spec.ts`); in
+  the browser the video element is stood in for, and the sharing of one connection between tabs,
+  the bar over page loads and the full controls are run in Chromium alone. A finger on their
+  seek bar and volume, and a screen reader, are tried by hand.
 - The image is built on a pull request, not started: the entrypoint's `BASE_PATH` rewrite
   and the nginx block it writes have no test.
 - Settings are drawn in a browser test against invented answers (`browser/settings.spec.ts`:

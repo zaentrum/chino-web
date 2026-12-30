@@ -1,0 +1,419 @@
+/* The full controls of another device (spec/chino/casting.md figures 14.15 to
+   14.17). Fetched with them (components/DeviceControls.tsx). What is drawn -
+   buttons, marks, gaps, the poster - is sized in pixels and keeps its room
+   when the text is set large; the text is in rem. */
+
+.chino-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: #0b0f19;
+  color: #e6e6e6;
+}
+.chino-controls:focus {
+  outline: none;
+}
+.cc-tool {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 56px;
+  padding: 0 8px;
+}
+.cc-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cc-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.cc-poster {
+  flex: none;
+  width: 200px;
+  height: 300px;
+  margin-top: 12px;
+}
+.cc-picture {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cc-rest {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  padding: 24px;
+  text-align: center;
+}
+.cc-bare .cc-rest {
+  padding-top: 25vh;
+}
+.cc-title {
+  max-width: 100%;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.cc-episode,
+.cc-device {
+  max-width: 100%;
+  font-size: 0.875rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.cc-episode {
+  margin-top: 4px;
+  color: #c9d1d9;
+}
+.cc-device {
+  margin-top: 6px;
+  color: #58a6ff;
+}
+
+/* ---- the seek bar ------------------------------------------------------ */
+
+.cc-middle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: stretch;
+}
+.cc-seek {
+  position: relative;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 12px;
+  margin-top: 1.625rem;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  color: #c9d1d9;
+}
+.cc-track {
+  position: relative;
+  flex: 1;
+  min-width: 48px;
+  height: 14px;
+}
+.cc-rail {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  left: 0;
+  height: 6px;
+  background: #2a3142;
+}
+.cc-played {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  background: #58a6ff;
+}
+/* The rail and its marks are drawn under it; of the range itself only the
+   square thumb shows, and it takes the presses. */
+.chino-controls input.cc-range {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  top: -9px;
+  left: 0;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+.chino-controls input.cc-range:disabled {
+  cursor: default;
+}
+.chino-controls input.cc-range::-webkit-slider-runnable-track {
+  height: 32px;
+  border: 0;
+  background: transparent;
+}
+.chino-controls input.cc-range::-moz-range-track {
+  height: 32px;
+  border: 0;
+  background: transparent;
+}
+.chino-controls input.cc-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 9px;
+  border: 0;
+  border-radius: 0;
+  background: #e6e6e6;
+}
+.chino-controls input.cc-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 0;
+  background: #e6e6e6;
+}
+.chino-controls input.cc-range:disabled::-webkit-slider-thumb {
+  background: #7b8597;
+}
+.chino-controls input.cc-range:disabled::-moz-range-thumb {
+  background: #7b8597;
+}
+/* In the room over the seek bar, so nothing moves as it comes. */
+.cc-skip {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 1.625rem;
+  padding: 0 8px;
+  border: 1px solid #2a3142;
+  background: #11161f;
+  color: #e6e6e6;
+  white-space: nowrap;
+}
+/* Answers on more than it draws, upward: the seek bar is below it. */
+.cc-skip::after {
+  content: '';
+  position: absolute;
+  inset: -16px 0 0;
+}
+.cc-skip:disabled {
+  opacity: 0.4;
+}
+.cc-skip-loader {
+  width: 12px;
+  height: 12px;
+}
+
+/* ---- the buttons ------------------------------------------------------- */
+
+.cc-button {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+}
+.cc-button:disabled {
+  opacity: 0.4;
+}
+.cc-devices {
+  color: #58a6ff;
+}
+.cc-mark {
+  width: 24px;
+  height: 24px;
+}
+.cc-ten {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -38%);
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+.cc-steer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+.cc-toggle {
+  width: 64px;
+  height: 64px;
+  background: #58a6ff;
+  color: #0b0f19;
+}
+.cc-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+  gap: 8px;
+  margin-top: 28px;
+}
+.cc-cell {
+  display: flex;
+  width: 42px;
+}
+.cc-end {
+  justify-content: flex-end;
+}
+.cc-volume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+div.chino-controls .nc-iconbtn {
+  flex: none;
+  width: 42px;
+  height: 42px;
+}
+div.chino-controls .nc-iconbtn > svg {
+  width: 20px;
+  height: 20px;
+}
+div.chino-controls .cc-level {
+  --nc-slider-rail: #2a3142;
+  flex: none;
+  width: 110px;
+}
+/* index.css sizes every range's thumb and track for touch: not this one's. */
+div.chino-controls .cc-level input::-webkit-slider-thumb {
+  margin-top: 0;
+}
+div.chino-controls .cc-level input::-webkit-slider-runnable-track {
+  height: 100%;
+}
+
+/* ---- audio and subtitles ------------------------------------------------ */
+
+.cc-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgb(0 0 0 / 0.6);
+}
+.cc-panel {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  max-height: 70vh;
+  padding: 4px 0;
+  overflow-y: auto;
+  border-top: 1px solid #2a3142;
+  background: #11161f;
+  font-size: 0.875rem;
+  text-align: start;
+}
+.cc-panel:focus {
+  outline: none;
+}
+.cc-panel-menus {
+  display: contents;
+}
+.cc-panel-audio {
+  flex: none;
+}
+.cc-panel-subtitles {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 9rem;
+}
+.cc-panel-list {
+  flex: 1 1 auto;
+  min-height: 2.5rem;
+  overflow-y: auto;
+}
+
+/* ---- a window as low as a phone held sideways (figure 14.16) ------------ */
+
+@media (max-height: 500px) and (min-width: 640px) and (orientation: landscape) {
+  .cc-tool {
+    height: 48px;
+  }
+  .cc-body {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+  .cc-poster {
+    width: 168px;
+    height: 252px;
+    margin: 16px 0;
+    margin-inline-start: 40px;
+  }
+  .cc-rest {
+    flex: 1;
+    align-self: flex-start;
+    padding: 6px 40px 12px;
+  }
+  .cc-bare .cc-rest {
+    padding-top: 12vh;
+  }
+  .cc-seek {
+    margin-top: 1.125rem;
+  }
+  .cc-skip {
+    height: 1.125rem;
+  }
+  .cc-steer,
+  .cc-more {
+    margin-top: 12px;
+  }
+}
+
+/* ---- a computer (figure 14.17) ------------------------------------------ */
+
+@media (min-width: 768px) and (min-height: 501px) {
+  .chino-controls {
+    --cc-poster: clamp(160px, min(25vw, calc((100dvh - 160px) * 2 / 3)), 320px);
+  }
+  .cc-body {
+    flex-direction: row;
+    justify-content: center;
+    align-items: flex-start;
+    gap: min(80px, 6.25vw);
+    padding: max(16px, calc((100dvh - var(--cc-poster) * 1.5) / 2 - 56px)) 24px 16px;
+  }
+  .cc-poster {
+    width: var(--cc-poster);
+    height: calc(var(--cc-poster) * 1.5);
+    margin: 0;
+  }
+  .cc-rest {
+    flex: 0 1 480px;
+    align-self: flex-start;
+    padding: clamp(0px, calc((var(--cc-poster) * 1.5 - 348px) / 2), 66px) 0 0;
+  }
+  .cc-bare .cc-rest {
+    padding-top: 20vh;
+  }
+  .cc-title {
+    font-size: 1.75rem;
+  }
+  .cc-cell {
+    position: relative;
+  }
+  .cc-veil {
+    background: transparent;
+  }
+  .cc-panel {
+    position: absolute;
+    right: auto;
+    bottom: calc(100% + 8px);
+    left: auto;
+    inset-inline-start: 0;
+    width: 20rem;
+    max-width: 80vw;
+    max-height: min(26rem, 62vh);
+    border: 1px solid #2a3142;
+  }
+}

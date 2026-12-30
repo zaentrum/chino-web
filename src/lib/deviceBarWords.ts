@@ -1,7 +1,7 @@
-// The words of the bar and the list of a person's other devices
-// (spec/chino/casting.md 14.10). A device's name comes from the network, as
-// people named it, and is never re-cased. Pure: deviceBar.test.ts runs it
-// under node --test.
+// The words of the bar, the list and the full controls of a person's other
+// devices (spec/chino/casting.md 14.10). A device's name comes from the
+// network, as people named it, and is never re-cased. Pure: deviceBar.test.ts
+// runs it under node --test.
 
 import type { AskOutcome, StateWord } from './deviceBar.ts';
 
@@ -12,7 +12,23 @@ export const DEVICE_WORDS = {
   pause: 'pause',
   dismiss: 'dismiss',
   unnamed: 'the device',
+  // The full controls (14.7.4).
+  close: 'close',
+  previousEpisode: 'previous episode',
+  back: 'back 10 seconds',
+  forward: 'forward 10 seconds',
+  nextEpisode: 'next episode',
+  skipIntro: 'skip intro',
+  skipRecap: 'skip recap',
+  position: 'position',
+  tracks: 'audio and subtitles',
+  mute: 'mute',
+  volume: 'volume',
+  stop: 'stop',
 } as const;
+
+/** The mute button's name: the level with it, "volume, 80%". */
+export const volumeName = (percent: number): string => `${DEVICE_WORDS.volume}, ${percent}%`;
 
 /** A device's name as its row and the bar write it. */
 export const nameOf = (name: string): string => (name.trim() ? name : DEVICE_WORDS.unnamed);
