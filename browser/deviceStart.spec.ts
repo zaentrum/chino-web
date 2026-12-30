@@ -297,3 +297,20 @@ test('14.C24: told its title was moved, a player that was not asked goes without
   await expect(a.page.locator('video')).toHaveCount(0, { timeout: 20_000 });
   await expect(a.page.getByText('this stream was stopped', { exact: false })).toHaveCount(0);
 });
+
+test('14.C24: a start that fails over the open controls of another device leaves no step behind', async () => {
+  const b = await device(() => ((window as unknown as { loadMs: number }).loadMs = 4_000));
+  stand.say(b.connection(), 'device', {
+    ref: 'd_tv', name: 'Living Room TV', kind: 'tv', connected: true, can: ['play', 'pause'],
+    playing: { session: 'sy', itemId: 'title-2', title: 'Sintel', state: 'playing', positionSec: 5, durationSec: 600, ageMs: 0 },
+  });
+  const before = await b.page.evaluate(() => history.length);
+  await b.page.locator('.chino-device-bar').getByRole('button', { name: /Sintel/ }).click();
+  await expect.poll(() => b.page.evaluate(() => JSON.stringify(history.state))).toContain('chino:controls');
+  expect(await start(b, {}, 5_000)).toEqual({ done: false, reason: 'not_now' });
+  await expect.poll(() => path(b)).toBe('/');
+  await expect(b.page.locator('video')).toHaveCount(0);
+  // The page's own entry, not the controls' one.
+  expect(await b.page.evaluate(() => JSON.stringify(history.state))).not.toContain('chino:controls');
+  expect(await b.page.evaluate(() => history.length)).toBe(before + 1);
+});

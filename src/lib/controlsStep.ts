@@ -23,6 +23,8 @@ export interface ControlsHistory {
   open(): boolean;
   /** Closes them: one step back, to the page's own step. */
   close(): void;
+  /** Another page's entry was put where theirs was, or on top of it. */
+  replaced(): void;
   /** A step back or forward came: true where only the controls came or went,
    *  at the same address. Called once for each popstate, by whoever mounts
    *  the pages (App). */
@@ -58,6 +60,10 @@ export function controlsHistory(history: StepHistory, where: () => string): Cont
     close() {
       showing = false;
       back();
+    },
+    replaced() {
+      showing = false;
+      note();
     },
     popped() {
       leaving = false;

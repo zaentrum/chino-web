@@ -126,8 +126,14 @@ export function App() {
       takePages((path) => {
         const mount = () => setRoute((was) => ({ path, search: '', pops: was.pops + 1 }));
         const own = stripBase(window.location.pathname) === path;
+        // The controls of another device close with the page: their step
+        // makes way, or back would stop on it for nothing.
+        const controls = browserControlsHistory();
         if (own) window.history.replaceState(window.history.state, '', toApp(path));
-        else window.history.pushState({ [IN_APP]: true }, '', toApp(path));
+        else if (controls.isStep()) {
+          window.history.replaceState({ [IN_APP]: true }, '', toApp(path));
+          controls.replaced();
+        } else window.history.pushState({ [IN_APP]: true }, '', toApp(path));
         mount();
         return own ? mount : () => window.history.back();
       }),
