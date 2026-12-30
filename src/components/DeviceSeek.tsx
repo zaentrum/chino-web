@@ -57,6 +57,24 @@ export function DeviceSeek({
     setDrag(null);
   };
 
+  // A drag that ends where it began fires no `change`: as its pointer is let
+  // go without one, on the slider or off it, the bar lets go too and asks
+  // nothing. Where there is a `change` it comes before the timer.
+  const finger = useRef<number | null>(null);
+  useEffect(() => {
+    let later: number | undefined;
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== finger.current) return;
+      finger.current = null;
+      later = window.setTimeout(letGo, 0);
+    };
+    window.addEventListener('pointerup', up);
+    return () => {
+      window.clearTimeout(later);
+      window.removeEventListener('pointerup', up);
+    };
+  }, []);
+
   // Left and right step as they do in the player; a held key asks for the next
   // step only once the one before is answered.
   const onKey = (e: KeyboardEvent) => {
@@ -93,7 +111,10 @@ export function DeviceSeek({
             begun.current ??= item;
             setDrag(Number(e.currentTarget.value));
           }}
-          onPointerDown={() => (begun.current = item)}
+          onPointerDown={(e) => {
+            begun.current = item;
+            finger.current = e.pointerId;
+          }}
           onPointerCancel={letGo}
           onBlur={letGo}
           onKeyDown={onKey}

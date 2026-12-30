@@ -215,6 +215,9 @@ const drag = async (name: string, ...values: number[]) => {
   await settle();
 };
 const asked = (s: { asks: { body: Record<string, unknown> }[] }) => s.asks.map((a) => ({ ...a.body, by: undefined }));
+/** A pointer's event with its id, which jsdom's own leave out. */
+const finger = (type: string, on: EventTarget, pointerId: number) =>
+  fireEvent(on as Element, Object.assign(new MouseEvent(type, { bubbles: true }), { pointerId }));
 
 test('14.C20: a press on the bar opens them; the arrow, Escape and back close them, the focus on the bar again, the address as it was', async () => {
   const s = await connect();
@@ -395,6 +398,42 @@ test('14.C20: the handle stays where it was let go until the device answers, the
   await settle();
   expect(Number(slider('position').value)).toBeGreaterThanOrEqual(1003);
   expect(Number(slider('position').value)).toBeLessThan(1010);
+});
+
+test('14.C20: a drag that ends where it began asks nothing, and the handle goes on with the device', async () => {
+  const s = await open();
+  const el = slider('position');
+  const from = Number(el.value);
+  finger('pointerdown', el, 1);
+  for (const value of [1300, from]) fireEvent.input(el, { target: { value: String(value) } });
+  // Another finger let go is not this drag's end.
+  finger('pointerup', document.body, 2);
+  await pass(3_000);
+  expect(Number(el.value)).toBe(from);
+  // Let go off the slider, with no change.
+  finger('pointerup', document.body, 1);
+  await pass(5_000);
+  await settle();
+  expect(Number(el.value)).toBeGreaterThanOrEqual(from + 7);
+  expect(s.asks).toHaveLength(0);
+});
+
+test('14.C20: a drag begun on another title is not sent, also where the pointer is let go before the change comes', async () => {
+  const s = await open();
+  const el = slider('position');
+  finger('pointerdown', el, 1);
+  fireEvent.input(el, { target: { value: '1300' } });
+  await s.say('device', tv({ itemId: 'item-3', code: 'S01E03', positionSec: 5 }));
+  fireEvent.input(el, { target: { value: '1400' } });
+  finger('pointerup', el, 1);
+  await act(async () => {
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await settle();
+  expect(s.asks).toHaveLength(0);
+  // And the next one, of this title, is.
+  await drag('position', 30);
+  expect(asked(s)).toEqual([{ do: 'seek', positionSec: 30 }]);
 });
 
 test('14.C20: refusals say what the bar says; not_now and too many asks say nothing', async () => {

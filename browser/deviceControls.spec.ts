@@ -208,6 +208,35 @@ test('a drag on the seek bar asks once, as it ends, and the handle stays until t
   expect(stand.asks).toHaveLength(1);
 });
 
+test('14.C20: a drag that ends where it began asks nothing, and the handle goes on with the device', async ({ page }) => {
+  const short = (positionSec: number) => ({ ...playingTV, playing: { ...playingTV.playing, positionSec, durationSec: 120 } });
+  stand.devices = [short(60)];
+  await open(page);
+  const seek = controls(page).getByRole('slider', { name: 'position' });
+  const box = (await seek.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  // Let go on the bar, and below it.
+  for (const [off, then] of [
+    [0, 100],
+    [60, 20],
+  ]) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 100, y, { steps: 5 });
+    await page.mouse.move(x, y, { steps: 5 });
+    await page.mouse.move(x, y + off);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    for (const c of stand.live()) stand.say(c, 'device', short(then));
+    await expect.poll(async () => Number(await seek.inputValue())).toBe(then);
+    await expect(controls(page).locator('.cc-time').first()).toHaveText(then === 100 ? '1:40' : '0:20');
+    for (const c of stand.live()) stand.say(c, 'device', short(60));
+    await expect.poll(async () => Number(await seek.inputValue())).toBe(60);
+  }
+  expect(stand.asks).toHaveLength(0);
+});
+
 test('a drag of the volume asks two levels a second at most, and the last one', async ({ page }) => {
   await open(page);
   const times: number[] = [];
