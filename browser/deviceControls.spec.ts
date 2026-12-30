@@ -94,6 +94,14 @@ async function open(page: Page, size?: { width: number; height: number }) {
   await expect(controls(page)).toContainText('S01E02 · Alone in the Night');
 }
 
+/** The server's word of a device, said again until the page shows it: the bar
+ *  draws what it remembers while its connection is still on the way. */
+const says = (device: unknown, shown: () => Promise<void>) =>
+  expect(async () => {
+    for (const c of stand.live()) stand.say(c, 'device', device);
+    await shown();
+  }).toPass();
+
 /** What the controls leave on the page. */
 const left = (page: Page) =>
   page.evaluate(() => ({
@@ -213,6 +221,8 @@ test('14.C20: a drag that ends where it began asks nothing, and the handle goes 
   stand.devices = [short(60)];
   await open(page);
   const seek = controls(page).getByRole('slider', { name: 'position' });
+  const value = async () => Number(await seek.inputValue());
+  await seek.hover();
   const box = (await seek.boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
@@ -228,11 +238,9 @@ test('14.C20: a drag that ends where it began asks nothing, and the handle goes 
     await page.mouse.move(x, y + off);
     await page.mouse.up();
     await page.waitForTimeout(300);
-    for (const c of stand.live()) stand.say(c, 'device', short(then));
-    await expect.poll(async () => Number(await seek.inputValue())).toBe(then);
+    await says(short(then), () => expect.poll(value, { timeout: 500 }).toBe(then));
     await expect(controls(page).locator('.cc-time').first()).toHaveText(then === 100 ? '1:40' : '0:20');
-    for (const c of stand.live()) stand.say(c, 'device', short(60));
-    await expect.poll(async () => Number(await seek.inputValue())).toBe(60);
+    await says(short(60), () => expect.poll(value, { timeout: 500 }).toBe(60));
   }
   expect(stand.asks).toHaveLength(0);
 });
@@ -243,16 +251,18 @@ test('14.C20: a drag begun on an extra asks nothing where it ends as the film of
   await home(page);
   await opener(page).click();
   const seek = controls(page).getByRole('slider', { name: 'position' });
+  const value = async () => Number(await seek.inputValue());
+  await seek.hover();
   const box = (await seek.boundingBox())!;
   const y = box.y + box.height / 2;
   await page.mouse.move(box.x + box.width / 2, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.7, y, { steps: 5 });
-  for (const c of stand.live()) stand.say(c, 'device', short({ durationSec: 7200, positionSec: 3600 }));
-  await page.waitForTimeout(500);
+  await expect.poll(value).toBeGreaterThan(60);
+  await says(short({ durationSec: 7200, positionSec: 3600 }), () => expect(seek).toHaveAttribute('max', '7200', { timeout: 500 }));
   await page.mouse.move(box.x + box.width * 0.71, y);
   await page.mouse.up();
-  await expect.poll(async () => Number(await seek.inputValue())).toBe(3600);
+  await expect.poll(value).toBe(3600);
   expect(stand.asks).toHaveLength(0);
 });
 
