@@ -246,6 +246,9 @@ export class DeviceTabs {
   /** The page goes: the others are told, and one of them connects. Nothing
    *  changes on the page that goes: it is drawn, or kept, as it was. */
   leave(): void {
+    // A start under way goes with its page: the holder sends the asks to the
+    // tab that plays again.
+    if (this.underway) this.post({ t: 'started', tab: this.d.tab });
     if (this.idle !== null) clearTimeout(this.idle);
     this.idle = null;
     this.visible = false;

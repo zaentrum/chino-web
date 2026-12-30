@@ -830,3 +830,21 @@ test('14.C14: a connection opened anew has every tab read the catalog again, a r
   await w.pass(50);
   assert.deepEqual([a.catalogs(), b.catalogs()], [1, 1]);
 });
+
+test('14.C24: the tab a start runs on goes away: the asks after it go to the tab that plays', async (t) => {
+  const w = world(t);
+  const holder = await w.tab();
+  await w.hello();
+  holder.player(true);
+  const other = await w.tab({ start: () => new Promise(() => {}), visible: false });
+  other.player(false);
+  w.opened(2);
+  await w.ask('1', 'start');
+  // Closed or reloaded in the middle: the page says bye and is gone.
+  other.tabs.leave();
+  other.channel.cut();
+  w.opened(1);
+  await w.pass(100);
+  await w.ask('2', 'pause');
+  assert.deepEqual(holder.obeyed(), ['pause']);
+});
