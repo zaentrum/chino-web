@@ -647,6 +647,37 @@ test('14.C20: an extra has no tracks, marks or neighbours, and nothing of them i
   expect(s.reads.filter((u) => u.includes('/items/') && !u.includes('/poster'))).toEqual([]);
 });
 
+test('14.C20: an extra is another title than its film: a drag begun on it, a press and a wait are not for the film', async () => {
+  const s = await open([tv({ extraId: 'extra-1', code: null })]);
+  let answer = (_: Response) => {};
+  s.to.answer = () => new Promise<Response>((done) => (answer = done));
+  const el = slider('position');
+  finger('pointerdown', el, 1);
+  fireEvent.input(el, { target: { value: '1300' } });
+  // The film of the same id plays now.
+  await s.say('device', tv());
+  fireEvent.input(el, { target: { value: '1400' } });
+  await act(async () => {
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await settle();
+  expect(s.asks).toHaveLength(0);
+  // A press begun on the extra's button asks nothing of the film.
+  await s.say('device', tv({ extraId: 'extra-1', code: null }));
+  fireEvent.pointerDown(button('forward 10 seconds'));
+  await s.say('device', tv());
+  await press('forward 10 seconds');
+  expect(s.asks).toHaveLength(0);
+  // What waits for the extra goes as the film plays.
+  await s.say('device', tv({ extraId: 'extra-1', code: null }));
+  await press('forward 10 seconds');
+  await press('forward 10 seconds');
+  await s.say('device', tv());
+  answer(json({ state: 'playing', positionSec: 1010 }));
+  await settle();
+  expect(asked(s)).toEqual([{ do: 'forward' }]);
+});
+
 test('14.C20: a film has no episode line and no neighbours; the first episode no previous, the last no next', async () => {
   const film = await open([tv({ code: null, title: 'Sintel' })], (s) => (s.to.movie = true));
   expect(inControls().getByRole('heading', { name: 'Sintel' })).toBeTruthy();

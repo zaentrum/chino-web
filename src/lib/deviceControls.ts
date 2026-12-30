@@ -4,6 +4,7 @@
 
 import { progress, type PlayingDevice } from './deviceBar.ts';
 import { fittingName, subtitleId, subtitleName } from './deviceAsks.ts';
+import type { Playing } from './devices.ts';
 import { menuEntries, offersSubtitles, type SubtitleMenu, type SubtitleSource } from './subtitles.ts';
 import { audioRows, type AudioRow, type TrackInfo } from './trackMenus.ts';
 
@@ -15,6 +16,11 @@ export interface Told {
   heardAt: number;
   /** When it came. */
   at: number;
+}
+
+/** The title an ask or a drag is tied to: an extra is another than its film. */
+export function titleOf(playing: Playing): string | undefined {
+  return playing.extraId ?? playing.itemId ?? undefined;
 }
 
 /** Where the title is, in seconds, and how long it is; null where the device

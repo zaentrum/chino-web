@@ -29,6 +29,7 @@ import {
   markedSubtitle,
   placeOf,
   skipOf,
+  titleOf,
   volumeOf,
   type Told,
 } from '../lib/deviceControls';
@@ -82,6 +83,8 @@ export default function DeviceControls({
   const streamToken = useStreamToken();
   const { playing, can } = device;
   const item = playing.itemId ?? undefined;
+  // What an ask or a drag means only where the device still plays it.
+  const title = titleOf(playing);
   const read = useControlsTitle(playing.extraId ? null : (playing.itemId ?? null), can);
   const off = lost || !device.connected;
   const now = Date.now();
@@ -110,7 +113,7 @@ export default function DeviceControls({
           state: typeof after?.state === 'string' ? after.state : undefined,
         };
       },
-      itemId: () => latest.current.device.playing.itemId,
+      itemId: () => titleOf(latest.current.device.playing),
       now: () => Date.now(),
       after: (ms, run) => {
         const timer = window.setTimeout(run, ms);
@@ -173,7 +176,7 @@ export default function DeviceControls({
     if (off) return;
     setHeld({ at: seconds, until: Date.now() + ASK_MS });
     setTold(null);
-    press({ control: 'seek', ask: { do: 'seek', positionSec: seconds }, itemId: item });
+    press({ control: 'seek', ask: { do: 'seek', positionSec: seconds }, itemId: title });
   };
 
   // ---- the server ---------------------------------------------------------------
@@ -207,8 +210,8 @@ export default function DeviceControls({
   const toggle = pressOf(device);
   const toggleOff = off || !toggle.can;
   const playPause = () => press({ control: 'toggle', ask: { do: toggle.do } });
-  const step = (to: 'back' | 'forward') => press({ control: to, ask: { do: to }, itemId: item });
-  const episode = (to: 'previous' | 'next') => press({ control: to, ask: { do: to }, itemId: item });
+  const step = (to: 'back' | 'forward') => press({ control: to, ask: { do: to }, itemId: title });
+  const episode = (to: 'previous' | 'next') => press({ control: to, ask: { do: to }, itemId: title });
   const skip = skipOf(device);
 
   // A press asks what the button said as it began: the device may have gone on
@@ -328,7 +331,7 @@ export default function DeviceControls({
 
   const stepButton = (to: 'back' | 'forward', word: string, icon: ReactNode) =>
     can.includes(to) ? (
-      <button type="button" className="cc-button" aria-label={word} title={word} disabled={off} {...pressing(to, `${to} ${item}`, () => step(to))}>
+      <button type="button" className="cc-button" aria-label={word} title={word} disabled={off} {...pressing(to, `${to} ${title}`, () => step(to))}>
         {remote.busy(to) ? (
           spinner
         ) : (
@@ -345,7 +348,7 @@ export default function DeviceControls({
     );
   const episodeButton = (to: 'previous' | 'next', word: string, icon: ReactNode) =>
     can.includes(to) && read[to] ? (
-      <button type="button" className="cc-button" aria-label={word} title={word} disabled={off} {...pressing(to, `${to} ${item}`, () => episode(to))}>
+      <button type="button" className="cc-button" aria-label={word} title={word} disabled={off} {...pressing(to, `${to} ${title}`, () => episode(to))}>
         {remote.busy(to) ? spinner : icon}
       </button>
     ) : (
@@ -397,13 +400,13 @@ export default function DeviceControls({
                   at={handle ?? place.at}
                   length={place.length}
                   segments={read.segments}
-                  item={item ?? ''}
+                  item={title ?? ''}
                   disabled={off || !can.includes('seek')}
                   busy={remote.busy('seek')}
                   onSeek={seek}
                 >
                   {skip && (
-                    <button type="button" className="cc-skip" disabled={off} {...pressing('skip', `skip ${skip} ${item}`, () => press({ control: 'skip', ask: { do: 'skip', part: skip }, itemId: item }))}>
+                    <button type="button" className="cc-skip" disabled={off} {...pressing('skip', `skip ${skip} ${title}`, () => press({ control: 'skip', ask: { do: 'skip', part: skip }, itemId: title }))}>
                       {remote.busy('skip') && <Loader2 aria-hidden className="cc-skip-loader animate-spin" />}
                       {skip === 'intro' ? DEVICE_WORDS.skipIntro : DEVICE_WORDS.skipRecap}
                     </button>
@@ -419,7 +422,7 @@ export default function DeviceControls({
                   aria-label={DEVICE_WORDS[toggle.do]}
                   title={DEVICE_WORDS[toggle.do]}
                   disabled={toggleOff}
-                  {...pressing('toggle', `${toggle.do} ${item}`, playPause)}
+                  {...pressing('toggle', `${toggle.do} ${title}`, playPause)}
                 >
                   {remote.busy('toggle') ? (
                     spinner
@@ -463,11 +466,11 @@ export default function DeviceControls({
                         control: 'audio',
                         ask: { do: 'audio', track: row.name },
                         twin: row.twin === undefined ? undefined : { do: 'audio', track: row.twin },
-                        itemId: item,
+                        itemId: title,
                       })
                     }
                     onSubtitle={(entry) =>
-                      press({ control: 'subtitles', ask: { do: 'subtitles', track: entry ? subtitleName(entry.id) : null }, itemId: item })
+                      press({ control: 'subtitles', ask: { do: 'subtitles', track: entry ? subtitleName(entry.id) : null }, itemId: title })
                     }
                     onClose={closePanel}
                   />

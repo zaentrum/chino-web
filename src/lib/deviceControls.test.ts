@@ -2,7 +2,7 @@
 // (lib/deviceControls.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { askedAudio, askedSubtitles, episodeLine, markedSubtitle, placeOf, skipOf, volumeOf, type Told } from './deviceControls.ts';
+import { askedAudio, askedSubtitles, episodeLine, markedSubtitle, placeOf, skipOf, titleOf, volumeOf, type Told } from './deviceControls.ts';
 import type { PlayingDevice } from './deviceBar.ts';
 import type { Playing } from './devices.ts';
 import { subtitleEntries, subtitleMenu } from './subtitles.ts';
@@ -33,6 +33,12 @@ test('14.C20: an answer holds until the device is next heard of', () => {
   assert.deepEqual(placeOf(device(), told, 5_000), { at: 503, length: 1000 });
   assert.deepEqual(placeOf(device(), { ...told, state: 'paused' }, 5_000), { at: 500, length: 1000 });
   assert.deepEqual(placeOf(device({}, { heardAt: 3_000 }), told, 3_000), { at: 100, length: 1000 });
+});
+
+test('14.C20: what an ask is tied to: the extra where one plays, else the item', () => {
+  assert.equal(titleOf({ itemId: 'item-1', extraId: 'extra-1' }), 'extra-1');
+  assert.equal(titleOf({ itemId: 'item-1', extraId: null }), 'item-1');
+  assert.equal(titleOf({ itemId: null }), undefined);
 });
 
 test('14.C20: the volume only where the device can and says its level', () => {
