@@ -199,9 +199,9 @@ export default function DeviceControls({
 
   // ---- the volume -------------------------------------------------------------
   const volume = volumeOf(device);
-  const level =
-    remote.asked('volume')?.level ??
-    (taken && taken.heardAt === device.heardAt ? taken.level : volume && !volume.muted ? volume.level : 0);
+  // A level of the person's own that the device has not said yet.
+  const pending = remote.asked('volume')?.level ?? (taken && taken.heardAt === device.heardAt ? taken.level : undefined);
+  const level = pending ?? (volume && !volume.muted ? volume.level : 0);
   const setVolume = (to: number) =>
     press({ control: 'volume', ask: { do: 'volume', level: Math.max(0, Math.min(100, Math.round(to))) } });
   const mute = () => volume && press({ control: 'mute', ask: { do: 'volume', muted: !volume.muted } });
@@ -298,7 +298,15 @@ export default function DeviceControls({
       const to = e.key === 'ArrowLeft' ? 'back' : 'forward';
       if (!slider && can.includes(to)) run(to, () => step(to));
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      if (!slider && volume) run('volume', () => setVolume(level + (e.key === 'ArrowUp' ? STEP_SECONDS : -STEP_SECONDS)));
+      if (slider || !volume) return;
+      const by = e.key === 'ArrowUp' ? STEP_SECONDS : -STEP_SECONDS;
+      // While the device is muted, up is a step over the level it has, which
+      // brings the sound back; down asks nothing, as a level would bring it
+      // back too.
+      const muted = volume.muted && pending === undefined;
+      run('volume', () => {
+        if (!muted || by > 0) setVolume((muted ? volume.level : level) + by);
+      });
     } else if ((e.key === 'm' || e.key === 'M') && !e.repeat && volume) {
       e.preventDefault();
       mute();

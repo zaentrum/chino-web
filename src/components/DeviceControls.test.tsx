@@ -523,6 +523,25 @@ test("14.C20: the player's keys, with its steps; a focused slider or button keep
   expect(asked(s)).toEqual([{ do: 'seek', positionSec: 1010 }]);
 });
 
+test('14.C20: while the device is muted, up is a step over the level it has, down asks nothing', async () => {
+  const s = await open([tv({ muted: true, volume: 80 })]);
+  // What shows while it is muted: nothing on the slider.
+  expect(slider('volume').value).toBe('0');
+  await key('ArrowDown');
+  expect(s.asks).toHaveLength(0);
+  let answer = (_: Response) => {};
+  s.to.answer = () => new Promise<Response>((done) => (answer = done));
+  await key('ArrowUp');
+  expect(asked(s)).toEqual([{ do: 'volume', level: 90 }]);
+  expect(slider('volume').value).toBe('90');
+  answer(json({ state: 'playing', positionSec: 1010 }));
+  await settle();
+  // The level it took counts until the device is heard of: down steps from it.
+  await pass(600);
+  await key('ArrowDown');
+  expect(asked(s).at(-1)).toEqual({ do: 'volume', level: 80 });
+});
+
 test('14.C20: a held key asks for the next step only when the one before is answered', async () => {
   const s = await open();
   let answer = (_: Response) => {};
