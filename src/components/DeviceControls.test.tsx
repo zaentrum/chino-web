@@ -87,8 +87,8 @@ const TABLET = {
 
 const AUDIO = [
   { index: 0, codec: 'eac3', language: 'eng', channels: 6, group: 'ec3', rendition: 'a0' },
-  { index: 1, codec: 'aac', language: 'eng', channels: 2, rendition: 'a1' },
-  { index: 2, codec: 'aac', language: 'ger', channels: 2, rendition: 'a2' },
+  { index: 1, codec: 'aac', language: 'eng', channels: 2, group: 'ec3', rendition: 'a1' },
+  { index: 2, codec: 'aac', language: 'ger', channels: 2, group: 'ec3', rendition: 'a2' },
 ];
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });

@@ -61,7 +61,8 @@ export function episodeLine(code: string | null | undefined, title: string): str
 export interface AskedAudio extends AudioRow {
   /** The track's name in an ask. */
   name: string;
-  /** Of a 5.1 track, the name of its stereo twin: the entry right after it. */
+  /** Of a 5.1 track, the name of its stereo twin: the entry right after it,
+   *  of the same group. */
   twin?: string;
 }
 
@@ -74,8 +75,10 @@ export function askedAudio(tracks: readonly TrackInfo[]): AskedAudio[] {
     const name = fittingName(t.rendition);
     if (name === undefined) return [];
     const next = tracks[i + 1];
+    // Only within one group: a file that isn't packaged has none, and the
+    // track after its 5.1 one may be a commentary.
     const twin =
-      (t.channels ?? 0) > 2 && next && next.language === t.language && (next.channels ?? 0) <= 2
+      (t.channels ?? 0) > 2 && t.group && next?.group === t.group && next.language === t.language && (next.channels ?? 0) <= 2
         ? fittingName(next.rendition)
         : undefined;
     return [{ ...rows[i], name, ...(twin !== undefined ? { twin } : {}) }];

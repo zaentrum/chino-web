@@ -65,8 +65,8 @@ test('14.C20: an episode has its code and title under the title, the code alone 
 
 const audio: TrackInfo[] = [
   { index: 0, codec: 'eac3', language: 'eng', channels: 6, group: 'ec3', rendition: 'a0' },
-  { index: 1, codec: 'aac', language: 'eng', channels: 2, rendition: 'a1' },
-  { index: 2, codec: 'aac', language: 'ger', channels: 2, rendition: 'a2' },
+  { index: 1, codec: 'aac', language: 'eng', channels: 2, group: 'ec3', rendition: 'a1' },
+  { index: 2, codec: 'aac', language: 'ger', channels: 2, group: 'ec3', rendition: 'a2' },
 ];
 
 test("14.C20: the audio rows are the player's, those the server names a rendition of", () => {
@@ -97,6 +97,16 @@ test('14.C20: a 5.1 track has a twin only where the entry right after it is its 
   assert.equal(twin({}), 'a1');
   assert.equal(twin({ language: 'ger' }), undefined);
   assert.equal(twin({ channels: 6 }), undefined);
+});
+
+test('14.C20: a stereo twin only within one group: none for a 5.1 track of a file that is not packaged', () => {
+  assert.equal(askedAudio([audio[0], { ...audio[1], group: 'other' }])[0].twin, undefined);
+  assert.equal(askedAudio([audio[0], { ...audio[1], group: undefined }])[0].twin, undefined);
+  const source = askedAudio([
+    { index: 0, codec: 'ac3', language: 'eng', channels: 6, rendition: 'audio/0' },
+    { index: 1, codec: 'aac', language: 'eng', channels: 2, rendition: 'audio/1', title: 'Commentary' },
+  ]);
+  assert.equal(source[0].twin, undefined);
 });
 
 const menuFor = (on: string | null = null) =>
