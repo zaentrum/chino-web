@@ -79,8 +79,13 @@ const button = (page: Page, name: string) => controls(page).getByRole('button', 
 
 async function home(page: Page, size = { width: 1280, height: 800 }) {
   await page.setViewportSize(size);
-  await page.goto(`http://127.0.0.1:${stand.port}/settings`);
-  await expect(bar(page)).toContainText('paused on Living Room TV');
+  // The first visit signs in, which ends on the app's home: the second is at
+  // the page's own address.
+  for (let visit = 0; visit < 2; visit++) {
+    await page.goto(`http://127.0.0.1:${stand.port}/settings`);
+    await expect(bar(page)).toContainText('paused on Living Room TV');
+  }
+  expect(new URL(page.url()).pathname).toBe('/settings');
 }
 async function open(page: Page, size?: { width: number; height: number }) {
   await home(page, size);
