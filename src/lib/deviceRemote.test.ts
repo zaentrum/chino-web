@@ -11,8 +11,18 @@ function device(lane = newLane()) {
   const sent: { ask: AskBody; at: number; answer(reply?: Partial<Reply>): Promise<void> }[] = [];
   const answered: { control: Control; reply: Reply }[] = [];
   const timers: { at: number; run(): void }[] = [];
+  const hearers = new Set<() => void>();
   const d = {
     item: 'item-1' as string | null,
+    state: 'playing',
+    muted: false,
+    connected: true,
+    hearers,
+    /** A word of the device. */
+    say(word: Partial<{ item: string | null; state: string; muted: boolean; connected: boolean }>) {
+      Object.assign(d, word);
+      for (const hear of [...hearers]) hear();
+    },
     now: 10_000,
     sent,
     answered,
@@ -41,7 +51,11 @@ function device(lane = newLane()) {
           },
         });
       }),
-    itemId: () => d.item,
+    device: () => ({ title: d.item ?? undefined, state: d.state, muted: d.muted, connected: d.connected }),
+    listen: (hear) => {
+      hearers.add(hear);
+      return () => void hearers.delete(hear);
+    },
     lane,
     now: () => d.now,
     after: (ms, run) => {
@@ -61,6 +75,24 @@ const back: Pressed = { control: 'back', ask: { do: 'back' }, itemId: 'item-1' }
 const pause: Pressed = { control: 'toggle', ask: { do: 'pause' } };
 const level = (to: number): Pressed => ({ control: 'volume', ask: { do: 'volume', level: to } });
 const seek = (to: number): Pressed => ({ control: 'seek', ask: { do: 'seek', positionSec: to }, itemId: 'item-1' });
+const play: Pressed = { control: 'toggle', ask: { do: 'play' } };
+const mute = (muted = true): Pressed => ({ control: 'mute', ask: { do: 'volume', muted } });
+const stop: Pressed = { control: 'stop', ask: { do: 'stop' } };
+const next: Pressed = { control: 'next', ask: { do: 'next' }, itemId: 'item-1' };
+const previous: Pressed = { control: 'previous', ask: { do: 'previous' }, itemId: 'item-1' };
+const intro: Pressed = { control: 'skip', ask: { do: 'skip', part: 'intro' }, itemId: 'item-1' };
+const subtitles: Pressed = { control: 'subtitles', ask: { do: 'subtitles', track: null }, itemId: 'item-1' };
+const surround: Pressed = { control: 'audio', ask: { do: 'audio', track: 'a1' }, twin: { do: 'audio', track: 'a2' }, itemId: 'item-1' };
+
+/** Answers what is out until nothing more goes out, the level's time passing,
+ *  and returns all that was sent after the first. */
+async function rest(d: ReturnType<typeof device>, reply?: Partial<Reply>) {
+  for (let i = 0; i < d.sent.length; i++) {
+    await d.sent[i].answer(i ? undefined : reply);
+    await d.pass(VOLUME_MS);
+  }
+  return d.bodies().slice(1);
+}
 
 test('14.C20: one ask at a time, the next when the one before is answered', async () => {
   const d = device();
@@ -128,8 +160,8 @@ test('14.C20: the presses that wait are dropped when one is refused, and all tha
 test('14.C20: an ask that means one title is not sent once the device plays another; play, stop and the level are', async () => {
   const d = device();
   d.remote.press(forward);
-  d.remote.press(forward);
   d.remote.press(seek(5));
+  d.remote.press(forward);
   d.remote.press(pause);
   d.item = 'item-2';
   await d.sent[0].answer();
@@ -222,6 +254,214 @@ test('14.C20: a 5.1 track refused with cannot_play is asked once more as its twi
   assert.equal(other.sent.length, 1);
 });
 
+test('14.C20: stop, next and previous drop all that waits but the sound, and go out next', async () => {
+  for (const leave of [stop, next, previous]) {
+    const d = device();
+    d.remote.press(forward);
+    d.remote.press(forward);
+    d.remote.press(intro);
+    d.remote.press(subtitles);
+    d.remote.press(pause);
+    d.remote.press(level(30));
+    d.remote.press(mute());
+    d.remote.press(leave);
+    for (const control of ['forward', 'back', 'skip', 'subtitles', 'toggle'] as const) {
+      assert.equal(d.remote.busy(control), control === 'forward', `${leave.control} ${control}`);
+    }
+    assert.deepEqual(await rest(d), [leave.ask, { do: 'volume', level: 30 }, { do: 'volume', muted: true }], leave.control);
+  }
+});
+
+test('14.C20: play or pause goes out next, before what waits, and so does mute', async () => {
+  const d = device();
+  d.remote.press(forward);
+  d.remote.press(back);
+  d.remote.press(subtitles);
+  d.remote.press(pause);
+  assert.deepEqual(await rest(d), [{ do: 'pause' }, { do: 'back' }, subtitles.ask]);
+
+  const muted = device();
+  muted.remote.press(forward);
+  muted.remote.press(back);
+  muted.remote.press(pause);
+  muted.remote.press(mute());
+  assert.deepEqual(await rest(muted), [{ do: 'volume', muted: true }, { do: 'pause' }, { do: 'back' }]);
+});
+
+test("14.C20: a drag's place and skip drop the steps and the place that wait, and go behind what is left", async () => {
+  const d = device();
+  d.remote.press(forward);
+  d.remote.press(seek(10));
+  d.remote.press(subtitles);
+  d.remote.press(forward);
+  d.remote.press(seek(20));
+  assert.deepEqual(await rest(d), [subtitles.ask, { do: 'seek', positionSec: 20 }]);
+
+  const skipped = device();
+  skipped.remote.press(forward);
+  skipped.remote.press(back);
+  skipped.remote.press(seek(10));
+  skipped.remote.press(forward);
+  skipped.remote.press(subtitles);
+  skipped.remote.press(intro);
+  assert.deepEqual(await rest(skipped), [subtitles.ask, intro.ask]);
+
+  // A drag leaves a skip that waits.
+  const both = device();
+  both.remote.press(forward);
+  both.remote.press(intro);
+  both.remote.press(seek(10));
+  assert.deepEqual(await rest(both), [intro.ask, { do: 'seek', positionSec: 10 }]);
+});
+
+test('14.C20: a mute after a level: the level goes first, without waiting for its time', async () => {
+  const d = device();
+  d.remote.press(level(10));
+  await d.sent[0].answer();
+  d.remote.press(level(40));
+  assert.equal(d.sent.length, 1);
+  d.remote.press(mute());
+  assert.deepEqual(d.bodies().at(-1), { do: 'volume', level: 40 });
+  await d.sent[1].answer();
+  assert.deepEqual(d.bodies().at(-1), { do: 'volume', muted: true });
+  assert.equal(d.sent.length, 3);
+});
+
+test('14.C20: the sound keeps its order: a level takes the place of the level and the mute that wait', async () => {
+  const unmutes = device();
+  unmutes.remote.press(forward);
+  unmutes.remote.press(mute());
+  unmutes.remote.press(level(40));
+  assert.equal(unmutes.remote.busy('mute'), false);
+  assert.deepEqual(await rest(unmutes), [{ do: 'volume', level: 40 }]);
+
+  const again = device();
+  again.remote.press(forward);
+  again.remote.press(level(20));
+  again.remote.press(mute());
+  again.remote.press(level(60));
+  assert.deepEqual(await rest(again), [{ do: 'volume', level: 60 }]);
+
+  // Play or pause pressed later goes before the sound that waits.
+  const paused = device();
+  paused.remote.press(forward);
+  paused.remote.press(level(20));
+  paused.remote.press(mute());
+  paused.remote.press(pause);
+  assert.deepEqual(await rest(paused), [{ do: 'pause' }, { do: 'volume', level: 20 }, { do: 'volume', muted: true }]);
+});
+
+test('14.C20: the sound stays wherever the level stays: not answered, and closed', async () => {
+  const silent = device();
+  silent.remote.press(forward);
+  silent.remote.press(level(20));
+  silent.remote.press(mute());
+  assert.deepEqual(await rest(silent, { outcome: 'no_answer' }), [{ do: 'volume', level: 20 }, { do: 'volume', muted: true }]);
+
+  const closed = device();
+  closed.remote.press(forward);
+  closed.remote.press(level(20));
+  closed.remote.press(mute());
+  closed.remote.close();
+  assert.deepEqual(await rest(closed), [{ do: 'volume', level: 20 }, { do: 'volume', muted: true }]);
+});
+
+test('14.C20: what waits goes as soon as the device says so: play, pause, a title, no connection', async () => {
+  for (const [pressed, word] of [
+    [play, { state: 'playing' }],
+    [pause, { state: 'paused' }],
+    [mute(true), { muted: true }],
+    [seek(5), { item: 'item-2' }],
+  ] as const) {
+    const d = device();
+    d.state = pressed === play ? 'paused' : 'playing';
+    d.remote.press(forward);
+    d.remote.press(pressed);
+    d.say(word);
+    assert.equal(d.remote.busy(pressed.control), false, pressed.control);
+    // The word after it doesn't bring it back.
+    d.say({ state: 'buffering', muted: false, item: 'item-1' });
+    assert.deepEqual(await rest(d), [], pressed.control);
+    assert.equal(d.hearers.size, 0, pressed.control);
+  }
+
+  const gone = device();
+  gone.remote.press(forward);
+  gone.remote.press(stop);
+  gone.remote.press(level(20));
+  gone.remote.press(mute());
+  gone.remote.close();
+  gone.say({ connected: false });
+  assert.equal(gone.hearers.size, 0);
+  gone.say({ connected: true });
+  assert.deepEqual(await rest(gone), []);
+});
+
+test('14.C20: a mute behind a level is judged once the level is answered', async () => {
+  const d = device();
+  d.remote.press(forward);
+  d.remote.press(level(20));
+  d.remote.press(mute(true));
+  // Muted at the device while the level still waits, and while it is out.
+  d.say({ muted: true });
+  await d.sent[0].answer();
+  d.say({ muted: true });
+  assert.equal(d.remote.busy('mute'), true);
+  // The level brought the sound back: the mute is still asked.
+  d.say({ muted: false });
+  await d.sent[1].answer();
+  assert.deepEqual(d.bodies().at(-1), { do: 'volume', muted: true });
+
+  // Unmuted by the level: the unmute that waited is done with.
+  const unmute = device();
+  unmute.muted = true;
+  unmute.remote.press(level(20));
+  unmute.remote.press(mute(false));
+  unmute.say({ muted: false });
+  await unmute.sent[0].answer();
+  assert.equal(unmute.sent.length, 1);
+  assert.equal(unmute.remote.idle, true);
+});
+
+test('14.C20: a 5.1 twin goes with its press: closed, dropped, the device gone or on another title', async () => {
+  const voids: [string, (d: ReturnType<typeof device>) => void][] = [
+    ['closed', (d) => d.remote.close()],
+    ['dropped', (d) => d.remote.drop()],
+    ['no connection', (d) => d.say({ connected: false })],
+    ['no connection for a while', (d) => (d.say({ connected: false }), d.say({ connected: true }))],
+    ['another title', (d) => d.say({ item: 'item-2' })],
+    ['another title and back', (d) => (d.say({ item: 'item-2' }), d.say({ item: 'item-1' }))],
+    ['another title, unheard', (d) => (d.item = 'item-2')],
+    ['stop', (d) => d.remote.press(stop)],
+    ['next', (d) => d.remote.press(next)],
+    ['previous', (d) => d.remote.press(previous)],
+  ];
+  for (const [why, happens] of voids) {
+    const d = device();
+    d.remote.press(surround);
+    happens(d);
+    await rest(d, { outcome: 'cannot_play' });
+    assert.equal(d.bodies().filter((b) => b.do === 'audio').length, 1, why);
+    assert.equal(d.hearers.size, 0, why);
+  }
+});
+
+test('14.C20: the twin goes out behind what was pressed since to go first', async () => {
+  const d = device();
+  d.remote.press(surround);
+  d.remote.press(subtitles);
+  d.remote.press(level(20));
+  d.remote.press(mute());
+  d.remote.press(pause);
+  assert.deepEqual(await rest(d, { outcome: 'cannot_play' }), [
+    { do: 'pause' },
+    { do: 'volume', level: 20 },
+    { do: 'volume', muted: true },
+    { do: 'audio', track: 'a2' },
+    subtitles.ask,
+  ]);
+});
+
 test('14.C20: two that ask one device send one at a time, in the order they began to wait', async () => {
   const lane = newLane();
   const first = device(lane);
@@ -271,7 +511,8 @@ test('14.C20: an ask that throws counts as not answered', async () => {
   const answered: string[] = [];
   const remote = new Remote({
     send: () => Promise.reject(new Error('no')),
-    itemId: () => 'item-1',
+    device: () => ({ title: 'item-1', state: 'playing', muted: false, connected: true }),
+    listen: () => () => {},
     lane: newLane(),
     now: () => 0,
     after: () => () => {},

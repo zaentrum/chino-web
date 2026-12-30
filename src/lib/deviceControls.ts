@@ -4,7 +4,8 @@
 
 import { progress, type PlayingDevice } from './deviceBar.ts';
 import { fittingName, subtitleId, subtitleName } from './deviceAsks.ts';
-import type { Playing } from './devices.ts';
+import type { Heard } from './deviceRemote.ts';
+import type { Device, Playing } from './devices.ts';
 import { menuEntries, offersSubtitles, type SubtitleMenu, type SubtitleSource } from './subtitles.ts';
 import { audioRows, type AudioRow, type TrackInfo } from './trackMenus.ts';
 
@@ -21,6 +22,19 @@ export interface Told {
 /** The title an ask or a drag is tied to: an extra is another than its film. */
 export function titleOf(playing: Playing): string | undefined {
   return playing.extraId ?? playing.itemId ?? undefined;
+}
+
+/** What a device last said, for what waits to be asked of it
+ *  (lib/deviceRemote.ts); one that is not among the devices any more can't be
+ *  asked. */
+export function heardOf(d: Device | undefined): Heard {
+  const playing = d?.playing;
+  return {
+    title: playing ? titleOf(playing) : undefined,
+    state: playing?.state,
+    muted: playing?.muted === true,
+    connected: d?.connected === true,
+  };
 }
 
 /** Where the title is, in seconds, and how long it is; null where the device

@@ -16,7 +16,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useControlsTitle } from '../hooks/useControlsTitle';
-import { devicesState } from '../hooks/useDevices';
+import { devicesSaid, devicesState, onDeviceState } from '../hooks/useDevices';
 import { useSendAsk } from '../hooks/useSendAsk';
 import { useStreamToken } from '../hooks/useStreamToken';
 import { withStreamToken } from '../lib/artwork';
@@ -27,6 +27,7 @@ import {
   askedAudio,
   askedSubtitles,
   episodeLine,
+  heardOf,
   markedSubtitle,
   placeOf,
   skipOf,
@@ -35,7 +36,7 @@ import {
   type Told,
 } from '../lib/deviceControls';
 import { laneOf } from '../lib/deviceLane';
-import { Remote, type AskBody, type Control, type Pressed } from '../lib/deviceRemote';
+import { Remote, leaves, type AskBody, type Control, type Pressed } from '../lib/deviceRemote';
 import { ASK_MS } from '../lib/deviceSend';
 import type { Device } from '../lib/devices';
 import { failureReason } from '../lib/loadFailure';
@@ -117,7 +118,11 @@ export default function DeviceControls({
           state: typeof after?.state === 'string' ? after.state : undefined,
         };
       },
-      itemId: () => titleOf(latest.current.device.playing),
+      // As the connection last said it, also once these controls are closed
+      // and the sound still waits; before it has said anything, as drawn.
+      device: () =>
+        heardOf(devicesSaid() ? devicesState().devices.find((other) => other.ref === device.ref) : latest.current.device),
+      listen: onDeviceState,
       lane: laneOf(device.ref),
       now: () => Date.now(),
       after: (ms, run) => {
@@ -129,8 +134,7 @@ export default function DeviceControls({
         const heardAt = reply.heardAt ?? latest.current.device.heardAt;
         const track = pressed.control === 'audio' || pressed.control === 'subtitles';
         if (reply.outcome === 'done') {
-          const leaves = pressed.control === 'next' || pressed.control === 'previous' || pressed.control === 'stop';
-          if (reply.positionSec !== undefined && !leaves) {
+          if (reply.positionSec !== undefined && !leaves(pressed.control)) {
             setTold({ positionSec: reply.positionSec, state: reply.state, heardAt, at: Date.now() });
           }
           if (pressed.ask.level !== undefined) setTaken({ level: pressed.ask.level, heardAt });

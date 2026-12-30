@@ -116,6 +116,10 @@ export function devicesState(): DeviceState {
   return known;
 }
 
+/** Whether the connection has said anything on this page: until then the bar
+ *  draws what the page before knew. */
+export const devicesSaid = (): boolean => known !== NO_DEVICES;
+
 /** `hear` at every word of the devices, as it comes; returns the call that
  *  stops it. */
 export const onDeviceState = (hear: () => void): (() => void) => subscribe(hear);

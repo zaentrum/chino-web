@@ -22,8 +22,13 @@ vi.mock('../lib/runtimeConfig', async (original) => ({
   getRuntimeConfig: () => offered.config,
 }));
 
+/** Each test begins well after the one before: what the page keeps of a device,
+ *  the time of its last level with it, stays from one to the next. */
+let clock = Date.now();
+
 beforeEach(async () => {
   vi.useFakeTimers();
+  vi.setSystemTime((clock += 1_000_000));
   offered.config = null;
   vi.stubGlobal('localStorage', emptyStorage());
   vi.stubGlobal('sessionStorage', emptyStorage());
@@ -710,6 +715,180 @@ test("14.C20: a press of the bar's button that waits is given up as soon as it s
   await s.say('device', { ...TABLET, playing: { ...TABLET.playing!, state: 'playing', startedAt: '2026-11-15T21:00:00Z' } });
   await answer();
   expect(asked(s)).toEqual([{ do: 'forward' }, { do: 'forward' }]);
+});
+
+const pickSurround = async () => {
+  await press('audio and subtitles');
+  fireEvent.click(inControls().getByRole('menuitemradio', { name: /English 5.1/ }));
+  await settle();
+};
+
+test('14.C20: a 5.1 twin goes with its press: not asked once the controls are closed or the device has no connection', async () => {
+  const cases: [string, (s: Awaited<ReturnType<typeof open>>) => Promise<void>][] = [
+    [
+      'closed',
+      async () => {
+        await key('Escape');
+        await leave();
+      },
+    ],
+    [
+      'closed, and on to the next episode',
+      async (s) => {
+        await key('Escape');
+        await leave();
+        await s.say('device', tv({ itemId: 'item-3', code: 'S01E03', audio: 'a2' }));
+      },
+    ],
+    ['no connection', (s) => s.say('device', tv({ audio: 'a2' }, { connected: false }))],
+  ];
+  for (const [why, happens] of cases) {
+    const s = await open([tv({ audio: 'a2' })]);
+    const answer = hold(s);
+    await pickSurround();
+    await happens(s);
+    await answer(refused('cannot_play')());
+    expect(asked(s), why).toEqual([{ do: 'audio', track: 'a0' }]);
+    cleanup();
+    await pass(100);
+    window.history.replaceState(null, '');
+  }
+});
+
+test('14.C20: stop goes out next, before ten steps that wait, and they are not asked', async () => {
+  const s = await open();
+  s.to.answer = () => new Promise<Response>((done) => setTimeout(() => done(json({ state: 'playing', positionSec: 1010 })), 2_900));
+  for (let i = 0; i < 11; i++) await press('forward 10 seconds');
+  await press('stop');
+  await pass(2_900);
+  await settle();
+  expect(asked(s)).toEqual([{ do: 'forward' }, { do: 'stop' }]);
+  await pass(10_000);
+  expect(s.asks).toHaveLength(2);
+});
+
+test('14.C20: a play that waits goes as the TV says it plays: a pause made there stays', async () => {
+  const s = await open([tv({ state: 'paused' })]);
+  const answer = hold(s);
+  await press('forward 10 seconds');
+  await press('forward 10 seconds');
+  await press('play');
+  // Played and paused again with the TV's own remote.
+  await s.say('device', tv({ state: 'playing' }));
+  expect(busy('pause')).toBe(false);
+  await pass(1_000);
+  await s.say('device', tv({ state: 'paused' }));
+  await answer();
+  await answer();
+  expect(asked(s)).toEqual([{ do: 'forward' }, { do: 'forward' }]);
+});
+
+test('14.C20: the newest drag is the last place: a drag, a step, a second drag', async () => {
+  const s = await open();
+  const answer = hold(s);
+  await press('pause');
+  await drag('position', 300);
+  await press('forward 10 seconds');
+  await drag('position', 1500);
+  await answer();
+  await answer();
+  expect(asked(s)).toEqual([{ do: 'pause' }, { do: 'seek', positionSec: 1500 }]);
+});
+
+const soundButton = () => press(/^volume, /);
+const level = async (to: number) => {
+  fireEvent.input(slider('volume'), { target: { value: String(to) } });
+  await settle();
+};
+
+test('14.C20: a level and then mute: the level goes at once, then the mute', async () => {
+  const s = await open();
+  const answer = hold(s);
+  await level(30);
+  await answer();
+  // Too soon for the next level by itself.
+  await level(50);
+  expect(s.asks).toHaveLength(1);
+  await soundButton();
+  expect(asked(s).at(-1)).toEqual({ do: 'volume', level: 50 });
+  await answer();
+  expect(asked(s).at(-1)).toEqual({ do: 'volume', muted: true });
+});
+
+test('14.C20: the sound that waits stays over next, over closing and over no answer; a level after mute unmutes', async () => {
+  const sound = [
+    { do: 'volume', level: 40 },
+    { do: 'volume', muted: true },
+  ];
+  const cases: [string, () => Promise<void>, Response | undefined, unknown[]][] = [
+    ['next', () => press('next episode'), undefined, [{ do: 'next' }, ...sound]],
+    ['closed', leave, undefined, sound],
+    ['not answered', async () => {}, json({ error: 'device_gone' }, 404), sound],
+  ];
+  for (const [why, then, first, after] of cases) {
+    const s = await open();
+    const answer = hold(s);
+    await press('forward 10 seconds');
+    await level(40);
+    await soundButton();
+    await then();
+    await answer(first);
+    for (let i = 1; i < after.length; i++) await answer();
+    expect(asked(s), why).toEqual([{ do: 'forward' }, ...after]);
+    await answer();
+    cleanup();
+    await pass(100);
+    window.history.replaceState(null, '');
+  }
+  const s = await open();
+  const answer = hold(s);
+  await press('forward 10 seconds');
+  await soundButton();
+  await level(40);
+  await answer();
+  await answer();
+  expect(asked(s)).toEqual([{ do: 'forward' }, { do: 'volume', level: 40 }]);
+});
+
+test('14.C20: what waits for a closed controls is dropped with the connection to the device, and with the account', async () => {
+  offered.config = { oidcIssuer: 'https://id.example.org', oidcClientId: { web: 'chino' }, features: {} };
+  const other = `header.${btoa(JSON.stringify({ sub: 'sam' }))}.signature`;
+  const cases: [string, (s: Awaited<ReturnType<typeof open>>) => Promise<void>][] = [
+    [
+      'no connection',
+      async (s) => {
+        await leave();
+        await s.say('device', tv({}, { connected: false }));
+        await s.say('device', tv());
+      },
+    ],
+    [
+      'another account',
+      async () => {
+        await act(async () => {
+          window.dispatchEvent(
+            new StorageEvent('storage', { key: 'oidc.user:https://id.example.org:chino', newValue: JSON.stringify({ access_token: other }) }),
+          );
+        });
+        await settle();
+        await pass(100);
+      },
+    ],
+  ];
+  for (const [why, happens] of cases) {
+    const s = await open();
+    const answer = hold(s);
+    await press('forward 10 seconds');
+    await level(40);
+    await soundButton();
+    await happens(s);
+    await answer();
+    await pass(1_000);
+    expect(asked(s), why).toEqual([{ do: 'forward' }]);
+    cleanup();
+    await pass(100);
+    window.history.replaceState(null, '');
+  }
 });
 
 test("14.C20: the person's own pause at the TV while an ask is out; then the button asks what it says", async () => {
