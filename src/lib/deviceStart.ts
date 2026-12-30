@@ -64,6 +64,11 @@ export class StartOrder {
   readonly result: Promise<StartResult>;
   /** A `take` is out: it is finished whatever the clock says. */
   sending = false;
+  /** A `take` was sent: the other device may have given the title up, so a
+   *  press or a key here no longer ends the start. */
+  sent = false;
+  /** The order lets the title play from here on: until then it is held. */
+  going = false;
   private taken = false;
   private readonly until: number;
   private readonly now: () => number;
@@ -92,6 +97,7 @@ export class StartOrder {
   /** The other device has given the title up: the clock is done with. */
   took(): void {
     this.taken = true;
+    this.going = true;
   }
 
   finish(result: StartResult): void {
@@ -209,7 +215,8 @@ export type Took =
   | { kind: 'failed' };
 
 /** Takes `old` over: the same body once more after no answer, and once more
- *  with a new session after that, a 5xx or a session that ran out. */
+ *  with a new session after that, a 5xx or a session that ran out; the new
+ *  session's take too is sent once more after no answer. */
 export async function takeOver(deps: TakeDeps, old: string): Promise<Took> {
   const send = async (own: string): Promise<TakeAnswer> => (deps.may() ? deps.take(old, own) : { kind: 'refused' });
   const own = deps.own();
@@ -222,6 +229,7 @@ export async function takeOver(deps: TakeDeps, old: string): Promise<Took> {
     if (!next) return { kind: 'failed' };
     if (!next.waits) return { kind: 'nothing' };
     answer = await send(next.id);
+    if (answer.kind === 'no_answer') answer = await send(next.id);
   }
   return answer.kind === 'taken' ? answer : { kind: 'failed' };
 }

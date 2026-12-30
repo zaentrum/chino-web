@@ -880,6 +880,16 @@ test('14.C24: an opening that takes over names the session in from, and says wha
   p.close();
 });
 
+test('14.C24: an opening with from that the server answers with null waits for nothing', async (t) => {
+  clock(t);
+  const srv = server();
+  srv.answer = (a) => (a.path === SESSIONS_URL ? { status: 201, body: { id: 'n1', stream: 'p1', from: null } } : undefined);
+  const { p } = player(srv, { from: 'old-1' });
+  await p.start({ itemId: 'title-1' });
+  assert.equal(p.takes(), null);
+  p.close();
+});
+
 test('14.C24: told that the title was moved, a player is done with: nothing is opened, closed or shown', async (t) => {
   const pass = clock(t);
   const srv = server();

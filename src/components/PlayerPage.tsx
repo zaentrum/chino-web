@@ -762,6 +762,9 @@ function Player({
     startPendingRef.current = pending;
     setNeedsClickToPlay(pending);
   };
+  // A title being started for another device is held: until the order plays
+  // it, no press and no key of the browser's starts it.
+  const startHolds = () => !!order && !order.over && !order.going;
   // The viewer's press of play - the start button, the bar's play, the
   // space key, a click on the picture. Where the player muted the video,
   // the press brings its sound, unmuted in the press itself before play()
@@ -771,6 +774,7 @@ function Player({
   // with "unmute"; one that refuses it altogether shows the start button
   // again.
   const pressPlay = (v: HTMLVideoElement) => {
+    if (startHolds()) return;
     session.act();
     notePlayPressed(v);
     userWantsPlayingRef.current = true;
@@ -866,6 +870,9 @@ function Player({
   const [resumeChecked, setResumeChecked] = useState(() => beginAt !== null);
   // The title's place is given to another device: none is written here after.
   const handedRef = useRef(false);
+  // Whether it is known where the title begins: said, or read from the saved
+  // place. A read that failed says nothing.
+  const placeReadRef = useRef(beginAt !== null || !calls.progress);
   // Force document body to pure black while the player is mounted so
   // any sliver around the wrap (notch / cutout / browser address-bar
   // gap when collapsing) shows as black instead of the chino dark
@@ -3363,6 +3370,7 @@ function Player({
     const resumeParam = resumeParamRaw != null ? Number(resumeParamRaw) : NaN;
     if (Number.isFinite(resumeParam) && resumeParam > 1) {
       seekWhenReady(resumeParam);
+      placeReadRef.current = true;
       setResumeChecked(true);
       if (hadOneShotFlag) {
         try {
@@ -3373,12 +3381,17 @@ function Player({
       }
       return;
     }
+    let answered = false;
     fetch(`/api/v1/items/${itemId}/progress`, {
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${token}` },
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        answered = r.ok || r.status === 404;
+        return r.ok ? r.json() : null;
+      })
       .then((j) => {
+        if (answered) placeReadRef.current = true;
         const pos = typeof j?.position_sec === 'number' ? j.position_sec : 0;
         const total = apiDurationSec;
         if (startover || pos <= 30 || (total > 0 && pos >= total - 60)) {
@@ -4199,6 +4212,10 @@ function Player({
     title: () => ({ itemId, extraId: extra?.ref.id ?? null }),
     handOver: async () => {
       const v = videoRef.current;
+      // A place that still waits for the source is where the title stands.
+      // Before the saved one is read, nothing says where that is.
+      const waiting = pendingSeekRef.current;
+      if (waiting === null && !placeReadRef.current && (!resumeChecked || !v?.currentTime)) return null;
       // As it was before the pause.
       const state = userWantsPlayingRef.current && !startPendingRef.current && v && !v.ended ? 'playing' : 'paused';
       userWantsPlayingRef.current = false;
@@ -4207,7 +4224,7 @@ function Player({
       handedRef.current = true;
       await saved;
       session.handOff();
-      return { state, positionSec: v?.currentTime ?? 0 };
+      return { state, positionSec: waiting ?? v?.currentTime ?? 0 };
     },
   });
   useAskedPlayer({
@@ -4389,7 +4406,9 @@ function Player({
         // drive initial autoplay through tryAutoplay() in
         // onLoadedMetadata, which IS gated.
         playsInline
-        onPlay={() => {
+        onPlay={(e) => {
+          // A media key or a headset plays the element itself.
+          if (startHolds()) return void e.currentTarget.pause();
           // The player plays only what is wanted: any other play is the
           // person's (a media key), and wanted from here on.
           pausedByElementRef.current = false;

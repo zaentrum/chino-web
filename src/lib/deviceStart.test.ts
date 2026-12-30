@@ -133,6 +133,12 @@ function takes(answers: TakeAnswer[], o: { waits?: boolean; opens?: boolean; may
 
 const TAKEN: TakeAnswer = { kind: 'taken', positionSec: 63, paused: false };
 
+test('14.C24: no answer to the take of the reopened session: that one once more too', async () => {
+  const t = takes([{ kind: 'again' }, { kind: 'no_answer' }, TAKEN]);
+  assert.deepEqual(await t.run, TAKEN);
+  assert.deepEqual(t.sent, ['s-old s-new', 's-old s-again', 's-old s-again']);
+});
+
 test('14.C24: no answer to a take: the same once more, never two at a time', async () => {
   const t = takes([{ kind: 'no_answer' }, TAKEN]);
   assert.deepEqual(await t.run, TAKEN);

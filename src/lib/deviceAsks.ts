@@ -53,8 +53,9 @@ export interface AskedControls {
   title(): { itemId: string; extraId: string | null };
   /** For the device that takes the title over: pauses, saves the place and
    *  gives the play session up, which the server ends. The state from before
-   *  the pause, and where it stands. */
-  handOver(): Promise<{ state: 'playing' | 'paused'; positionSec: number }>;
+   *  the pause, and where it stands. null where that is not known yet, and
+   *  nothing is done then. */
+  handOver(): Promise<{ state: 'playing' | 'paused'; positionSec: number } | null>;
 }
 
 /** back and forward are this far. */
@@ -70,7 +71,9 @@ async function handOver(ask: Ask, player: AskedControls): Promise<Obeyed> {
   if (player.stuck()) return notNow();
   const title = player.title();
   if (ask.itemId !== title.itemId || (ask.extraId ?? null) !== title.extraId) return notNow();
-  const { state, positionSec } = await player.handOver();
+  const handed = await player.handOver();
+  if (!handed) return notNow();
+  const { state, positionSec } = handed;
   return { answer: { done: true, state, positionSec: Math.floor(positionSec) }, after: () => player.leave() };
 }
 

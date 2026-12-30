@@ -7,7 +7,8 @@ import type { PlaySession } from '../lib/playSession';
 // The title is loaded and held, paused and without a sound or a saved place,
 // until it can play; then what another device plays is taken over; then it
 // goes on, its place is saved and the ask is answered. A click or a key here
-// ends it, as back does: the person is at this device.
+// ends it, as back does: the person is at this device. Once a take is sent
+// they do nothing: the other device may have stopped by then.
 
 /** How often it is looked whether the title can play. */
 const LOOK_MS = 100;
@@ -70,6 +71,7 @@ async function goOn(order: StartOrder, player: () => StartedPlayer, session: Pla
       {
         take: async (old, own) => {
           order.sending = true;
+          order.sent = true;
           const answer = await postTake(old, own, bearer() ?? '');
           order.sending = false;
           return answer;
@@ -99,9 +101,13 @@ async function goOn(order: StartOrder, player: () => StartedPlayer, session: Pla
   session.tookOver();
   const video = player().video();
   if (!video || order.over) return order.fail('cannot_play');
+  // Where nothing was taken the ask's time still holds. The clock is read
+  // here: after a sleep the order's own timer is behind.
+  if (!taken && !order.inTime()) return order.fail('not_now');
   const at = goOnAt(said, video.currentTime, player().duration());
   if (taken && Math.abs(video.currentTime - at) > 0.5) video.currentTime = at;
   if (!paused) {
+    order.going = true;
     if (taken) player().play();
     else {
       // Nothing was stopped for it yet: without its sound it does not begin.
@@ -136,7 +142,7 @@ export function useStartOrder(
       if (e instanceof KeyboardEvent && PASSING_KEYS.has(e.key)) return;
       e.preventDefault();
       e.stopPropagation();
-      order.fail('not_now');
+      if (!order.sent) order.fail('not_now');
     };
     window.addEventListener('click', cancel, true);
     window.addEventListener('keydown', cancel, true);
