@@ -35,6 +35,7 @@ function chosen(tracks: () => Promise<object> = async () => ({ audio: 'a2', subt
     choose: () => {},
     heardAt: () => null,
     play: async (ref) => void played.push(ref),
+    chosen: () => 'd_tv',
     tracks,
   };
   return { deps, sent, played };
@@ -112,4 +113,13 @@ test('14.C24 a move here the person stepped away from says nothing and takes not
   await done;
   assert.equal(back, 0);
   assert.equal(startSaid(), null);
+});
+
+test('14.C24 the choice ended or changed while the tracks were read: nothing goes to the device', async () => {
+  for (const now of [null, 'd_other']) {
+    let chosenNow: string | null = 'd_tv';
+    const s = chosen(async () => ((chosenNow = now), {}));
+    await startOnChosen({ ...s.deps, chosen: () => chosenNow }, { ...from(), playing: null }, press);
+    assert.deepEqual(s.sent, []);
+  }
 });

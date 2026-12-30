@@ -7,6 +7,7 @@ import { laneOf } from '../lib/deviceLane';
 import { dismissStart, moveOut, say } from '../lib/deviceMove';
 import { takesStart } from '../lib/deviceRows';
 import { serverSubtitleLanguages } from '../lib/subtitles';
+import { deviceMovesOffered } from '../lib/runtimeConfig';
 import { sessionStore, useBarDevices } from './useBarDevices';
 import { deviceCaps } from './useDeviceCaps';
 import { useMoveDeps } from './useDevicePick';
@@ -64,6 +65,7 @@ export function useChosenStart() {
     busy,
     /** true: the press is the chosen device's. false: play here, as ever. */
     press(button: string, press: PagePress): boolean {
+      if (!deviceMovesOffered()) return false;
       const chosen = chosenDevice(sessionStore(), account);
       const device = devices.find((d) => d.ref === chosen);
       const token = auth.user?.access_token;
@@ -93,7 +95,7 @@ export function useChosenStart() {
           else turn();
         });
       void import('../lib/devicePick')
-        .then((pick) => pick.startOnChosen({ ...deps, play, tracks: (id) => tracksOf(id, token) }, device, press))
+        .then((pick) => pick.startOnChosen({ ...deps, play, chosen: () => chosenDevice(sessionStore(), account), tracks: (id) => tracksOf(id, token) }, device, press))
         .finally(() => setBusy(null));
       return true;
     },

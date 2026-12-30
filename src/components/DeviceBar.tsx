@@ -16,6 +16,7 @@ import { dismissStart, onStarting, startingNow, startSaid, type Starting } from 
 import type { RowDoes } from '../lib/deviceRows';
 import type { Device } from '../lib/devices';
 import { loadLater } from '../lib/loadLater';
+import { deviceMovesOffered } from '../lib/runtimeConfig';
 import { FadeImage } from './FadeImage';
 
 // The bar of what plays on another of the person's devices
@@ -60,7 +61,7 @@ export function DeviceBar() {
       ? startNotice
       : null;
   // Chosen, with nothing playing anywhere.
-  const ready = bar || starting ? null : (devices.find((d) => d.ref === chosen) ?? null);
+  const ready = bar || starting || !deviceMovesOffered() ? null : (devices.find((d) => d.ref === chosen) ?? null);
   const [, redrawNotice] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     if (told) void banner.load().then(redrawNotice);

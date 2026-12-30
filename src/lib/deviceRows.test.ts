@@ -53,7 +53,8 @@ test('14.C24 in a player this browser’s row is none, and an idle device takes 
   const inPlayer: ListCase = { about: null, chosen: 'idle', inPlayer: true };
   assert.equal(thisRowDoes(inPlayer, true), null);
   assert.equal(rowDoes(idle, inPlayer), 'move');
-  assert.equal(rowDoes(other, inPlayer), 'turn');
+  // What plays elsewhere is shown, and not chosen without a word.
+  assert.equal(rowDoes(other, inPlayer), null);
 });
 
 test('14.C24 a player offers the list while another device can start or plays', () => {

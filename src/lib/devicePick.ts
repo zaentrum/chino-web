@@ -56,6 +56,8 @@ export interface PagePress {
 export interface ChosenDeps extends MoveDeps {
   /** `play`, asked of a device that has the title. */
   play(ref: string): Promise<void>;
+  /** The chosen device, as it is now. */
+  chosen(): string | null;
   /** The tracks this browser would take (lib/chosenTracks.ts). */
   tracks(itemId: string): Promise<ChosenTracks>;
 }
@@ -66,6 +68,9 @@ export async function startOnChosen(deps: ChosenDeps, device: Device, press: Pag
   const on = device.playing;
   if (!press.over && on?.itemId === press.itemId && !on.extraId) return deps.play(device.ref);
   const tracks = await deps.tracks(press.itemId).catch(() => ({}));
+  // The tracks took a moment: the person may have chosen otherwise since, and
+  // the last choice wins.
+  if (deps.chosen() !== device.ref) return;
   const positionSec = press.over ? 0 : press.positionSec;
   const { itemId, title, code } = press;
   await startElsewhere(

@@ -13,11 +13,12 @@ import { useHideDeviceBar } from '../hooks/useBarHidden';
 import { DeviceBar } from './DeviceBar';
 
 vi.mock('react-oidc-context', () => import('../test/auth'));
-const offered = { devices: true, config: null as null | { oidcIssuer: string; oidcClientId: { web: string }; features: object } };
+const offered = { devices: true, moves: false, config: null as null | { oidcIssuer: string; oidcClientId: { web: string }; features: object } };
 vi.mock('../lib/runtimeConfig', async (original) => ({
   ...(await original<typeof import('../lib/runtimeConfig')>()),
   devicesOffered: () => offered.devices,
   getRuntimeConfig: () => offered.config,
+  deviceMovesOffered: () => offered.moves,
 }));
 
 const HELD = 'chino:deviceBar';
@@ -25,6 +26,7 @@ const HELD = 'chino:deviceBar';
 beforeEach(async () => {
   vi.useFakeTimers();
   offered.devices = true;
+  offered.moves = false;
   offered.config = null;
   vi.stubGlobal('localStorage', emptyStorage());
   vi.stubGlobal('sessionStorage', emptyStorage());
@@ -564,4 +566,15 @@ test('14.C18: another account signed in in another tab: the bar is gone, what wa
   });
   await settle();
   expect(bar()).toBeNull();
+});
+
+test('14.C24: a chosen device that plays nothing has its bar only where the server moves titles', async () => {
+  for (const moves of [false, true]) {
+    offered.moves = moves;
+    sessionStorage.setItem('chino:deviceChosen', JSON.stringify({ account: 'anna', ref: 'd_bed' }));
+    await open([BEDROOM]);
+    if (moves) expect(inBar().getByText('ready on Bedroom TV')).toBeTruthy();
+    else expect(bar()).toBeNull();
+    cleanup();
+  }
 });

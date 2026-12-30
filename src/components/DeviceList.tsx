@@ -47,6 +47,29 @@ export default function DeviceList({
       <span className="min-w-0 break-words text-sm font-medium text-chino-fg">{DEVICE_WORDS.thisBrowser}</span>
     </>
   );
+  // A row does what it meant as it was pressed: where the list has changed by
+  // the time the press ends, and the row means another thing, nothing is done.
+  const begun = useRef<string | null>(null);
+  const meaning = (does: RowDoes, d: Device | null) => {
+    const moves = does === 'move' || does === 'here';
+    const about = moves ? listed.about : null;
+    return JSON.stringify([d?.ref, does, about?.ref, about?.playing?.itemId, about?.playing?.extraId]);
+  };
+  const pressable = (does: RowDoes, d: Device | null) => ({
+    onPointerDown: () => void (begun.current = meaning(does, d)),
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      // A key held down presses once.
+      if (e.repeat) e.preventDefault();
+      else begun.current = meaning(does, d);
+    },
+    onClick: () => {
+      const was = begun.current;
+      begun.current = null;
+      // A click without a press before it (assistive tools) is as shown.
+      if (was === null || was === meaning(does, d)) onPick(does, d);
+    },
+  });
   const panel = useRef<HTMLDivElement>(null);
   // While the list is open the focus is in it: it takes it as it opens, and
   // again where it was lost - the row that had it turns into the bar's device,
@@ -98,7 +121,7 @@ export default function DeviceList({
         <ul className="m-0 min-h-0 list-none overflow-y-auto px-0 py-2">
           <li>
             {here ? (
-              <button type="button" onClick={() => onPick(here, null)} className={`${ROW} ${PRESSABLE}`}>
+              <button type="button" {...pressable(here, null)} className={`${ROW} ${PRESSABLE}`}>
                 {self}
               </button>
             ) : (
@@ -126,7 +149,7 @@ export default function DeviceList({
             return (
               <li key={d.ref}>
                 {does ? (
-                  <button type="button" onClick={() => onPick(does, d)} className={`${ROW} ${PRESSABLE}`}>
+                  <button type="button" {...pressable(does, d)} className={`${ROW} ${PRESSABLE}`}>
                     {content}
                   </button>
                 ) : (

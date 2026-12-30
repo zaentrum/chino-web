@@ -6,7 +6,8 @@ import { plays } from './deviceBar.ts';
 import type { Device, Playing } from './devices.ts';
 
 export type RowDoes =
-  /** The bar and the full controls turn to it: it plays another title. */
+  /** The bar and the full controls turn to it: it plays another title. Not in
+   *  a player. */
   | 'turn'
   /** The title moves there. */
   | 'move'
@@ -35,7 +36,8 @@ export const takesStart = (d: Device): boolean => d.connected && d.can.includes(
 /** A row of another device. */
 export function rowDoes(d: Device, c: ListCase): RowDoes {
   if (d.ref === c.about?.ref) return null;
-  if (plays(d)) return 'turn';
+  // A player has no bar to turn: the row only shows what plays there.
+  if (plays(d)) return c.inPlayer ? null : 'turn';
   if (!takesStart(d)) return null;
   if (c.inPlayer) return 'move';
   // While a title plays it moves, where the server says which stream it is.
