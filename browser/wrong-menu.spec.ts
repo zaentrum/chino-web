@@ -85,6 +85,39 @@ test('6.C31: a press beside the menu closes it, the focus back on its button', a
   await expect(trigger(page, MOVIE)).toBeFocused();
 });
 
+test('6.C31: a press on the menu itself keeps the focus, and Escape still closes', async ({ page }) => {
+  await open(page, '/i/m1');
+  await trigger(page, MOVIE).click();
+  await expect(item(page)).toBeFocused();
+  // Its own padding, above the item.
+  await page.getByRole('menu').click({ position: { x: 20, y: 2 } });
+  await expect(item(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(trigger(page, MOVIE)).toBeFocused();
+});
+
+test('6.C31: an open menu stays within the window when it is turned or resized', async ({ page }) => {
+  await open(page, '/i/m1');
+  for (const [from, to] of [
+    [{ width: 844, height: 390 }, { width: 390, height: 844 }],
+    [{ width: 1280, height: 800 }, { width: 360, height: 800 }],
+  ]) {
+    await page.setViewportSize(from);
+    await trigger(page, MOVIE).click();
+    await expect(item(page)).toBeFocused();
+    await page.setViewportSize(to);
+    await expect
+      .poll(async () => {
+        const box = (await page.getByRole('menu').boundingBox())!;
+        return box.x >= 0 && box.x + box.width <= to.width;
+      })
+      .toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  }
+});
+
 for (const status of [500, 429]) {
   test(`6.C31: a ${status} goes back and says not sent; the next press sends it`, async ({ page }) => {
     s.answers = [status];

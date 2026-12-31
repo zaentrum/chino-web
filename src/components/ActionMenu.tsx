@@ -115,15 +115,22 @@ export function ActionMenu({
 
   // Right edge under the button's. A button at the start of a line has no room
   // to its left: there the left edges meet, moved in where the window ends.
+  // Placed anew when the window is turned or resized.
   useLayoutEffect(() => {
     const el = menu.current;
-    if (!up || !el || !trigger.current) return;
-    el.style.transform = '';
-    const { left, right, width } = el.getBoundingClientRect();
-    const room = document.documentElement.clientWidth - EDGE;
-    if (left >= EDGE && right <= room) return;
-    const to = Math.max(EDGE, Math.min(trigger.current.getBoundingClientRect().left, room - width));
-    el.style.transform = `translateX(${to - left}px)`;
+    if (!up || !el) return;
+    const place = () => {
+      if (!trigger.current) return;
+      el.style.transform = '';
+      const { left, right, width } = el.getBoundingClientRect();
+      const room = document.documentElement.clientWidth - EDGE;
+      if (left >= EDGE && right <= room) return;
+      const to = Math.max(EDGE, Math.min(trigger.current.getBoundingClientRect().left, room - width));
+      el.style.transform = `translateX(${to - left}px)`;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
   });
 
   // The item that has the stop of Tab has the focus while the menu is open,
@@ -210,6 +217,9 @@ export function ActionMenu({
           role="menu"
           aria-label={label}
           onKeyDown={onKeyDown}
+          // A press in the menu, on its own padding too, leaves the focus
+          // where it is: on the body, Escape would reach no one.
+          onMouseDown={(e) => e.preventDefault()}
           className="absolute right-0 top-full z-50 w-max min-w-[min(10rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] py-1 border border-chino-border-2 bg-chino-surface shadow-[0_8px_24px_#00000073]"
         >
           {children(item, close)}
