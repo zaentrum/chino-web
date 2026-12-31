@@ -176,8 +176,12 @@ export async function pressWrong(id: string, send: (method: WrongPress) => Promi
   show(t, { state: answer, failed: false });
 }
 
-/** For the tests: the page anew. */
+/** Another account, or signed out (auth/tabAccount.ts): nothing of the one
+ *  before is shown any more, and an answer that still comes for them changes
+ *  nothing. */
 export function forgetWrong() {
-  titles.clear();
-  takes = 0;
+  for (const [id, { listeners }] of titles) {
+    titles.set(id, { shown: NOTHING, fallback: null, takenAt: 0, listeners });
+    listeners.forEach((listener) => listener());
+  }
 }
