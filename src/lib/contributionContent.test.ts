@@ -582,8 +582,8 @@ test('19.C8: the templates draw every text as text, and a picture only through t
   }
   const parts = source('AddonParts.tsx');
   assert.match(parts, /<FadeImage\s+src=\{src \|\| undefined\}\s+alt=""\s+fallbackTitle=\{title\}/);
-  assert.match(parts, /aria-label=\{`actions for \$\{title\}`\}/);
-  assert.match(parts, /className="w-12 h-12 /, "the menu's touch area");
+  assert.match(parts, /label=\{`actions for \$\{title\}`\}/);
+  assert.match(parts, /buttonClassName="w-12 h-12 /, "the menu's touch area");
   assert.match(parts, /<span className="sr-only">\{status\.state\}: <\/span>/);
   assert.match(parts, /title=\{NOTHING_HERE_YET\}/);
   assert.match(parts, /title=\{COULDNT_LOAD_PAGE\}/);
@@ -699,12 +699,15 @@ test("19.C8: the review's keyboard path: a menu Tab leaves is closed, and the ne
 
   // The menu itself is wired so: its keys on its own element, never the page's; one item a stop of Tab;
   // closed when the focus goes elsewhere; one open at a time.
+  // The row's menu is the app's action menu, named "actions for" its title.
   const parts = source('AddonParts.tsx');
-  assert.doesNotMatch(parts, /document\.addEventListener\('keydown'/);
-  assert.match(parts, /role="menu"\s+aria-label=\{`actions for \$\{title\}`\}\s+onKeyDown=\{onKeyDown\}/);
-  assert.match(parts, /const move = menuMove\(e\.key, at, shown\.length\);/);
-  assert.match(parts, /tabIndex=\{i === at \? 0 : -1\}/);
-  assert.match(parts, /if \(open && to && !box\.current\?\.contains\(to\)\) setOpen\(false\);/);
-  assert.match(parts, /MENUS\.opened\(close\);/);
-  assert.match(parts, /MENUS\.closed\(close\);/);
+  assert.match(parts, /<ActionMenu\s+label=\{`actions for \$\{title\}`\}\s+count=\{shown\.length\}/);
+  const menu = source('../ActionMenu.tsx');
+  assert.doesNotMatch(menu, /document\.addEventListener\('keydown'/);
+  assert.match(menu, /role="menu"\s+aria-label=\{label\}\s+onKeyDown=\{onKeyDown\}/);
+  assert.match(menu, /const move = menuMove\(e\.key, at, count\);/);
+  assert.match(menu, /tabIndex: i === at \? 0 : -1,/);
+  assert.match(menu, /if \(open && to && !box\.current\?\.contains\(to\)\) setOpen\(false\);/);
+  assert.match(menu, /MENUS\.opened\(shut\);/);
+  assert.match(menu, /MENUS\.closed\(shut\);/);
 });
