@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ActionMenu } from '../ActionMenu';
 import { FadeImage } from '../FadeImage';
 import { ROW_CARD_WIDTH, ROW_HEADING } from '../MediaRow';
 import { PAGE_HEADING } from '../../lib/chromeWords';
 import { LOADING_NAME } from '../../lib/playerStatus';
 import { TRY_AGAIN } from '../../lib/loadFailure';
-import { MENUS, menuMove } from '../../lib/actionMenu';
 import { OWN_PLACES, cardFace, cardPlaces, type CardPlaces } from '../../lib/addonCards';
 import { actionId } from '../../lib/contributionActions';
 import {
@@ -452,27 +452,13 @@ export function AddonCardLine({
   );
 }
 
-/** The design system's action menu's trigger: three squares. */
-function Ellipsis() {
-  return (
-    <svg viewBox="0 0 16 16" width={16} height={16} fill="currentColor" aria-hidden focusable={false}>
-      <rect x="2" y="7" width="2.5" height="2.5" />
-      <rect x="6.75" y="7" width="2.5" height="2.5" />
-      <rect x="11.5" y="7" width="2.5" height="2.5" />
-    </svg>
-  );
-}
-
 /**
- * A row's menu, the design system's action menu: "actions for" and the
- * row's title, with a touch area of 48 px; each action one item, one that
- * the addon marks as a danger in the design system's danger colour. One is
- * open at a time. It takes its keys itself (lib/actionMenu.ts): the arrows,
- * Home and End move among its items, Escape closes it back to its trigger,
- * and Tab, or the focus going anywhere else, closes it; its items are one
- * stop of Tab. It shows, and a press sends, the actions there were when it
- * was opened, whatever a read brings meanwhile; one that asks first is sent
- * only while `offered` still says so (19.7).
+ * A row's menu, the design system's action menu (../ActionMenu.tsx): "actions
+ * for" and the row's title, with a touch area of 48 px; each action one item,
+ * one that the addon marks as a danger in the design system's danger colour.
+ * It shows, and a press sends, the actions there were when it was opened,
+ * whatever a read brings meanwhile; one that asks first is sent only while
+ * `offered` still says so (19.7).
  */
 export function AddonActionMenu({
   title,
@@ -492,120 +478,38 @@ export function AddonActionMenu({
    *  design system's busy button does, until it came to something. */
   busy?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(actions);
-  const [at, setAt] = useState(0);
-  const box = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const items = useRef<(HTMLButtonElement | null)[]>([]);
-  const menuId = useId();
-  const close = useCallback(() => setOpen(false), []);
-
-  useEffect(() => {
-    if (!open) return;
-    MENUS.opened(close);
-    const onDown = (e: MouseEvent) => {
-      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => {
-      MENUS.closed(close);
-      document.removeEventListener('mousedown', onDown);
-    };
-  }, [open, close]);
-
-  const closed = useRef(closes);
-  useLayoutEffect(() => {
-    if (closed.current === closes) return;
-    closed.current = closes;
-    if (!open) return;
-    if (box.current?.contains(document.activeElement)) trigger.current?.focus();
-    setOpen(false);
-  }, [closes, open]);
-
-  // The item that has the stop of Tab has the focus while the menu is open.
-  useEffect(() => {
-    if (open) items.current[at]?.focus();
-  }, [open, at]);
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const move = menuMove(e.key, at, shown.length);
-    if (!move) return;
-    if ('focus' in move) {
-      e.preventDefault();
-      setAt(move.focus);
-      return;
-    }
-    // Closed from the trigger: Escape stays there, Tab goes on from it to
-    // what follows the row's menu, whichever browser.
-    if (move.close === 'back') e.preventDefault();
-    trigger.current?.focus();
-    setOpen(false);
-  };
 
   return (
-    <div
-      ref={box}
-      className="relative shrink-0"
-      onBlur={(e) => {
-        // The focus went elsewhere on the page: a click there, or Tab.
-        const to = e.relatedTarget as Node | null;
-        if (open && to && !box.current?.contains(to)) setOpen(false);
-      }}
+    <ActionMenu
+      label={`actions for ${title}`}
+      count={shown.length}
+      busy={busy}
+      busyIcon={<Snake />}
+      closes={closes}
+      // What it shows is taken as it opens.
+      onPress={() => setShown(actions)}
+      buttonClassName="w-12 h-12 flex items-center justify-center text-chino-muted hover:text-chino-fg hover:bg-chino-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan disabled:opacity-[0.45] disabled:hover:bg-transparent disabled:hover:text-chino-muted aria-busy:cursor-progress"
     >
-      <button
-        ref={trigger}
-        type="button"
-        aria-label={`actions for ${title}`}
-        aria-haspopup="menu"
-        aria-expanded={open && !busy}
-        aria-controls={open && !busy ? menuId : undefined}
-        disabled={busy}
-        aria-busy={busy || undefined}
-        onClick={() => {
-          setAt(0);
-          setShown(actions);
-          setOpen((v) => !v);
-        }}
-        className="w-12 h-12 flex items-center justify-center text-chino-muted hover:text-chino-fg hover:bg-chino-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-chino-cyan disabled:opacity-[0.45] disabled:hover:bg-transparent disabled:hover:text-chino-muted aria-busy:cursor-progress"
-      >
-        {busy ? <Snake /> : <Ellipsis />}
-      </button>
-      {open && !busy ? (
-        <div
-          id={menuId}
-          role="menu"
-          aria-label={`actions for ${title}`}
-          onKeyDown={onKeyDown}
-          className="absolute right-0 top-full z-50 min-w-[10rem] py-1 border border-chino-border-2 bg-chino-surface shadow-[0_8px_24px_#00000073]"
-        >
-          {shown.map((a, i) => (
-            <button
-              key={a.key}
-              ref={(el) => {
-                items.current[i] = el;
-              }}
-              type="button"
-              role="menuitem"
-              tabIndex={i === at ? 0 : -1}
-              onFocus={() => setAt(i)}
-              onClick={() => {
-                // Back on its button, as the design system's menu does: what
-                // the action asks first, and what it came to, return there.
-                setOpen(false);
-                trigger.current?.focus();
-                onAction?.(a, trigger.current, offered);
-              }}
-              className={`w-full flex items-center min-h-12 md:min-h-8 px-3 py-1 font-mono text-[0.8125rem] text-left whitespace-nowrap hover:bg-chino-surface-2 focus-visible:bg-chino-surface-2 chino-focus-inset ${
-                a.danger ? 'text-chino-amber' : 'text-chino-text hover:text-chino-fg focus:text-chino-fg'
-              }`}
-            >
-              {a.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
+      {(item, close) =>
+        shown.map((a, i) => (
+          <button
+            key={a.key}
+            {...item(i)}
+            onClick={() => {
+              // Back on its button, as the design system's menu does: what
+              // the action asks first, and what it came to, return there.
+              onAction?.(a, close(), offered);
+            }}
+            className={`w-full flex items-center min-h-12 md:min-h-8 px-3 py-1 font-mono text-[0.8125rem] text-left whitespace-nowrap hover:bg-chino-surface-2 focus-visible:bg-chino-surface-2 chino-focus-inset ${
+              a.danger ? 'text-chino-amber' : 'text-chino-text hover:text-chino-fg focus:text-chino-fg'
+            }`}
+          >
+            {a.label}
+          </button>
+        ))
+      }
+    </ActionMenu>
   );
 }
 

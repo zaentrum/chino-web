@@ -13,6 +13,9 @@ import { allAccountsAverage, allAccountsTimes, watchedThrough, watchedTimes } fr
 import { usePlayTitle } from '../hooks/usePlayTitle';
 import { useCatalogGen } from '../hooks/useCatalogEvents';
 import { AddToListControl, LikedToggle, WatchedToggle } from './TitleActions';
+import { WrongMenu } from './WrongMenu';
+import { wrongKind } from '../lib/wrongTitle';
+import { wrongTitleOffered } from '../lib/runtimeConfig';
 import { EpisodesList, type EpisodeProgress } from './EpisodesList';
 import { useChosenStart } from '../hooks/useChosenStart';
 import { FadeImage } from './FadeImage';
@@ -250,7 +253,9 @@ export function DetailPage({ itemId }: DetailPageProps) {
   // A marked title's row on one line on a phone, unless start over stands in
   // it too: that one has no icon to shrink to, so the row wraps.
   const resumes = isSeries ? !!seriesPlay && seriesPlay.resumeSec > 0 : resumeSec > 30;
-  const oneLine = markAgainShown(watched) && !resumes;
+  // With the page's menu the row has no room for one line: it wraps, a
+  // control as a whole (6.5.1, figure 6.18).
+  const oneLine = markAgainShown(watched) && !resumes && !wrongTitleOffered();
   const playGives = oneLine ? `${GIVES_UP_LABEL} ${PLAY_GIVES}` : '';
   const trailerGives = oneLine ? `${GIVES_UP_LABEL} ${TRAILER_GIVES}` : '';
   const iconGives = oneLine ? GIVES_UP_ICON : '';
@@ -261,6 +266,8 @@ export function DetailPage({ itemId }: DetailPageProps) {
   // The title the addons' sections are asked for: this one, or an
   // episode's show (lib/titleSections.ts).
   const sectionsFor = partsShownFor === itemId ? sectionTitleId(data, itemId) : null;
+  // What the menu's item names: a movie or a show (an episode leads here).
+  const kind = wrongKind(data.type);
 
   return (
     <div className="min-h-screen bg-chino-bg pb-[var(--chino-device-bar)] text-white">
@@ -461,6 +468,11 @@ export function DetailPage({ itemId }: DetailPageProps) {
                 onUnmark={() => void press(false, true, () => toggleWatched(itemId, false))}
               />
               <LikedToggle tight={oneLine} liked={liked} onToggle={() => void likes.toggle(itemId, !liked)} />
+              {/* The page's menu, last (6.C31): of the title as it was read,
+                  never of the one the person has gone on to. */}
+              {kind ? (
+                <WrongMenu key={`wrong ${data.id}`} id={data.id} kind={kind} name={data.title} of={data} />
+              ) : null}
             </div>
 
             {/* After the title row, before the description (6.C27): a movie's

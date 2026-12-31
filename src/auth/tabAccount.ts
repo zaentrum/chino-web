@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { tabAccount } from '../lib/tabAccount';
 import { forgetTabData } from '../lib/accountData';
 import { toApp } from '../lib/basepath';
+import { forgetWrong } from '../lib/wrongTitle';
 
 /** The tab's sessionStorage, or null where the browser gives none. */
 function tabSession(): Storage | null {
@@ -18,10 +19,12 @@ function tabSession(): Storage | null {
 }
 
 /** Forgets what this tab keeps of its account: its stream token and its
- *  hero pool (lib/accountData.ts). Before the tab loads anew for another
+ *  hero pool (lib/accountData.ts), and what it shows of the account's word on
+ *  a wrong title (lib/wrongTitle.ts). Before the tab loads anew for another
  *  account, and at sign out. */
 export function forgetTabAccountData(): void {
   forgetTabData(tabSession());
+  forgetWrong();
 }
 
 const tab = tabAccount({

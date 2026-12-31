@@ -6,6 +6,7 @@ import { useCatalogGen } from './useCatalogEvents';
 import { markClock } from './useWatchedToggle';
 import { isNotFoundStatus } from '../lib/reportPolicy';
 import { HttpError } from '../lib/loadFailure';
+import { wrongClock } from '../lib/wrongTitle';
 
 export interface CastEntry {
   // katalog-api now carries the catalogue person id on each cast/crew
@@ -93,6 +94,10 @@ export interface ItemDetail extends KatalogItem {
   trailers?: TrailerRef[];
   extras?: ExtraRef[];
   segments?: SegmentSummary;
+  /** What became of this person's word that the title is the wrong one
+   *  (lib/wrongTitle.ts), and wrongClock() when it was asked. */
+  wrong?: string | null;
+  wrongAskedAt?: number;
 }
 
 /**
@@ -129,6 +134,7 @@ export function useItem(itemId: string | undefined) {
     const ctrl = new AbortController();
     setLoading(true);
     const askedAt = markClock();
+    const wrongAskedAt = wrongClock();
     fetch(`/api/v1/items/${itemId}`, {
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${auth.user?.access_token ?? ''}` },
@@ -150,6 +156,7 @@ export function useItem(itemId: string | undefined) {
         setData({
           ...j,
           askedAt,
+          wrongAskedAt,
           poster_url: j.poster_url && enc ? `${j.poster_url}?stream=${enc}` : j.poster_url,
           backdrop_url: j.backdrop_url && enc ? `${j.backdrop_url}?stream=${enc}` : j.backdrop_url,
         });

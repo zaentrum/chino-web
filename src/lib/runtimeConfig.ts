@@ -54,6 +54,9 @@ export interface RuntimeConfig {
     devices: boolean;
     /** And moves a title from one of them to another (the same, Moving). */
     deviceMoves: boolean;
+    /** The server takes a person's word that a title is the wrong one
+     *  (docs/chino, title actions 6.5.5; 6.C31). */
+    wrongTitle: boolean;
   };
 }
 
@@ -63,7 +66,7 @@ export interface RuntimeConfig {
  * gets the feature hidden rather than offered and then failing.
  */
 export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
-  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown; most_watched?: unknown; history_most_watched?: unknown; playback_settings?: unknown; devices?: unknown; device_moves?: unknown } } | null)
+  const features = (raw as { features?: { feedback?: unknown; watchlist_kinds?: unknown; home_rows?: unknown; extensions?: unknown; most_watched?: unknown; history_most_watched?: unknown; playback_settings?: unknown; devices?: unknown; device_moves?: unknown; wrongTitle?: unknown } } | null)
     ?.features;
   return {
     feedback: features?.feedback === true,
@@ -75,6 +78,8 @@ export function featuresFrom(raw: unknown): RuntimeConfig['features'] {
     playbackSettings: features?.playback_settings === true,
     devices: features?.devices === true,
     deviceMoves: features?.devices === true && features?.device_moves === true,
+    // The server writes this one so (chino-api, /api/config).
+    wrongTitle: features?.wrongTitle === true,
   };
 }
 
@@ -138,6 +143,12 @@ export function devicesOffered(): boolean {
  *  it the app offers and does none of it. */
 export function deviceMovesOffered(): boolean {
   return RUNTIME?.features.deviceMoves === true;
+}
+
+/** Whether this server takes a person's word that a title is the wrong one:
+ *  without it a title's page has no menu (lib/wrongTitle.ts). */
+export function wrongTitleOffered(): boolean {
+  return RUNTIME?.features.wrongTitle === true;
 }
 
 /** Reads `playback_settings` anew: the server may be another by now, updated
