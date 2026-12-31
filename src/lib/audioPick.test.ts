@@ -124,6 +124,7 @@ test('issue 14: the player asks the rule before it sets the audio, with the caps
     src,
     /const switchAudio = \(idx: number\) => \{\s*(?:\/\/[^\n]*\s*)*audioPickRef\.current = personPicked\(audioPickRef\.current\);\s*if \(idx === streamAudioIdx\) \{/,
   );
-  // Nothing else sets the audio: the start's pick and the person's.
-  assert.equal(src.match(/setStreamAudioIdx\(/g)?.length, 2);
+  // Nothing else sets the audio: the start's pick, the person's, and the one
+  // kept with the title (11.C56).
+  assert.equal(src.match(/setStreamAudioIdx\(/g)?.length, 3);
 });

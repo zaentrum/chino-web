@@ -63,6 +63,7 @@ import { AudioChoices, MenuChoice, SubtitleChoices } from './TrackMenus';
 import { SegmentSpans } from './SegmentMarks';
 import { clockTime } from '../lib/clock';
 import { NO_AUDIO_PICK, answerPicksAudio, personPicked, playerPicked, startingTrack, type AudioPick } from '../lib/audioPick';
+import { audioPickOf, pickedAudio, pickedSubtitle, readTrackPicks, subtitlePickOf, type TrackPicks } from '../lib/trackPicks';
 import { NOT_SERVED, answerLine, servedLabel, type Served } from '../lib/switchHistory';
 import {
   NO_SIDECARS,
@@ -509,6 +510,11 @@ export function PlayerPage({ itemId, extra }: PlayerPageProps) {
   return waiting;
 }
 
+// How long after the browser had cause to move its text tracks one going off
+// is its doing, and how long the viewer's Off stands before it counts.
+const TRACKS_STIR_MS = 3_000;
+const OFF_STANDS_MS = 1_000;
+
 function Player({
   itemId,
   extra,
@@ -939,6 +945,33 @@ function Player({
   // renewal of the sign-in, and only a title's first answer, or the first
   // for other caps, picks - none once the person has.
   const audioPickRef = useRef<AudioPick>(NO_AUDIO_PICK);
+  // The audio and subtitles of this play (lib/trackPicks.ts, 11.C56):
+  // picksRef those picked here by the viewer, or kept by the server and found
+  // on this title - never a default. storedPicks is what the server keeps,
+  // read once where the title begins at its saved place or is started over.
+  // Both go with every progress save (sentPicks).
+  const picksRef = useRef<TrackPicks>({});
+  const [storedPicks, setStoredPicks] = useState<TrackPicks | null>(null);
+  const storedPicksRef = useRef<TrackPicks | null>(null);
+  const takeStoredPicks = (picks: TrackPicks | null) => {
+    storedPicksRef.current = picks;
+    setStoredPicks(picks);
+  };
+  // A kept member this title has no track for goes back as it is, so that a
+  // save which clears it at the server (start over, its first seconds) does
+  // not lose it. Not one a start from another device names a track over.
+  const sentPicks = (): TrackPicks => {
+    const stored = storedPicksRef.current;
+    const audio = picksRef.current.audio ?? (order?.wish.audio == null ? stored?.audio : undefined);
+    const subtitle = picksRef.current.subtitle ?? (order?.wish.subtitle === undefined ? stored?.subtitle : undefined);
+    return { ...(audio ? { audio } : {}), ...(subtitle ? { subtitle } : {}) };
+  };
+  // chooseSub as of the last render, for a listener bound before it.
+  const chooseSubRef = useRef<(s: null) => void>(() => undefined);
+  // When the browser last had cause to move the text tracks by itself: the
+  // source built, the audio switched, the video shown elsewhere.
+  const tracksStirredRef = useRef(-Infinity);
+  const picksAskedRef = useRef(false);
   // (legacy audioMenuOpen/setAudioMenuOpen removed — driven by `openMenu` above.)
 
   // ---- Playback speed ----
@@ -2087,6 +2120,34 @@ function Player({
     setSubChoice((prev) => playerChooses(prev, id));
   }, [subsSettled, infoSettled, subMenu, playingAudioLang, tracks.subtitles.preferredLang]);
 
+  // The kept pick over what the settings chose, whenever it and the title's
+  // tracks are both there, in either order (11.C56); from then on it is the
+  // viewer's. One the title has no track for is left aside: the settings
+  // apply and nothing of it is sent. A pick made here meanwhile stands, and
+  // the tracks a start from another device names win over the kept ones.
+  useEffect(() => {
+    const audio = storedPicks?.audio;
+    if (audio && !picksRef.current.audio && order?.wish.audio == null) {
+      const idx = pickedAudio(info?.audio_tracks ?? [], audio);
+      if (idx !== null) {
+        picksRef.current = { ...picksRef.current, audio };
+        audioPickRef.current = personPicked(audioPickRef.current);
+        setStreamAudioIdx(idx);
+      }
+    }
+    const subtitle = storedPicks?.subtitle;
+    if (subtitle && !picksRef.current.subtitle && order?.wish.subtitle === undefined) {
+      let id: string | null | undefined = null;
+      if (subtitle.language !== 'off') {
+        id = info && subsSettled && infoSettled ? pickedSubtitle(menuEntries(subMenu), subtitle) ?? undefined : undefined;
+      }
+      if (id !== undefined) {
+        picksRef.current = { ...picksRef.current, subtitle };
+        setSubChoice((prev) => viewerPicks(prev, id));
+      }
+    }
+  }, [storedPicks, info, subsSettled, infoSettled, subMenu]);
+
   // The menu's old key is not read any more; drop it.
   useEffect(() => {
     try { window.localStorage.removeItem(LEGACY_SUB_LANG_KEY); } catch { /* storage off */ }
@@ -2191,6 +2252,7 @@ function Player({
     // sidecar turned off later with nothing on instead - the viewer's Off
     // in the browser's own controls - is left off.
     let settleUntil = 0;
+    let offTimer: number | undefined;
     const apply = () => {
       settleUntil = performance.now() + 1000;
       applyOwn();
@@ -2203,12 +2265,39 @@ function Player({
         const trackEl = el as HTMLTrackElement;
         return !!trackEl.track && trackEl.track.mode !== modeFor(trackEl);
       });
+    // The one on went off with nothing on instead.
+    const wentOff = () => {
+      const own = Array.from(v.querySelectorAll('track'), (el) => el as HTMLTrackElement);
+      const on = own.find((el) => el.id === activeSubId);
+      return on?.track?.mode === 'disabled' && own.every((el) => el.track?.mode !== 'showing');
+    };
+    const stirred = () => !sourceUpRef.current || performance.now() - tracksStirredRef.current < TRACKS_STIR_MS;
     const onChange = () => {
-      if (muteRenditions() || performance.now() < settleUntil || (!nativeCues && ownMoved())) applyOwn();
+      if (muteRenditions() || performance.now() < settleUntil || (!nativeCues && ownMoved())) {
+        applyOwn();
+        return;
+      }
+      // The viewer's Off in the browser's own controls is a pick like the
+      // menu's (11.C56). It goes to the account, so a track the browser
+      // moved by itself must not pass for it: one that goes off as the tracks
+      // are stirred is put back, and an Off counts once it has stood a moment
+      // with nothing stirring - what stirs them may be said after. The
+      // foreign-language parts are not listed: off there is no "off".
+      if (!nativeCues || !activeSubId || subMenu.parts.some((s) => s.id === activeSubId) || !wentOff()) return;
+      if (stirred()) {
+        applyOwn();
+        return;
+      }
+      const seen = tracksStirredRef.current;
+      window.clearTimeout(offTimer);
+      offTimer = window.setTimeout(() => {
+        if (tracksStirredRef.current === seen && !stirred() && wentOff()) chooseSubRef.current(null);
+      }, OFF_STANDS_MS);
     };
     v.textTracks.addEventListener('addtrack', onAdd);
     v.textTracks.addEventListener('change', onChange);
     return () => {
+      window.clearTimeout(offTimer);
       v.textTracks.removeEventListener('addtrack', onAdd);
       v.textTracks.removeEventListener('change', onChange);
       placing.forEach((place, t) => t.removeEventListener('cuechange', place));
@@ -2271,6 +2360,28 @@ function Player({
     update();
     return () => events.forEach((e) => v.removeEventListener(e, update));
     // The <video> mounts with the stream's URL.
+  }, [!!playUrl]);
+
+  // What makes the browser move the text tracks by itself (tracksStirredRef).
+  useEffect(() => {
+    const v = videoRef.current as NativeAudioVideo | null;
+    if (!v) return;
+    const stir = () => {
+      tracksStirredRef.current = performance.now();
+    };
+    const events = [
+      'emptied', 'loadstart', 'loadedmetadata',
+      'enterpictureinpicture', 'leavepictureinpicture', 'webkitpresentationmodechanged', 'webkitbeginfullscreen', 'webkitendfullscreen',
+    ];
+    events.forEach((e) => v.addEventListener(e, stir));
+    const audio = v.audioTracks as Partial<EventTarget> | undefined;
+    audio?.addEventListener?.('change', stir);
+    document.addEventListener('visibilitychange', stir);
+    return () => {
+      events.forEach((e) => v.removeEventListener(e, stir));
+      audio?.removeEventListener?.('change', stir);
+      document.removeEventListener('visibilitychange', stir);
+    };
   }, [!!playUrl]);
 
   // The height the controls take at the bottom, measured as the bar mounts
@@ -2348,8 +2459,22 @@ function Player({
   // playback: an "off" stays when the audio changes, and a track picked
   // stays on (lib/subtitles.ts viewerPicks). Under "off" the foreign-language
   // parts still are.
-  const chooseSub = (s: Subtitle | null) => {
+  // `byViewer` false: not a pick to keep with the title (a start's wish).
+  const chooseSub = (s: Subtitle | null, byViewer = true) => {
     setSubChoice((prev) => viewerPicks(prev, s?.id ?? null));
+    if (!byViewer) return;
+    const entry = s ? menuEntries(subMenu).find((e) => e.id === s.id) ?? subtitleEntries([s])[0] : null;
+    keepPick({ subtitle: subtitlePickOf(entry) });
+  };
+  chooseSubRef.current = chooseSub;
+  // Sent with every save from here on, and saved at once, paused too - never
+  // before the title is at its place, where the video's is not the title's.
+  // Where the saved place could not be read, only past the first 30 seconds:
+  // a save before would clear what the server keeps.
+  const keepPick = (pick: TrackPicks) => {
+    picksRef.current = { ...picksRef.current, ...pick };
+    const played = resumeChecked && (videoRef.current?.currentTime ?? 0) > 30;
+    if ((placeReadRef.current || played) && pendingSeekRef.current === null) void savePlace();
   };
 
   // Chrome reveal handling. Desktop: mousemove + keydown each
@@ -3358,6 +3483,24 @@ function Player({
   // care.
   //
   // An extra starts at 0, always: it has no progress (lib/playerMode.ts).
+  //
+  // Where the title begins at a place said beforehand (?resume, a start from
+  // another device) the kept pick is still to be read (11.C56).
+  const readProgress = (signal?: AbortSignal) =>
+    fetch(`/api/v1/items/${itemId}/progress`, { signal, headers: { Authorization: `Bearer ${token}` } });
+  const readStoredPicks = () => {
+    if (picksAskedRef.current) return;
+    picksAskedRef.current = true;
+    readProgress()
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => takeStoredPicks(readTrackPicks(j?.tracks)))
+      .catch(() => undefined);
+  };
+  useEffect(() => {
+    if (token && calls.progress && beginAt !== null) readStoredPicks();
+    // Once, as the player mounts with a bearer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!token]);
   useEffect(() => {
     if (!token || resumeChecked || !calls.progress) return;
     const ctrl = new AbortController();
@@ -3369,11 +3512,14 @@ function Player({
     // and skip the server-progress fetch entirely — the user just
     // watched up to this second inside the zap card and expects to
     // keep going from here, not from wherever they last paused this
-    // title days ago.
+    // title days ago. No resume of the title, so its kept pick stays out
+    // of this play (zap=1, lib/playerBack.ts; 11.C56).
+    const fromZap = qp.get('zap') === '1';
     const resumeParamRaw = qp.get('resume') ?? qp.get('autoresume');
     const resumeParam = resumeParamRaw != null ? Number(resumeParamRaw) : NaN;
     if (Number.isFinite(resumeParam) && resumeParam > 1) {
       seekWhenReady(resumeParam);
+      if (!fromZap) readStoredPicks();
       placeReadRef.current = true;
       setResumeChecked(true);
       if (hadOneShotFlag) {
@@ -3386,18 +3532,19 @@ function Player({
       return;
     }
     let answered = false;
-    fetch(`/api/v1/items/${itemId}/progress`, {
-      signal: ctrl.signal,
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    readProgress(ctrl.signal)
       .then((r) => {
         answered = r.ok || r.status === 404;
         return r.ok ? r.json() : null;
       })
       .then((j) => {
+        if (ctrl.signal.aborted) return;
         if (answered) placeReadRef.current = true;
+        // Resumed or started over, the title's pick applies; the next
+        // episode of a run (binge) is neither, nor is Zap's expand.
+        if (qp.get('binge') !== '1' && !fromZap) takeStoredPicks(readTrackPicks(j?.tracks));
         const pos = typeof j?.position_sec === 'number' ? j.position_sec : 0;
-        const total = apiDurationSec;
+        const total = apiDurationSecRef.current;
         if (startover || pos <= 30 || (total > 0 && pos >= total - 60)) {
           return;
         }
@@ -3407,6 +3554,9 @@ function Player({
       })
       .catch(() => undefined)
       .finally(() => {
+        // Aborted: the effect runs again, and its read answers instead. Done
+        // here would strip the flags and end that read too.
+        if (ctrl.signal.aborted) return;
         setResumeChecked(true);
         if (hadOneShotFlag) {
           try {
@@ -3417,7 +3567,7 @@ function Player({
         }
       });
     return () => ctrl.abort();
-  }, [token, itemId, apiDurationSec, resumeChecked]);
+  }, [token, itemId, resumeChecked]);
 
   // Throttled save every 10s while we're actually playing. Under HLS
   // currentTime is the position in the title, whatever the rung. Not for
@@ -3426,6 +3576,7 @@ function Player({
   // keeps no place from here, and the player goes.
   const named = (done?: () => void) => ({
     session: session.id(),
+    tracks: sentPicks(),
     heard: (moved: boolean) => {
       if (moved) session.moved();
       done?.();
@@ -3881,6 +4032,7 @@ function Player({
     const tracks = infoRef.current?.audio_tracks ?? [];
     const place = tracks.findIndex((t) => t.index === idx);
     if (place < 0) return;
+    tracksStirredRef.current = performance.now();
     if (hls) {
       const all = hls.allAudioTracks;
       const pick = all[audioRenditionFor(tracks[place], place, all)];
@@ -3924,6 +4076,14 @@ function Player({
     selectAudio(idx, hlsRef.current);
     setStreamAudioIdx(idx);
     setOpenMenu(null);
+  };
+
+  // The viewer's pick - the menu, or one of their devices - which is kept with
+  // the title too (11.C56); a start's wish is switched to and no more.
+  const pickAudio = (idx: number) => {
+    const track = infoRef.current?.audio_tracks?.find((t) => t.index === idx);
+    if (track) keepPick({ audio: audioPickOf(track) });
+    switchAudio(idx);
   };
 
   // The picture on screen, held over the video while a quality pick
@@ -4108,7 +4268,7 @@ function Player({
       at = picks.findIndex((p) => p !== undefined && all.some((a) => a.name === p.name && a.lang === p.lang && folderOf(a.url) === name));
     }
     if (at < 0) return false;
-    switchAudio(tracks[at].index);
+    pickAudio(tracks[at].index);
     return true;
   };
   // As the play button starts it, but a browser that refuses without a click
@@ -4336,7 +4496,7 @@ function Player({
         return (async () => {
           if (wish.subtitle !== undefined && !extra) {
             const sub = wish.subtitle === null ? null : mergedSubs.find((s) => s.id === subtitleId(wish.subtitle!));
-            if (sub !== undefined) chooseSub(sub);
+            if (sub !== undefined) chooseSub(sub, false);
           }
           if (wish.audio === null) return;
           const tracks = infoRef.current?.audio_tracks ?? [];
@@ -5287,7 +5447,7 @@ function Player({
                   role="menu"
                   aria-label="audio"
                 >
-                  <AudioChoices rows={audioMenu} picked={(index) => streamAudioIdx === index} onPick={switchAudio} />
+                  <AudioChoices rows={audioMenu} picked={(index) => streamAudioIdx === index} onPick={pickAudio} />
                 </div>
               )}
             </div>
