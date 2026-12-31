@@ -5,6 +5,7 @@ import { useCatalogGen } from './useCatalogEvents';
 import { useMarks } from './useWatchedToggle';
 import { useStreamToken } from './useStreamToken';
 import { HttpError } from '../lib/loadFailure';
+import { wrongClock } from '../lib/wrongTitle';
 
 export interface EpisodeItem extends KatalogItem {
   season_number?: number;
@@ -20,6 +21,10 @@ export interface EpisodeItem extends KatalogItem {
   // On the holder: how long its file is, as measured - the length of the
   // one thing that plays, not of any one episode it holds (chino-api).
   file_duration_ms?: number;
+  // What became of this person's word that the episode is the wrong one
+  // (lib/wrongTitle.ts), and wrongClock() when it was asked.
+  wrong?: string | null;
+  wrongAskedAt?: number;
 }
 
 export interface Season {
@@ -55,6 +60,7 @@ export function useSeriesEpisodes(seriesId: string | undefined) {
     if (!seriesId || auth.isLoading || !auth.isAuthenticated) return;
     const ctrl = new AbortController();
     if (read.current !== seriesId) setLoading(true);
+    const wrongAskedAt = wrongClock();
     fetch(`/api/v1/series/${seriesId}/episodes`, {
       signal: ctrl.signal,
       headers: { Authorization: `Bearer ${auth.user?.access_token ?? ''}` },
@@ -65,7 +71,7 @@ export function useSeriesEpisodes(seriesId: string | undefined) {
       })
       .then((j) => {
         read.current = seriesId;
-        setRaw(j.seasons ?? []);
+        setRaw((j.seasons ?? []).map((s) => ({ ...s, episodes: (s.episodes ?? []).map((e) => ({ ...e, wrongAskedAt })) })));
         setError(null);
       })
       .catch((e: unknown) => {

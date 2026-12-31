@@ -8,6 +8,7 @@ import { entryIds, episodeCode, fileEntries, type FileEntry } from '../lib/episo
 import { ACTION_GAP } from '../lib/titleActions';
 import { FadeImage } from './FadeImage';
 import { AddToListControl, WatchedToggle } from './TitleActions';
+import { WrongMenu } from './WrongMenu';
 import { WatchedDays } from './WatchedDays';
 import { allAccountsTimes, watchedTimes, type Watched } from '../lib/viewings';
 
@@ -398,6 +399,7 @@ function EpisodeRow({
             onUnmark={() => void press(false, true, () => toggleWatched(ep.id, false))}
           />
           <AddToListControl key={ep.id} itemId={ep.id} alignX="left" onPickerOpenChange={setPickerOpen} />
+          <WrongMenu key={`wrong ${ep.id}`} id={ep.id} kind="episode" name={epLabel} of={ep} />
         </div>
       </div>
     </div>
