@@ -51,7 +51,7 @@ async function offer(features: Record<string, unknown> = { wrongTitle: true }) {
     const id = /^\/api\/v1\/items\/(\w+)\/wrong$/.exec(input)?.[1];
     if (!id) {
       const answer = await server(input, init);
-      if (holdReads && /\/api\/v1\/items\/\w+$/.test(input)) {
+      if (holdReads && /\/api\/v1\/(items\/\w+|series\/\w+\/episodes)$/.test(input)) {
         // What the server said as it was asked, arriving late.
         const body = await answer.json();
         await new Promise<void>((resolve) => heldReads.push(resolve));
@@ -354,6 +354,69 @@ describe('6.C31: wrong movie, wrong show, wrong episode', () => {
     heldReads.splice(0).forEach((resolve) => resolve());
     await pass(100);
     expect(item(view).textContent).toBe('wrong movie · reported');
+  });
+
+  it('keeps an episode’s answer over an episode read that was asked before it', async () => {
+    await offer();
+    read = { e1: null };
+    const view = await open('s1');
+    await openMenu(view, 'S01E01');
+    holdReads = true;
+    await readAgain();
+    holdReads = false;
+    await press(view);
+    expect(heldReads.length).toBeGreaterThan(0);
+    heldReads.splice(0).forEach((resolve) => resolve());
+    await pass(100);
+    expect(item(view).textContent).toBe('wrong episode · reported');
+  });
+
+  it('takes the focus to the item pressed, where the browser gives a button none', async () => {
+    await offer();
+    const view = await open();
+    await openMenu(view);
+    button(view, 'The Marzipan Barometer').focus();
+    await press(view);
+    expect(document.activeElement).toBe(item(view));
+  });
+
+  it('leaves a press on another control to that control', async () => {
+    await offer();
+    const view = await open();
+    await openMenu(view);
+    // True: not prevented, so the browser does with it what it does.
+    expect(fireEvent.mouseDown(view.getByRole('button', { name: 'like' }))).toBe(true);
+    await pass();
+    expect(view.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).not.toBe(button(view, 'The Marzipan Barometer'));
+  });
+
+  it('closes on Escape with the focus on its button', async () => {
+    await offer();
+    const view = await open();
+    await openMenu(view);
+    const trigger = button(view, 'The Marzipan Barometer');
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    await pass();
+    expect(view.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('brings its item out from under a bar at the foot', async () => {
+    const scrolled: [Element, unknown][] = [];
+    // jsdom has no scrolling of its own.
+    Element.prototype.scrollIntoView = function (this: Element, how?: unknown) {
+      scrolled.push([this, how]);
+    };
+    try {
+      await offer();
+      const view = await open();
+      await openMenu(view);
+      expect(scrolled).toContainEqual([item(view), { block: 'nearest' }]);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
   it('says the same wherever the same title stands twice', async () => {
