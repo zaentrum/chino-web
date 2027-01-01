@@ -21,6 +21,10 @@ export interface TrackInfo {
   group?: string;
   /** An audio track in the title's original language (12.C10). */
   original?: boolean;
+  /** An audio track that is a commentary, or describes the picture
+   *  (11.C56); false where the server says neither. */
+  commentary?: boolean;
+  described?: boolean;
   /** The folder of the track's playlist beside the master: its name to the
    *  person's other devices. */
   rendition?: string;

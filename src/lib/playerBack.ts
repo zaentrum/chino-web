@@ -98,6 +98,13 @@ export function playerBack(fromApp: boolean, parent: string): PlayerLeave {
   return fromApp ? { by: 'back' } : { by: 'replace', to: parent };
 }
 
+/** The player's address as Zap's expand opens it: at the preview's second.
+ *  Marked as Zap's, which is no resume of the title: the pick kept with it
+ *  stays out of that play (11.C56). */
+export function zapExpandAddress(id: string, sec: number): string {
+  return `/player/${encodeURIComponent(id)}?resume=${Math.floor(sec)}&zap=1`;
+}
+
 /**
  * The address of an episode the player goes on to, which takes the place of
  * the player's entry: with `binge` for the next one - it starts at its

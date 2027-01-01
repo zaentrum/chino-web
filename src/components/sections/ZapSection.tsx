@@ -9,6 +9,7 @@ import { useZapPreferences } from '../../hooks/useZapPreferences';
 import { useZapTelemetry } from '../../hooks/useZapTelemetry';
 import { stampFirstCardSeek } from '../../hooks/useZapMidpoint';
 import { toApp } from '../../lib/basepath';
+import { zapExpandAddress } from '../../lib/playerBack';
 import { tabMayWrite } from '../../auth/tabAccount';
 import { usePlaySession } from '../../hooks/usePlaySession';
 import { reportOf } from '../../lib/playSession';
@@ -278,7 +279,7 @@ export function ZapSection() {
     });
     // Hand off to the full PlayerPage at the current playhead — the
     // wall-clock position is midSec + currentTime, encoded as ?resume.
-    window.location.assign(toApp(`/player/${encodeURIComponent(info.itemId)}?resume=${Math.floor(info.resumeSec)}`));
+    window.location.assign(toApp(zapExpandAddress(info.itemId, info.resumeSec)));
   }, [prefs, telemetry]);
 
   const handleSaveToggle = useCallback<NonNullable<Parameters<typeof ZapCard>[0]['onSaveToggle']>>((info) => {

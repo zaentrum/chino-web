@@ -5,6 +5,8 @@
 // writes nothing under it. Pure: tabAccount.test.ts runs it under
 // node --test, with a fake fetch.
 
+import type { TrackPicks } from './trackPicks.ts';
+
 export interface PlayerWriter {
   /** Whether a write with this bearer may go (auth/tabAccount.ts tabMayWrite). */
   mayWrite(bearer: string): boolean;
@@ -35,6 +37,9 @@ async function saysMoved(answer: unknown): Promise<boolean> {
 export interface SaveOptions {
   /** The play session the place is of, where there is one. */
   session?: string | null;
+  /** The audio and the subtitles picked for the title (11.C56); what is left
+   *  out, the server keeps as it is. */
+  tracks?: TrackPicks;
   /** Once, when the save is answered or failed. `moved`: the title was moved
    *  to another device, and the place not kept. */
   heard?: (moved: boolean) => void;
@@ -48,7 +53,7 @@ export function saveProgress(
   itemId: string,
   positionSec: number,
   durationSec: number,
-  { session, heard }: SaveOptions = {},
+  { session, tracks, heard }: SaveOptions = {},
 ): boolean {
   if (!w.mayWrite(bearer)) return false;
   go(
@@ -60,7 +65,12 @@ export function saveProgress(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${bearer}`,
       },
-      body: JSON.stringify({ position_sec: positionSec, duration_sec: durationSec, ...(session ? { session } : {}) }),
+      body: JSON.stringify({
+        position_sec: positionSec,
+        duration_sec: durationSec,
+        ...(session ? { session } : {}),
+        ...(tracks && (tracks.audio || tracks.subtitle) ? { tracks } : {}),
+      }),
       keepalive: true,
     },
     heard && ((answer) => void saysMoved(answer).then(heard)),
